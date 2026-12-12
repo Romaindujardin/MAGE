@@ -78,7 +78,7 @@ Voir [Patrimoine et comptes](docs/features/patrimoine.md).
 - **Enable Banking** pour les banques européennes compatibles PSD2.
 - **Sidecars locaux** pour BoursoBank, BNP Paribas et Fortuneo, avec historique complet et positions lorsque le CLI les expose.
 - Priorité automatique du sidecar sur Enable Banking pour la même banque.
-- Validation mobile BoursoBank, par notification ou QR code, validation forte BNP et code SMS Fortuneo.
+- Validation mobile BoursoBank (notification ou QR code), validation forte BNP et code SMS Fortuneo.
 - Tâches asynchrones, annulation, délais, verrou par profil et limitation de débit.
 - Journal des synchronisations et réconciliation des comptes absents.
 

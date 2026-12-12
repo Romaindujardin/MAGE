@@ -65,12 +65,12 @@ Exemple : un compte de 100 000 EUR détenu à 60 % par le profil A et 30 % par l
 
 La répartition peut être affichée par :
 
-- catégorie : liquidités, investissements, crypto ;
+- catégorie : liquidités, épargne, placements, crypto ;
 - type de compte ;
 - enveloppe ;
 - compte.
 
-Le camembert et les barres utilisent les valeurs converties en euros. Les comptes sans valeur sont ignorés.
+Le camembert et les barres utilisent les valeurs converties en euros. Les pourcentages portent sur la somme des actifs bruts : les dettes sont affichées à part et ne font jamais dépasser 100 %. Les comptes sans valeur sont ignorés.
 
 ## Positions
 

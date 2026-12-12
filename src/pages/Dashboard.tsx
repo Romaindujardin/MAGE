@@ -1089,12 +1089,24 @@ const Dashboard: React.FC = () => {
     return portfolioEnvelopes.find((p) => p.id === selectedPortfolio) || null;
   }, [selectedPortfolio, portfolioEnvelopes]);
 
+  // Somme brute des enveloppes affichées : sert de dénominateur à la
+  // répartition par compte. Le patrimoine net déduit les dettes et ferait
+  // dépasser 100 % à la somme des parts.
+  const grossAssetsTotal = useMemo(
+    () =>
+      portfolioEnvelopes.reduce(
+        (sum, env) => sum + Math.max(env.totalValue, 0),
+        0,
+      ),
+    [portfolioEnvelopes],
+  );
+
   const accountDistributionItems = useMemo(() => {
     return portfolioEnvelopes
       .filter((env) => env.totalValue > 0)
       .map((env) => {
         const share =
-          totalWealthAll > 0 ? (env.totalValue / totalWealthAll) * 100 : 0;
+          grossAssetsTotal > 0 ? (env.totalValue / grossAssetsTotal) * 100 : 0;
 
         return {
           id: env.id,
@@ -1105,7 +1117,7 @@ const Dashboard: React.FC = () => {
           kind: env.kind,
         };
       });
-  }, [portfolioEnvelopes, totalWealthAll]);
+  }, [portfolioEnvelopes, grossAssetsTotal]);
 
   // Filtres utilisateur (recherche + type d'actif), appliqués à la vue globale et aux enveloppes
   const filterHoldings = useCallback(
@@ -1306,10 +1318,30 @@ const Dashboard: React.FC = () => {
           {/* Donut Chart with Center Total */}
           <div className="relative h-44 flex items-center justify-center my-2">
             {(() => {
+              const placements = Math.max(
+                assetClassTotals.total -
+                  assetClassTotals.liquidites -
+                  assetClassTotals.savingsCash -
+                  assetClassTotals.crypto,
+                0,
+              );
               const rawItems = [
-                { name: "Liquidités", value: Math.max(bankCash, 0), color: "#60a5fa" },
-                { name: "Investissements", value: Math.max(totalInvestmentsAll, 0), color: "#c8a55e" },
-                { name: "Crypto", value: Math.max(cryptoTotalValue, 0), color: "#a78bfa" },
+                { name: "Placements", value: placements, color: "#c8a55e" },
+                {
+                  name: "Épargne",
+                  value: Math.max(assetClassTotals.savingsCash, 0),
+                  color: "#eab308",
+                },
+                {
+                  name: "Liquidités",
+                  value: Math.max(assetClassTotals.liquidites, 0),
+                  color: "#60a5fa",
+                },
+                {
+                  name: "Crypto",
+                  value: Math.max(assetClassTotals.crypto, 0),
+                  color: "#a78bfa",
+                },
               ].filter((d) => d.value > 0);
               const items =
                 rawItems.length > 0
@@ -1335,8 +1367,8 @@ const Dashboard: React.FC = () => {
                       formatter={(val: any, name: any) => {
                         const num = Number(val || 0);
                         const pct =
-                          totalWealthAll > 0
-                            ? ` (${((num / totalWealthAll) * 100).toFixed(1)}%)`
+                          assetClassTotals.total > 0
+                            ? ` (${((num / assetClassTotals.total) * 100).toFixed(1)}%)`
                             : "";
                         return [`${formatCurrency(num)}${pct}`, name || "Valeur"];
                       }}
@@ -1356,41 +1388,63 @@ const Dashboard: React.FC = () => {
             })()}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
               <span className="text-sm font-bold text-[#f5f5f5]">
-                {formatCurrency(totalWealthAll)}
+                {formatCurrency(assetClassTotals.total)}
               </span>
-              <span className="text-[10px] text-[#8a8a8a]">Total</span>
+              <span className="text-[10px] text-[#8a8a8a]">Actifs bruts</span>
             </div>
           </div>
 
           {/* Breakdown bars */}
           <div className="space-y-2 pt-2 border-t border-[rgba(255,255,255,0.06)] text-xs">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[#8a8a8a]">
-                <span className="w-2 h-2 rounded-full bg-[#60a5fa]"></span>
-                Liquidités
-              </span>
-              <span className="font-medium text-[#f5f5f5]">
-                {totalWealthAll > 0 ? formatPercent((bankCash / totalWealthAll) * 100, 1) : "0%"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[#8a8a8a]">
-                <span className="w-2 h-2 rounded-full bg-[#c8a55e]"></span>
-                Investissements
-              </span>
-              <span className="font-medium text-[#f5f5f5]">
-                {totalWealthAll > 0 ? formatPercent((totalInvestmentsAll / totalWealthAll) * 100, 1) : "0%"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[#8a8a8a]">
-                <span className="w-2 h-2 rounded-full bg-[#a78bfa]"></span>
-                Crypto & Wallets
-              </span>
-              <span className="font-medium text-[#f5f5f5]">
-                {totalWealthAll > 0 ? formatPercent((cryptoTotalValue / totalWealthAll) * 100, 1) : "0%"}
-              </span>
-            </div>
+            {[
+              {
+                name: "Placements",
+                value: Math.max(
+                  assetClassTotals.total -
+                    assetClassTotals.liquidites -
+                    assetClassTotals.savingsCash -
+                    assetClassTotals.crypto,
+                  0,
+                ),
+                color: "#c8a55e",
+              },
+              {
+                name: "Épargne",
+                value: assetClassTotals.savingsCash,
+                color: "#eab308",
+              },
+              {
+                name: "Liquidités",
+                value: assetClassTotals.liquidites,
+                color: "#60a5fa",
+              },
+              {
+                name: "Crypto & Wallets",
+                value: assetClassTotals.crypto,
+                color: "#a78bfa",
+              },
+            ].map((item) => (
+              <div
+                key={item.name}
+                className="flex items-center justify-between"
+              >
+                <span className="flex items-center gap-1.5 text-[#8a8a8a]">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: item.color }}
+                  ></span>
+                  {item.name}
+                </span>
+                <span className="font-medium text-[#f5f5f5]">
+                  {assetClassTotals.total > 0
+                    ? formatPercent(
+                        (Math.max(item.value, 0) / assetClassTotals.total) * 100,
+                        1,
+                      )
+                    : "0%"}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -1454,8 +1508,8 @@ const Dashboard: React.FC = () => {
                           formatter={(val: any, name: any) => {
                             const num = Number(val || 0);
                             const pct =
-                              totalWealthAll > 0
-                                ? ` (${((num / totalWealthAll) * 100).toFixed(1)}%)`
+                              grossAssetsTotal > 0
+                                ? ` (${((num / grossAssetsTotal) * 100).toFixed(1)}%)`
                                 : "";
                             return [
                               `${formatCurrency(num)}${pct}`,
@@ -1478,9 +1532,11 @@ const Dashboard: React.FC = () => {
                     </ResponsiveContainer>
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                       <span className="text-xs font-bold text-[#f5f5f5]">
-                        {formatCurrency(totalWealthAll)}
+                        {formatCurrency(grossAssetsTotal)}
                       </span>
-                      <span className="text-[9px] text-[#8a8a8a]">Total</span>
+                      <span className="text-[9px] text-[#8a8a8a]">
+                        Actifs bruts
+                      </span>
                     </div>
                   </>
                 );

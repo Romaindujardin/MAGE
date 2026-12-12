@@ -382,6 +382,8 @@ Corps de démarrage :
 
 Réponse `202` : `{ "jobId": "...", "status": "running" }`.
 
+La route de suivi renvoie `status`, `message` et `qrCode`. Quand BoursoBank demande un scan, `status` vaut `mfa_required` et `qrCode` contient le QR code Unicode imprimé par le CLI. `qrCode` vaut `null` dans les autres cas.
+
 ## Sidecar BNP
 
 | Méthode | Route | Rôle |
