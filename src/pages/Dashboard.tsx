@@ -41,6 +41,7 @@ import {
   getAllHoldings,
   getAllTransactions,
 } from "../services/portfolioApi";
+import { ownerShareRatio } from "../utils/ownershipShare";
 import MarketClock from "../components/MarketClock";
 import CashflowSpaghetti from "../components/CashflowSpaghetti";
 import { FxWarning } from "../components/patrimoine/shared";
@@ -90,6 +91,8 @@ export interface UnifiedHolding {
   envelopeId: string;
   envelopeLabel: string;
   type: "stock" | "etf" | "fund" | "crypto" | "bond" | "cash" | "other";
+  accountId: string;
+  ownerShare: number;
   quantity: number;
   buyingPrice: number;
   lastPrice: number;
@@ -627,6 +630,89 @@ const Dashboard: React.FC = () => {
   // ===== Totaux consolidés du patrimoine connecté =====
   const bankCash = cashSummary.balance ?? 0;
   const investmentValue = investmentSummary.balance ?? 0;
+  const allocationAccounts = overview?.accounts || [];
+  const allocationRate = (currency?: string | null) =>
+    fxRateToEur(overview?.fx?.rates, currency);
+  const allocationHoldingsValue = (account: PortfolioAccount) =>
+    (account.holdings || []).reduce(
+      (sum, holding) =>
+        sum +
+        (holding.quantity || 0) *
+          (holding.price || 0) *
+          allocationRate(holding.currency || account.currency),
+      0,
+    );
+  const allocationShare = (account: PortfolioAccount) =>
+    ownerShareRatio(account.ownerships, currentUser, account.userId);
+  // Cash des enveloppes d'investissement (PEA, CTO, PEE) : il est inclus dans
+  // le solde mais absent des positions. Il doit compter dans la répartition.
+  const investmentCash = allocationAccounts
+    .filter(
+      (account) =>
+        ["PEA", "SECURITIES", "EMPLOYEE_SAVINGS"].includes(account.type) ||
+        (account.type === "SAVINGS" && (account.holdings || []).length > 0),
+    )
+    .reduce((sum, account) => {
+      const rate = allocationRate(account.currency);
+      const holdings = account.holdings || [];
+      const holdingsValue = allocationHoldingsValue(account);
+      const cashEur =
+        account.cashBalance != null
+          ? account.cashBalance * rate
+          : holdings.length === 0
+            ? (account.balance || 0) * rate
+            : Math.max(0, (account.balance || 0) * rate - holdingsValue);
+      return sum + cashEur * allocationShare(account);
+    }, 0);
+  const checkingCash = allocationAccounts
+    .filter((account) => account.type === "CHECKING")
+    .reduce(
+      (sum, account) =>
+        sum +
+        (account.balance || 0) *
+          allocationRate(account.currency) *
+          allocationShare(account),
+      0,
+    );
+  const savingsCash = allocationAccounts
+    .filter(
+      (account) =>
+        account.type === "SAVINGS" && (account.holdings || []).length === 0,
+    )
+    .reduce(
+      (sum, account) =>
+        sum +
+        (account.balance || 0) *
+          allocationRate(account.currency) *
+          allocationShare(account),
+      0,
+    );
+  const cryptoForOwner = allocationAccounts
+    .filter((account) => account.type === "CRYPTO")
+    .reduce(
+      (sum, account) =>
+        sum +
+        (account.balance || 0) *
+          allocationRate(account.currency) *
+          allocationShare(account),
+      0,
+    );
+  const investedAssetsForOwner =
+    allocationAccounts.reduce((sum, account) => {
+      const isInvestment =
+        ["PEA", "SECURITIES", "EMPLOYEE_SAVINGS"].includes(account.type) ||
+        (account.type === "SAVINGS" && (account.holdings || []).length > 0);
+      if (!isInvestment) return sum;
+      const rate = allocationRate(account.currency);
+      const holdingsValue = allocationHoldingsValue(account);
+      // Sans cash explicite, on garde la valeur du compte : c'est la même
+      // base que `perOwner` côté serveur, donc le ratio reste <= 100 %.
+      const value =
+        account.cashBalance != null
+          ? account.cashBalance * rate + holdingsValue
+          : (account.balance || 0) * rate;
+      return sum + value * allocationShare(account);
+    }, 0) + cryptoForOwner;
   const hasOwnershipSplit = (overview?.accounts || []).some(
     (a) => (a.ownerships || []).length > 0,
   );
@@ -717,6 +803,10 @@ const Dashboard: React.FC = () => {
         id: h.id || `${h.accountId}-${h.ticker || h.name}-${idx}`,
         name: h.name || h.ticker || "Position",
         symbol: h.ticker || h.isin || h.name || "",
+        accountId: h.accountId,
+        ownerShare: account
+          ? ownerShareRatio(account.ownerships, currentUser, account.userId)
+          : 1,
         envelopeId,
         envelopeLabel,
         type,
@@ -743,7 +833,38 @@ const Dashboard: React.FC = () => {
     }
 
     return list;
-  }, [allHoldings, overview]);
+  }, [allHoldings, overview, currentUser]);
+
+  // Répartition par classe d'actifs. Les pourcentages se calculent sur la
+  // somme des actifs bruts affichés, jamais sur le patrimoine net : ce dernier
+  // déduit les dettes et ferait dépasser 100 % aux liquidités.
+  const assetClassTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    unifiedHoldings.forEach((holding) => {
+      const type = holding.type || "other";
+      totals[type] =
+        (totals[type] || 0) + holding.totalValue * holding.ownerShare;
+    });
+    const crypto = cryptoForOwner || totals.crypto || 0;
+    const liquidites = checkingCash + investmentCash;
+    const total =
+      (totals.stock || 0) +
+      (totals.etf || 0) +
+      (totals.fund || 0) +
+      crypto +
+      liquidites +
+      savingsCash +
+      (totals.bond || 0) +
+      (totals.other || 0) +
+      (totals.real_estate || 0);
+    return { totals, crypto, liquidites, savingsCash, total };
+  }, [
+    unifiedHoldings,
+    cryptoForOwner,
+    checkingCash,
+    investmentCash,
+    savingsCash,
+  ]);
 
   // ===== Enveloppes de portefeuilles disponibles =====
   const portfolioEnvelopes = useMemo(() => {
@@ -1474,13 +1595,13 @@ const Dashboard: React.FC = () => {
             <span className="text-2xl font-bold text-[#f5f5f5]">
               {totalWealthAll > 0
                 ? formatPercent(
-                    ((totalWealthAll - bankCash) / totalWealthAll) * 100,
+                    (investedAssetsForOwner / totalWealthAll) * 100,
                     1,
                   )
                 : "0%"}
             </span>
             <span className="text-[11px] text-[#555555] block mt-0.5">
-              hors liquidités bancaires
+              du patrimoine net, hors liquidités
             </span>
           </div>
         </div>
@@ -1548,11 +1669,8 @@ const Dashboard: React.FC = () => {
 
                   <div className="relative h-44 flex items-center justify-center">
                     {(() => {
-                      const typeShares = unifiedHoldings.reduce((acc, h) => {
-                        const t = h.type || "other";
-                        acc[t] = (acc[t] || 0) + h.totalValue;
-                        return acc;
-                      }, {} as Record<string, number>);
+                      const { totals: typeShares, total: allocationTotal } =
+                        assetClassTotals;
 
                       const rawAssetData = [
                         {
@@ -1569,14 +1687,18 @@ const Dashboard: React.FC = () => {
                         },
                         {
                           name: "Crypto",
-                          value:
-                            cryptoTotalValue || (typeShares["crypto"] || 0),
+                          value: assetClassTotals.crypto,
                           color: "#f97316",
                         },
                         {
                           name: "Liquidités",
-                          value: bankCash || (typeShares["cash"] || 0),
+                          value: assetClassTotals.liquidites,
                           color: "#06b6d4",
+                        },
+                        {
+                          name: "Épargne",
+                          value: assetClassTotals.savingsCash,
+                          color: "#eab308",
                         },
                         {
                           name: "Obligations / Autres",
@@ -1620,8 +1742,8 @@ const Dashboard: React.FC = () => {
                                 formatter={(val: any, name: any) => {
                                   const num = Number(val || 0);
                                   const pct =
-                                    totalWealthAll > 0
-                                      ? ` (${((num / totalWealthAll) * 100).toFixed(1)}%)`
+                                    allocationTotal > 0
+                                      ? ` (${((num / allocationTotal) * 100).toFixed(1)}%)`
                                       : "";
                                   return [`${formatCurrency(num)}${pct}`, name || "Valeur"];
                                 }}
@@ -1643,10 +1765,10 @@ const Dashboard: React.FC = () => {
                           </ResponsiveContainer>
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-sm font-bold text-[#f5f5f5]">
-                              {formatCurrency(totalWealthAll)}
+                              {formatCurrency(allocationTotal)}
                             </span>
                             <span className="text-[11px] text-[#8a8a8a]">
-                              Actifs
+                              Actifs bruts
                             </span>
                           </div>
                         </>
@@ -1660,31 +1782,34 @@ const Dashboard: React.FC = () => {
                       {
                         name: "Actions",
                         color: "#3b82f6",
-                        val: unifiedHoldings
-                          .filter((h) => h.type === "stock")
-                          .reduce((s, h) => s + h.totalValue, 0),
+                        val: assetClassTotals.totals.stock || 0,
                       },
                       {
                         name: "ETF & Fonds",
                         color: "#10b981",
-                        val: unifiedHoldings
-                          .filter((h) => h.type === "etf" || h.type === "fund")
-                          .reduce((s, h) => s + h.totalValue, 0),
+                        val:
+                          (assetClassTotals.totals.etf || 0) +
+                          (assetClassTotals.totals.fund || 0),
                       },
                       {
                         name: "Crypto",
                         color: "#f97316",
-                        val: cryptoTotalValue,
+                        val: assetClassTotals.crypto,
                       },
                       {
                         name: "Liquidités",
                         color: "#06b6d4",
-                        val: bankCash,
+                        val: assetClassTotals.liquidites,
+                      },
+                      {
+                        name: "Épargne",
+                        color: "#eab308",
+                        val: assetClassTotals.savingsCash,
                       },
                     ].map((item) => {
                       const share =
-                        totalWealthAll > 0
-                          ? (item.val / totalWealthAll) * 100
+                        assetClassTotals.total > 0
+                          ? (item.val / assetClassTotals.total) * 100
                           : 0;
                       return (
                         <div
@@ -1707,6 +1832,12 @@ const Dashboard: React.FC = () => {
                       );
                     })}
                   </div>
+                  {(overview?.totals?.debts || 0) > 0 && (
+                    <p className="mt-2 text-[11px] text-[#8a8a8a]">
+                      Dettes : {formatCurrency(overview?.totals?.debts || 0)} ·
+                      Patrimoine net : {formatCurrency(totalWealthAll)}
+                    </p>
+                  )}
                 </div>
               </div>
 

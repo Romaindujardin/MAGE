@@ -272,15 +272,22 @@ export const mapFortuneoPosition = (position = {}, account = {}) => {
         : stockSymbol && ISIN_RE.test(stockSymbol)
           ? stockSymbol.toUpperCase()
           : null;
-  const ticker = stockSymbol || (codeType !== "ISIN" ? code : null);
+  const name =
+    decodeHtmlEntities(position.label) ||
+    decodeHtmlEntities(position.description) ||
+    code ||
+    "Position Fortuneo";
+  // Woob expose parfois le ticker uniquement en fin de libellé, entre
+  // parenthèses : « Amundi MSCI World … (CW8) ». Sans code ni stockSymbol,
+  // on le récupère ici pour que la position reste identifiable.
+  const tickerFromName =
+    name.match(/\(([A-Z0-9]{2,6})\)\s*$/)?.[1] || null;
+  const ticker =
+    stockSymbol || (codeType !== "ISIN" ? code : null) || tickerFromName;
   return {
     isin: isinCandidate,
     ticker,
-    name:
-      decodeHtmlEntities(position.label) ||
-      decodeHtmlEntities(position.description) ||
-      code ||
-      "Position Fortuneo",
+    name,
     quantity,
     costBasis:
       unitPrice == null ? null : round2(Math.max(0, quantity) * unitPrice),

@@ -149,6 +149,17 @@ describe("Fortuneo Sidecar Service", () => {
       assetClass: "EQUITY",
     });
 
+    const tickerFromName = mapFortuneoPosition(
+      {
+        label: "Amundi MSCI World Swap - UCITS ETF - EUR ACC (CW8)",
+        quantity: 3,
+        unitPrice: 687.83,
+        currency: "EUR",
+      },
+      { currency: "EUR" },
+    );
+    expect(tickerFromName).toMatchObject({ isin: null, ticker: "CW8" });
+
     const unidentified = mapFortuneoPosition(
       {
         label: "Fonds sans code",
