@@ -187,7 +187,7 @@ Depuis l'onglet Comptes, une transaction peut être envoyée vers le budget. L'a
 - le compte ;
 - une référence bancaire.
 
-Vous choisissez la poche, la nature et la répartition avant validation. La transaction n'est pas importée automatiquement pour éviter les doublons.
+Vous choisissez la poche, la nature et la répartition avant validation. La liste des poches est groupée comme dans le budget : dépenses de vie courante et charges d'un côté, épargne et placements de l'autre. La transaction n'est pas importée automatiquement pour éviter les doublons.
 
 ## Stratégie et budget
 

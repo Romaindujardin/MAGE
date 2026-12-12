@@ -135,7 +135,7 @@ Le mot de passe est demandé à chaque synchronisation et n'est jamais stocké. 
 
 ### Second facteur
 
-La validation se fait sur le téléphone. Aucun QR code ni code MFA n'est demandé dans l'interface. La tâche attend la validation pendant 300 secondes par défaut.
+La validation se fait sur le téléphone. Quand BoursoBank demande un scan, le QR code s'affiche dans la fenêtre de synchronisation : scannez-le avec l'application BoursoBank, puis validez. Un code MFA n'est pas demandé dans l'interface. La tâche attend la validation pendant 300 secondes par défaut.
 
 ### Annulation
 

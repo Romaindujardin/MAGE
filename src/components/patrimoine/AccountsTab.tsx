@@ -56,6 +56,7 @@ import {
   deleteIncome,
   getStoredExpenses,
   getStoredIncomes,
+  isPlacementPocket,
   syncTricountWithDatabase,
 } from "../../utils/tricountStorage";
 import { getSavingsStrategy } from "../../utils/savingsStorage";
@@ -1558,12 +1559,33 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                   }}
                   className="w-full rounded-lg border border-[rgba(255,255,255,0.1)] bg-[#0d0d0d] px-2.5 py-2 text-xs text-[#f5f5f5] outline-none focus:border-[#c8a55e]"
                 >
-                  <option value="unallocated">Non alloué / Autre</option>
-                  {getSavingsStrategy(effectiveUserId).pockets.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
+                  <option value="unallocated">Autres / Non classé</option>
+                  {strategy.pockets.filter((p) => !isPlacementPocket(p)).length >
+                    0 && (
+                    <optgroup label="Dépenses de vie courante & charges">
+                      {strategy.pockets
+                        .filter((p) => !isPlacementPocket(p))
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.allocationValue}{" "}
+                            {p.allocationType === "percent" ? "%" : "€"})
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  {strategy.pockets.filter((p) => isPlacementPocket(p)).length >
+                    0 && (
+                    <optgroup label="Épargne & Placements / Investissements">
+                      {strategy.pockets
+                        .filter((p) => isPlacementPocket(p))
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.allocationValue}{" "}
+                            {p.allocationType === "percent" ? "%" : "€"})
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
                 </select>
               </Field>
 

@@ -20,6 +20,7 @@ import {
   migrateLegacyBoursoCredentials,
   sanitizeBoursoConnectorMetadata,
   extractJsonFromOutput,
+  extractBoursoQrCode,
   syncBoursoSidecar,
   BOURSO_PROVIDER,
 } from "../server/services/boursoSidecarService.js";
@@ -58,6 +59,15 @@ describe("BoursoBank Sidecar Service", () => {
     db = new Database(":memory:");
     initializePortfolioSchema(db);
     repo = new PortfolioRepository(db);
+  });
+
+  it("extrait le QR code Unicode de la sortie bourso-cli", () => {
+    const qr = Array.from({ length: 12 }, (_, i) =>
+      i % 2 === 0 ? "█▀▄█▀▄█▀▄█▀▄█▀▄█" : "█▄▀█▄▀█▄▀█▄▀█▄▀█",
+    ).join("\n");
+    const output = ` INFO login\n\n${qr}\n\n INFO Please scan the latest QR code.`;
+    expect(extractBoursoQrCode(output)).toBe(qr);
+    expect(extractBoursoQrCode("aucun QR code ici")).toBeNull();
   });
 
   it("classe l'épargne salariale en EMPLOYEE_SAVINGS", () => {

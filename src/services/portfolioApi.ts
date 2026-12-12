@@ -567,6 +567,7 @@ export interface BoursoJob {
   result?: SidecarSyncResult | null;
   error?: string | null;
   code?: string | null;
+  qrCode?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }

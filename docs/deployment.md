@@ -193,7 +193,7 @@ Le CLI BoursoBank doit exposer la commande `summary` (fork 0.5.3 ou plus) : elle
 
 Les trois sidecars détectent aussi leur commande dans `~/.local/bin` et dans le `PATH`. Le CLI BNP ne fournit pas de positions détaillées : un PEA ou un compte-titres BNP est valorisé par son solde global. Une position Fortuneo sans ISIN ni ticker garde le prix du sidecar et ne peut pas être rafraîchie par le service de marché.
 
-La synchronisation BoursoBank est asynchrone : le serveur renvoie un `jobId`, attend la validation mobile (`mfa_required`) et expose l'annulation du job. `BOURSO_TIMEOUT_MS` doit rester supérieur au délai de validation mobile du CLI (300 000 ms par défaut). Le dashboard n'affiche pas de QR code.
+La synchronisation BoursoBank est asynchrone : le serveur renvoie un `jobId`, attend la validation mobile (`mfa_required`) et expose l'annulation du job. `BOURSO_TIMEOUT_MS` doit rester supérieur au délai de validation mobile du CLI (300 000 ms par défaut). Le dashboard affiche le QR code quand le CLI le demande.
 
 Avec Docker, montez les binaires et leurs dépendances dans le conteneur, ou
 lancez l'application directement avec `npm start` sur l'hôte. Le sidecar est

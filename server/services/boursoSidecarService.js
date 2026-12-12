@@ -1103,16 +1103,42 @@ export const syncBoursoSidecar = async ({
 // ─── Jobs de synchronisation BoursoBank ────────────────────────────────────
 // Le CLI peut attendre une validation dans l'application mobile (MFA). La
 // requête HTTP ne doit donc pas rester ouverte : on renvoie un jobId et le
-// client interroge son état. Le QR code n'est volontairement pas traité.
+// client interroge son état. Quand bourso-cli affiche un QR code dans le
+// terminal, on le capture et on l'expose au client pour qu'il le scanne.
 
 const BOURSO_JOB_TTL_MS = 15 * 60 * 1000;
 const BOURSO_ACTIVE_STATUSES = new Set(["PENDING", "running", "mfa_required"]);
 const BOURSO_MFA_PATTERN =
-  /(open the BoursoBank app and validate|attente de la notification)/i;
+  /(open the BoursoBank app and validate|attente de la notification|scan the latest qr code)/i;
+const BOURSO_QR_LINE = /^(?=.*[\u2588\u2580\u2584])[\u2588\u2580\u2584 ]{12,}$/;
 const boursoJobs = new Map();
 const activeBoursoJobsByUser = new Map();
 
 const detectBoursoMfa = (text) => BOURSO_MFA_PATTERN.test(String(text || ""));
+
+/**
+ * bourso-cli imprime le QR code de validation en Unicode (Dense1x2) sur
+ * stdout, entre des lignes de log. On isole le dernier bloc de lignes qui ne
+ * contient que des blocs pleins, des demi-blocs et des espaces.
+ */
+export const extractBoursoQrCode = (text) => {
+  const lines = String(text || "").split(/\r?\n/);
+  let best = [];
+  let current = [];
+  for (const line of lines) {
+    const candidate = line.replace(/\r/g, "");
+    if (candidate.length >= 12 && BOURSO_QR_LINE.test(candidate)) {
+      current.push(candidate);
+    } else {
+      if (current.length > best.length) best = current;
+      current = [];
+    }
+  }
+  if (current.length > best.length) best = current;
+  if (best.length < 8) return null;
+  const width = Math.max(...best.map((line) => line.length));
+  return best.map((line) => line.padEnd(width, " ")).join("\n");
+};
 
 const pruneBoursoJobs = () => {
   const cutoff = Date.now() - BOURSO_JOB_TTL_MS;
@@ -1155,11 +1181,25 @@ const executeBoursoJob = async ({
       pages,
       saveCustomerId: false,
       signal: job.controller.signal,
-      onOutput: (text) => {
+      onOutput: (text, stream) => {
+        if (job.cancelled) return;
+        if (stream === "stdout") {
+          const qrCode = extractBoursoQrCode(text);
+          if (qrCode && qrCode !== job.qrCode) {
+            job.qrCode = qrCode;
+            job.updatedAt = nowIso();
+            if (job.status === "running") {
+              job.status = "mfa_required";
+              job.message =
+                "Scannez le QR code avec l'application BoursoBank, puis validez la connexion.";
+              job.updatedAt = nowIso();
+            }
+          }
+        }
         if (
-          !job.cancelled &&
-          job.status === "running" &&
-          detectBoursoMfa(text)
+          (job.status === "running" || job.status === "mfa_required") &&
+          detectBoursoMfa(text) &&
+          !job.qrCode
         ) {
           job.status = "mfa_required";
           job.message =
@@ -1193,6 +1233,7 @@ const executeBoursoJob = async ({
     }
     job.message = job.error;
   } finally {
+    job.qrCode = null;
     job.updatedAt = nowIso();
     activeBoursoJobsByUser.delete(userId);
   }
@@ -1247,6 +1288,7 @@ export const startBoursoSidecarSync = ({
     result: null,
     error: null,
     code: null,
+    qrCode: null,
     createdAt: nowIso(),
     updatedAt: nowIso(),
     cancelled: false,
@@ -1287,6 +1329,7 @@ export const getBoursoJob = (userId, jobId) => {
     result: job.result,
     error: job.error,
     code: job.code,
+    qrCode: job.qrCode,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
   };

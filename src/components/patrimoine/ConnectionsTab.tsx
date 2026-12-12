@@ -136,6 +136,52 @@ const ConnectionLogo: React.FC<{ connection: Connection }> = ({ connection }) =>
   );
 };
 
+const BoursoQrCode: React.FC<{ code: string }> = ({ code }) => {
+  const lines = code.split("\n").filter((line) => line.length > 0);
+  const width = Math.max(0, ...lines.map((line) => line.length));
+  const height = lines.length * 2;
+  const quietZone = 4;
+  const modules: Array<{ x: number; y: number }> = [];
+  lines.forEach((line, row) => {
+    for (let col = 0; col < width; col += 1) {
+      const char = line[col] || " ";
+      if (char === "█" || char === "▀") {
+        modules.push({ x: col, y: row * 2 });
+      }
+      if (char === "█" || char === "▄") {
+        modules.push({ x: col, y: row * 2 + 1 });
+      }
+    }
+  });
+  const size = Math.max(width, height) + quietZone * 2;
+  const path = modules
+    .map(
+      (module) =>
+        `M${module.x + quietZone} ${module.y + quietZone}h1v1h-1z`,
+    )
+    .join(" ");
+  return (
+    <div className="mt-3 flex justify-center">
+      <div className="rounded-lg bg-white p-3">
+        <svg
+          viewBox={`0 0 ${size} ${size}`}
+          width={220}
+          height={220}
+          role="img"
+          aria-label="QR code de validation BoursoBank"
+          shapeRendering="crispEdges"
+        >
+          <rect width={size} height={size} fill="#ffffff" />
+          {path && <path d={path} fill="#000000" />}
+        </svg>
+        <p className="mt-2 text-center text-[11px] text-[#555555]">
+          Scannez avec l'application BoursoBank
+        </p>
+      </div>
+    </div>
+  );
+};
+
 const ConnectionsTab: React.FC<ConnectionsTabProps> = ({
   userId,
   connections,
@@ -374,7 +420,8 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({
   };
 
   // Polling du job BoursoBank : la validation mobile peut survenir plusieurs
-  // minutes après le lancement. Aucun QR code ni code MFA n'est demandé ici.
+  // minutes après le lancement. Quand le CLI affiche un QR code, il est
+  // renvoyé par le job et affiché dans la modale.
   useEffect(() => {
     if (!boursoJobId) return;
     let active = true;
@@ -1540,9 +1587,14 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({
               </p>
               <p className="mt-1 text-[11px] text-[#a0a0a0]">
                 {boursoJob?.status === "mfa_required"
-                  ? "Ouvrez l'application BoursoBank et validez la demande de connexion. Aucun code n'est à saisir ici."
+                  ? boursoJob.qrCode
+                    ? "Scannez le QR code ci-dessous avec l'application BoursoBank, puis validez la connexion."
+                    : "Ouvrez l'application BoursoBank et validez la demande de connexion. Aucun code n'est à saisir ici."
                   : "L'extraction des comptes, positions et transactions peut prendre quelques minutes."}
               </p>
+              {boursoJob?.status === "mfa_required" && boursoJob.qrCode && (
+                <BoursoQrCode code={boursoJob.qrCode} />
+              )}
               <Button
                 size="sm"
                 variant="danger"

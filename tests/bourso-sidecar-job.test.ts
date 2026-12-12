@@ -18,16 +18,24 @@ const CUSTOMER_ID = "12345678";
 const PASSWORD = "mot-de-passe-bourso";
 
 // Le CLI simule la validation mobile : il écrit le message d'attente puis
-// reste vivant. Aucun QR code n'est produit ni interprété.
+// reste vivant. En mode "qr", il imprime aussi un QR code Unicode comme
+// bourso-cli le fait quand BoursoBank demande un scan.
 const fakeCli = `#!/usr/bin/env node
 const command = process.argv[2];
 const success = process.env.BOURSO_FAKE_JOB_MODE === "success";
+const qrMode = process.env.BOURSO_FAKE_JOB_MODE === "qr";
 if (command === "accounts") {
   if (success) {
     console.log(['Account {', '    id: "acc_job",', '    name: "Compte Job",', '    balance: 1234.56,', '    bank_name: "BoursoBank",', '    kind: Banking,', '}'].join(String.fromCharCode(10)));
     process.exit(0);
   }
-  console.error("To validate your identity, please open the BoursoBank app and validate the login request.");
+  if (qrMode) {
+    const qr = Array.from({ length: 12 }, (_, i) => i % 2 === 0 ? "█▀▄█▀▄█▀▄█▀▄█▀▄█" : "█▄▀█▄▀█▄▀█▄▀█▄▀█").join(String.fromCharCode(10));
+    console.log(qr);
+    console.error("Please scan the latest QR code in your BoursoBank app to validate the login request.");
+  } else {
+    console.error("To validate your identity, please open the BoursoBank app and validate the login request.");
+  }
   setTimeout(() => process.exit(0), 5000);
 } else if (command === "transactions" && success) {
   console.log("date,date_op,label,amount,currency,category,reference,balance");
@@ -141,6 +149,36 @@ describe("BoursoBank Sidecar job", () => {
       .prepare("SELECT status FROM sync_runs ORDER BY rowid DESC LIMIT 1")
       .get();
     expect(run.status).toBe("success");
+  });
+
+  it("capture le QR code de validation mobile", async () => {
+    process.env.BOURSO_FAKE_JOB_MODE = "qr";
+    const started = startBoursoSidecarSync({
+      repository,
+      userId: USER,
+      customerId: CUSTOMER_ID,
+      password: PASSWORD,
+      saveCustomerId: true,
+      pages: 1,
+    });
+    currentJobId = started.jobId;
+
+    const waiting = await waitForJob(
+      started.jobId,
+      (job) => job.status === "mfa_required" && Boolean(job.qrCode),
+    );
+    expect(waiting.qrCode).toContain("█");
+    expect(waiting.qrCode.split("\n").length).toBeGreaterThanOrEqual(8);
+
+    expect(cancelBoursoJob(USER, started.jobId)).toEqual({
+      accepted: true,
+      cancelled: true,
+    });
+    const cancelled = await waitForJob(
+      started.jobId,
+      (job) => job.status === "cancelled",
+    );
+    expect(cancelled.qrCode).toBeNull();
   });
 
   it("expose la validation mobile puis annule le CLI", async () => {
