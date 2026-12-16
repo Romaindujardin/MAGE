@@ -1,6 +1,6 @@
 # Audit complet — sécurité, données, fonctions et réseau
 
-**Portfolio-Dashboard · état des lieux général**
+**MAGE · état des lieux général**
 
 | | |
 |---|---|
@@ -22,9 +22,9 @@ Les fondations sont solides : mots de passe hachés en scrypt avec sel et égali
 Les risques principaux ne sont donc pas des vulnérabilités critiques de type prise de contrôle à distance. Ce sont des **risques d'isolation entre profils, d'intégrité financière et de configuration de déploiement** :
 
 1. **Le Tricount n'est pas réellement multi-profil.** Plusieurs écritures utilisent `"Romain"` par défaut au lieu du profil actif (`tricountStorage.ts:256-262`, `:285`, `:319`, `:343`, `:439`). Pour Sophie, les sauvegardes partent avec `userId=Romain` et sont rejetées par le serveur en `403 USER_MISMATCH` ; les suppressions peuvent réapparaître au prochain sync. Les clés `localStorage` sont globales, sans suffixe de profil.
-2. **Un co-owner peut réécrire les parts et modifier le compte.** `PUT /accounts/:id/ownership` et `PATCH /accounts/:id` s'appuient sur `getAccount()`, qui autorise un simple détenteur de part, puis `normalizeShares()` accepte n'importe quel nom de propriétaire (`routes/portfolio.js:1387-1393`, `portfolioRepository.js:1479-1505`, `ownership.js:12-53`). Un co-owner peut donc s'attribuer 100 %, partager le compte avec un tiers ou archiver le compte.
+2. **Un co-owner peut réécrire les parts et modifier le compte.** `PUT /accounts/:id/ownership` et `PATCH /accounts/:id` s'appuient sur `getAccount()`, qui autorise un simple détenteur de part, puis `normalizeShares()` accepte n'importe quel nom de propriétaire (`routes/mage.js:1387-1393`, `mageRepository.js:1479-1505`, `ownership.js:12-53`). Un co-owner peut donc s'attribuer 100 %, partager le compte avec un tiers ou archiver le compte.
 3. **Les défauts d'intégrité des sidecars sont toujours ouverts.** Cash BoursoBank non fiable, positions vendues jamais supprimées, comptes clôturés jamais archivés, aucun snapshot de solde sidecar. La base le confirme : 0 snapshot BNP/Bourso/Fortuneo, 1 325 transactions Bourso sur un seul compte, 3 positions sans ISIN ni ticker. L'audit du 25 novembre reste applicable dans son intégralité.
-4. **Le reliquat de propriété est attribué au lecteur, pas au propriétaire.** Dans `getOverview()`, si les parts totalisent moins de 100 %, le complément va à `userId` — le profil qui consulte — au lieu de `account.userId` (`portfolioRepository.js:1663-1675`). Sophie voit donc 100 % d'un compte que Romain détient à 50 %.
+4. **Le reliquat de propriété est attribué au lecteur, pas au propriétaire.** Dans `getOverview()`, si les parts totalisent moins de 100 %, le complément va à `userId` — le profil qui consulte — au lieu de `account.userId` (`mageRepository.js:1663-1675`). Sophie voit donc 100 % d'un compte que Romain détient à 50 %.
 5. **La sécurité par défaut dépend de `NODE_ENV`.** `npm start` ne définit pas `NODE_ENV=production` : sans jeton, `/auth/setup` est ouvert et Basic Auth n'est pas obligatoire. `HOST` vaut `127.0.0.1` par défaut, ce qui protège le cas local, mais `HOST=0.0.0.0` sans Docker expose une instance où un visiteur peut créer le profil manquant du foyer.
 6. **Le callback OAuth Enable Banking reste derrière HTTP Basic Auth** quand `REQUIRE_AUTH=true` (`server.js:171-199`, `:239`). Un retour bancaire sur un appareil qui ne rejoue pas les identifiants Basic peut recevoir `401`.
 7. **La suite de tests est non déterministe.** Lors de cet audit, deux exécutions ont donné 279/281 (échecs `storage-flows`), la dernière 281/281. La cause est la même que le point 1 : une poussée concurrente étiquetée `Romain` entre en conflit avec le profil du test. `npm test` n'est donc pas utilisable tel quel comme gate CI.
@@ -74,10 +74,10 @@ Les risques principaux ne sont donc pas des vulnérabilités critiques de type p
 
 L'audit a combiné cinq sources :
 
-1. **Lecture intégrale des couches structurantes** : `server.js`, `server/routes/portfolio.js`, `server/lib/*`, `server/db/portfolioSchema.js`, `server/services/*`, les scripts de sauvegarde/restauration et les configurations.
+1. **Lecture intégrale des couches structurantes** : `server.js`, `server/routes/mage.js`, `server/lib/*`, `server/db/mageSchema.js`, `server/services/*`, les scripts de sauvegarde/restauration et les configurations.
 2. **Revue par domaine des 59 fichiers frontend** : pages, composants patrimoine, contextes, client API, stockages locaux, contexte IA, services crypto et marché. Les pages très volumineuses (`SavingsStrategy.tsx` 4 647 lignes, `Dashboard.tsx` 3 529, `BudgetTricount.tsx` 2 831) ont fait l'objet d'une revue ciblée sur les flux critiques.
 3. **Recherche systématique de motifs à risque** : `localStorage`, `dangerouslySetInnerHTML`, `innerHTML`, `eval`, concaténation SQL, `spawn`, `exec`, `fetch`, `console.*`, secrets, `userId`, autorisations.
-4. **Vérification empirique** : copie de `portfolio.db` + `-wal` + `-shm` dans `/tmp`, ouverture en `readonly`, `integrity_check`, `foreign_key_check`, agrégats par provider et contrôles d'orphelins. Aucun libellé de compte, solde, IBAN, position, identifiant ou secret n'est reproduit dans ce rapport.
+4. **Vérification empirique** : copie de `mage.db` + `-wal` + `-shm` dans `/tmp`, ouverture en `readonly`, `integrity_check`, `foreign_key_check`, agrégats par provider et contrôles d'orphelins. Aucun libellé de compte, solde, IBAN, position, identifiant ou secret n'est reproduit dans ce rapport.
 5. **Exécution des vérifications** : `npm test`, `npm run type-check`, `npm run lint`, `npm audit --omit=dev`.
 
 **Limites :**
@@ -98,10 +98,10 @@ L'audit a combiné cinq sources :
 Navigateur (React 18 + Vite, TypeScript)
         │ HTTPS, cookie HttpOnly
         ▼
-Express 5 (server.js + /api/portfolio)
+Express 5 (server.js + /api/mage)
         │
         ├── SQLite WAL (better-sqlite3)
-        │     portfolio.db ou /app/data/portfolio.db
+        │     mage.db ou /app/data/mage.db
         │
         ├── Enable Banking (PSD2, JWT RS256)
         ├── Sidecars locaux : bourso-cli, bnp-direct, fortuneo-sidecar
@@ -118,9 +118,9 @@ Déploiement recommandé : un seul serveur, Express sert `dist/` et l'API sur la
 | Fichier | Rôle |
 |---|---|
 | `server.js` | Bootstrap Express, sécurité HTTP, Basic Auth, CORS, sessions, routes legacy, proxys Binance/OpenSea, CLI Bourso historique |
-| `server/routes/portfolio.js` | Toutes les routes `/api/portfolio/*` : auth, secrets, comptes, transactions, positions, connexions, sidecars, immobilier, prêts, marché, crypto, IA |
-| `server/db/portfolioSchema.js` | Schéma additif : comptes, connecteurs, transactions, positions, snapshots, runs, immobilier, prêts, parts, cache prix, credentials, secrets |
-| `server/services/portfolioRepository.js` | Persistance et agrégation du patrimoine |
+| `server/routes/mage.js` | Toutes les routes `/api/mage/*` : auth, secrets, comptes, transactions, positions, connexions, sidecars, immobilier, prêts, marché, crypto, IA |
+| `server/db/mageSchema.js` | Schéma additif : comptes, connecteurs, transactions, positions, snapshots, runs, immobilier, prêts, parts, cache prix, credentials, secrets |
+| `server/services/mageRepository.js` | Persistance et agrégation du patrimoine |
 | `server/services/syncService.js` | Orchestration Enable Banking et `syncAll` |
 | `server/connectors/enableBanking.js` | JWT RS256, sessions, comptes, transactions |
 | `server/services/bnpSidecarService.js` | Job BNP, MFA par fichiers privés |
@@ -166,7 +166,7 @@ Déploiement recommandé : un seul serveur, Express sert `dist/` et l'API sur la
 
 ### 3.5 Flux fonctionnels
 
-- **Authentification** : profil + mot de passe scrypt → cookie `portfolio_session` signé HMAC, 7 jours, `HttpOnly`, `SameSite=Lax`. Basic Auth optionnel ou obligatoire en production. Création de profil protégée par `AUTH_SETUP_TOKEN`.
+- **Authentification** : profil + mot de passe scrypt → cookie `mage_session` signé HMAC, 7 jours, `HttpOnly`, `SameSite=Lax`. Basic Auth optionnel ou obligatoire en production. Création de profil protégée par `AUTH_SETUP_TOKEN`.
 - **Enable Banking** : `/start` crée un connecteur avec `state = userId.nonce` ; callback public au niveau session mais état vérifié ; échange du code ; import comptes + transactions ; snapshot par compte.
 - **Sidecars** : BNP/Fortuneo en job asynchrone avec MFA/OTP par fichiers privés ; Bourso en requête synchrone. Priorité sidecar sur Enable Banking pour BNP/Fortuneo.
 - **CSV** : import positions ou transactions, création de compte, recalcul de valorisation, snapshot.
@@ -197,7 +197,7 @@ Déploiement recommandé : un seul serveur, Express sert `dist/` et l'API sur la
 | CSRF | **Correct** : `Origin` + SameSite, sans jeton dédié | `server.js:203-212` |
 | IDOR | **Bon dans l'ensemble** : session + `rejectUserMismatch` + repository scoped | `server.js:287`, `session.js:176-203` |
 | Secrets | **Bon** : AES-256-GCM, statuts uniquement | `secrets.js`, `userSecretsService.js` |
-| Redaction API | **Bon** : `publicAccount`, `publicConnection`, `publicSyncResult` | `routes/portfolio.js:129-224` |
+| Redaction API | **Bon** : `publicAccount`, `publicConnection`, `publicSyncResult` | `routes/mage.js:129-224` |
 | Traversée de chemin | **Bon** : regex + confinement `DATA_DIR` | `server.js:325-345` |
 | Injection SQL | **Bon** : requêtes préparées, colonnes whitelistées | `database.js:280-315` |
 | Injection de commande | **Bon** : `spawn` sans shell | `server.js:548-650` |
@@ -212,9 +212,9 @@ Déploiement recommandé : un seul serveur, Express sert `dist/` et l'API sur la
 
 **Constat**
 
-`replaceOwnerships()` vérifie l'accès via `getAccount()`, qui autorise aussi un simple co-owner (`portfolioRepository.js:190-200`, `:1479-1505`). La route `PUT /accounts/:id/ownership` (`routes/portfolio.js:1387-1393`) permet donc à un co-owner de supprimer toutes les parts et d'en recréer d'autres. `normalizeShares()` accepte n'importe quel `ownerName` jusqu'à 120 caractères (`ownership.js:12-53`), sans vérifier qu'il correspond à un profil existant.
+`replaceOwnerships()` vérifie l'accès via `getAccount()`, qui autorise aussi un simple co-owner (`mageRepository.js:190-200`, `:1479-1505`). La route `PUT /accounts/:id/ownership` (`routes/mage.js:1387-1393`) permet donc à un co-owner de supprimer toutes les parts et d'en recréer d'autres. `normalizeShares()` accepte n'importe quel `ownerName` jusqu'à 120 caractères (`ownership.js:12-53`), sans vérifier qu'il correspond à un profil existant.
 
-De plus, `updateAccount()` autorise la mise à jour si l'utilisateur est co-owner (`portfolioRepository.js:314-322`), et la route `PATCH /accounts/:id` s'appuie dessus (`routes/portfolio.js:1057-1110`). Un co-owner peut modifier le nom, le solde, la devise, la couleur, l'état archivé et les métadonnées d'un compte dont il n'est pas propriétaire.
+De plus, `updateAccount()` autorise la mise à jour si l'utilisateur est co-owner (`mageRepository.js:314-322`), et la route `PATCH /accounts/:id` s'appuie dessus (`routes/mage.js:1057-1110`). Un co-owner peut modifier le nom, le solde, la devise, la couleur, l'état archivé et les métadonnées d'un compte dont il n'est pas propriétaire.
 
 **Impact**
 
@@ -238,7 +238,7 @@ De plus, `updateAccount()` autorise la mise à jour si l'utilisateur est co-owne
 
 **Constat**
 
-Le stockage utilise des clés `localStorage` globales, sans suffixe de profil : `portfolio_tricount_expenses`, `portfolio_tricount_incomes`, `portfolio_tricount_monthly_configs` (`tricountStorage.ts:50-52`).
+Le stockage utilise des clés `localStorage` globales, sans suffixe de profil : `mage_tricount_expenses`, `mage_tricount_incomes`, `mage_tricount_monthly_configs` (`tricountStorage.ts:50-52`).
 
 Plusieurs chemins d'écriture ne reçoivent pas le profil actif et retombent sur `"Romain"` :
 
@@ -285,7 +285,7 @@ Sont stockés en clair dans `localStorage` :
 - les conversations avec le conseiller IA (`AIAnalysis.tsx:90-125`) ;
 - les paramètres utilisateur, après retrait des secrets (`userSettings.ts:64-140`).
 
-La suppression de profil ne purge pas les bonnes clés (`storage.ts:156-165`) : elle supprime `tricount_${userId}`, `savings_monthly_${userId}`, `savings_goals_${userId}`, alors que les clés réellement utilisées sont `portfolio_tricount_*` et `portfolio_monthly_savings_strategies`.
+La suppression de profil ne purge pas les bonnes clés (`storage.ts:156-165`) : elle supprime `tricount_${userId}`, `savings_monthly_${userId}`, `savings_goals_${userId}`, alors que les clés réellement utilisées sont `mage_tricount_*` et `mage_monthly_savings_strategies`.
 
 **Impact**
 
@@ -331,7 +331,7 @@ En développement, `/auth/setup` est ouvert sans jeton (`setupAuth.js:20-34`). U
 
 **Constat**
 
-Les sessions sont stateless : `createSessionToken()` signe `{u, sv, iat, exp}` (`session.js:32-60`). `POST /auth/logout` se contente de `clearSessionCookie()` (`routes/portfolio.js:515-521`). Aucune liste de révocation, aucun `jti`, aucun compteur n'est modifié. Seuls un changement de mot de passe (`session_version + 1`) ou la suppression du profil invalident les jetons.
+Les sessions sont stateless : `createSessionToken()` signe `{u, sv, iat, exp}` (`session.js:32-60`). `POST /auth/logout` se contente de `clearSessionCookie()` (`routes/mage.js:515-521`). Aucune liste de révocation, aucun `jti`, aucun compteur n'est modifié. Seuls un changement de mot de passe (`session_version + 1`) ou la suppression du profil invalident les jetons.
 
 **Impact**
 
@@ -351,7 +351,7 @@ Un cookie volé reste valide jusqu'à 7 jours après un logout. Il n'y a pas d'e
 
 **Constat**
 
-Le middleware Basic (`server.js:171-199`) n'exonère que `/api/health`, `/healthz` et `/api/csp-report`. Le callback `/api/portfolio/connections/enable-banking/callback` est public au niveau session (`server.js:233-243`, `routes/portfolio.js:1577`), mais pas au niveau Basic. En mode Docker, `REQUIRE_AUTH=true` est imposé (`docker-compose.yml`).
+Le middleware Basic (`server.js:171-199`) n'exonère que `/api/health`, `/healthz` et `/api/csp-report`. Le callback `/api/mage/connections/enable-banking/callback` est public au niveau session (`server.js:233-243`, `routes/mage.js:1577`), mais pas au niveau Basic. En mode Docker, `REQUIRE_AUTH=true` est imposé (`docker-compose.yml`).
 
 **Impact**
 
@@ -412,7 +412,7 @@ Un attaquant sur le réseau peut créer un profil, revendiquer `Romain`/`Sophie`
 
 **Constat**
 
-Le gestionnaire du routeur patrimoine renvoie systématiquement `error.message` et `error.code`, quel que soit le statut (`routes/portfolio.js:2564-2581`). Le gestionnaire global de `server.js:2202-2214` est, lui, générique.
+Le gestionnaire du routeur patrimoine renvoie systématiquement `error.message` et `error.code`, quel que soit le statut (`routes/mage.js:2564-2581`). Le gestionnaire global de `server.js:2202-2214` est, lui, générique.
 
 **Impact**
 
@@ -442,7 +442,7 @@ Sont dépourvus de limiteur :
 - la majorité des écritures patrimoine (`POST/PATCH/DELETE /accounts`, `/properties`, `/loans`, `/crypto/*`) ;
 - `POST /connections/sync-all`, `/connections/:id/sync`, `/accounts/:id/sync`, `/market/refresh`.
 
-Aucun verrou par profil ou par connexion n'empêche deux synchronisations simultanées (`routes/portfolio.js:1120-1166`, `:1617-1636`).
+Aucun verrou par profil ou par connexion n'empêche deux synchronisations simultanées (`routes/mage.js:1120-1166`, `:1617-1636`).
 
 **Impact**
 
@@ -513,11 +513,11 @@ En production, `app.set("trust proxy", 1)` est activé par défaut (`server.js:5
 
 **Constat**
 
-Seul le préfixe `/auth` pose `Cache-Control: no-store` (`routes/portfolio.js:334-339`). Les réponses `/overview`, `/accounts`, `/transactions`, `/connections`, `/secrets` et `/api/database/*` n'ont pas d'en-tête de non-cache.
+Seul le préfixe `/auth` pose `Cache-Control: no-store` (`routes/mage.js:334-339`). Les réponses `/overview`, `/accounts`, `/transactions`, `/connections`, `/secrets` et `/api/database/*` n'ont pas d'en-tête de non-cache.
 
 **Recommandation**
 
-1. Poser `Cache-Control: no-store` sur toutes les réponses `/api/portfolio` et `/api/database` authentifiées.
+1. Poser `Cache-Control: no-store` sur toutes les réponses `/api/mage` et `/api/database` authentifiées.
 2. Ajouter `Vary: Cookie` si un cache intermédiaire est possible.
 
 ---
@@ -580,7 +580,7 @@ Envoi de soldes, dépenses, patrimoine, prêts et noms de lignes à Google dès 
 
 **Constat**
 
-`GET /api/portfolio/auth/status?username=...` est public et renvoie `hasPassword` (`routes/portfolio.js:400-426`). Le limiteur est de 60 requêtes/minute par IP, sans limite par nom ciblé.
+`GET /api/mage/auth/status?username=...` est public et renvoie `hasPassword` (`routes/mage.js:400-426`). Le limiteur est de 60 requêtes/minute par IP, sans limite par nom ciblé.
 
 **Impact**
 
@@ -654,7 +654,7 @@ Autres constats :
 
 **Constat**
 
-`upsertSyncedAccount()` met à jour le nom, le type, la devise, le solde, le solde disponible, l'IBAN, la connexion et les métadonnées, mais **pas `cashBalance`** (`portfolioRepository.js:325-346`). Bourso compense partiellement après l'import des positions (`boursoSidecarService.js:703-712`), mais la condition `holdingsSynced > 0` est globale : un compte-titres sans position ne rafraîchit jamais son cash, et si l'extraction échoue, le cash reste celui du dernier run réussi. Le calcul `solde - Σ positions` peut produire un cash supérieur au solde si les positions sont partielles.
+`upsertSyncedAccount()` met à jour le nom, le type, la devise, le solde, le solde disponible, l'IBAN, la connexion et les métadonnées, mais **pas `cashBalance`** (`mageRepository.js:325-346`). Bourso compense partiellement après l'import des positions (`boursoSidecarService.js:703-712`), mais la condition `holdingsSynced > 0` est globale : un compte-titres sans position ne rafraîchit jamais son cash, et si l'extraction échoue, le cash reste celui du dernier run réussi. Le calcul `solde - Σ positions` peut produire un cash supérieur au solde si les positions sont partielles.
 
 **Impact** : valorisation erronée d'un PEA/CTO, double comptage cash + positions.
 
@@ -678,7 +678,7 @@ Bourso ne supprime jamais les holdings absents d'un export (`boursoSidecarServic
 
 **Sévérité : élevée**
 
-Aucune des quatre sources ne compare l'ensemble des comptes d'une connexion à l'ensemble vu lors d'une synchronisation réussie (`syncService.js:261-355`). `archiveAccountsByConnection()` n'est utilisé que pour les comptes Enable Banking remplacés par un sidecar (`portfolioRepository.js:419-426`) ou lors d'une déconnexion explicite. Les 3 comptes Enable Banking observés sont archivés uniquement à cause de la priorité BNP.
+Aucune des quatre sources ne compare l'ensemble des comptes d'une connexion à l'ensemble vu lors d'une synchronisation réussie (`syncService.js:261-355`). `archiveAccountsByConnection()` n'est utilisé que pour les comptes Enable Banking remplacés par un sidecar (`mageRepository.js:419-426`) ou lors d'une déconnexion explicite. Les 3 comptes Enable Banking observés sont archivés uniquement à cause de la priorité BNP.
 
 **Impact** : un compte clôturé continue à peser dans la synthèse ; les doublons peuvent persister.
 
@@ -718,7 +718,7 @@ Aucune des quatre sources ne compare l'ensemble des comptes d'une connexion à l
 
 **Sévérité : moyenne**
 
-Dans `getOverview()` (`portfolioRepository.js:1663-1675`), si la somme des parts est inférieure à 100 %, le reliquat est ajouté à `perOwner[userId]` — le profil qui consulte — et non à `account.userId`. Le helper `distributeValue()` (`ownership.js:56-80`) fait pourtant correctement ce calcul avec `defaultOwner`, mais n'est pas utilisé ici.
+Dans `getOverview()` (`mageRepository.js:1663-1675`), si la somme des parts est inférieure à 100 %, le reliquat est ajouté à `perOwner[userId]` — le profil qui consulte — et non à `account.userId`. Le helper `distributeValue()` (`ownership.js:56-80`) fait pourtant correctement ce calcul avec `defaultOwner`, mais n'est pas utilisé ici.
 
 **Exemple** : un compte appartenant à Romain avec une part Sophie de 50 %. Quand Sophie consulte, elle reçoit 50 % au titre de sa part + 50 % au titre du reliquat, soit 100 %. Quand Romain consulte, il reçoit 50 %.
 
@@ -732,7 +732,7 @@ Dans `getOverview()` (`portfolioRepository.js:1663-1675`), si la somme des parts
 
 **Sévérité : moyenne**
 
-L'index unique est `(account_id, ticker)` lorsque `ticker IS NOT NULL` (`portfolioSchema.js:124-126`). `upsertHolding()` cherche successivement par ticker, ISIN, puis nom (`portfolioRepository.js:790-870`). Deux lignes sans ticker mais avec le même ISIN ou des noms différents peuvent donc coexister.
+L'index unique est `(account_id, ticker)` lorsque `ticker IS NOT NULL` (`mageSchema.js:124-126`). `upsertHolding()` cherche successivement par ticker, ISIN, puis nom (`mageRepository.js:790-870`). Deux lignes sans ticker mais avec le même ISIN ou des noms différents peuvent donc coexister.
 
 **Impact** : doublons de positions, valorisation gonflée, rapprochement difficile. Les 3 positions Fortuneo observées n'ont ni ISIN ni ticker.
 
@@ -744,7 +744,7 @@ L'index unique est `(account_id, ticker)` lorsque `ticker IS NOT NULL` (`portfol
 
 **Sévérité : moyenne**
 
-`deleteProperty()` (`portfolioRepository.js:1279-1305`) et `deleteLoan()` (`:1438-1465`) suppriment le compte `REAL_ESTATE`/`LOAN` associé. La table `transactions` a une FK `ON DELETE CASCADE` (`portfolioSchema.js:103-115`), donc toutes les transactions et snapshots du compte disparaissent aussi.
+`deleteProperty()` (`mageRepository.js:1279-1305`) et `deleteLoan()` (`:1438-1465`) suppriment le compte `REAL_ESTATE`/`LOAN` associé. La table `transactions` a une FK `ON DELETE CASCADE` (`mageSchema.js:103-115`), donc toutes les transactions et snapshots du compte disparaissent aussi.
 
 **Impact** : perte de données si un compte lié contient des opérations ou un historique utiles. L'anomalie observée d'un compte `LOAN` sans prêt suggère déjà un cycle de vie imparfait.
 
@@ -770,7 +770,7 @@ Les vérifications empiriques sont propres (0 orphelin, 0 mismatch), mais le sch
 
 **Sévérité : moyenne**
 
-`getOverview()` utilise `getRate()` (`portfolioRepository.js:1600-1630`) : une devise sans taux est convertie à 1:1 et ajoutée à `fx.missing`. La réponse signale le problème, mais la synthèse reste silencieusement faussée si l'interface n'affiche pas cet avertissement.
+`getOverview()` utilise `getRate()` (`mageRepository.js:1600-1630`) : une devise sans taux est convertie à 1:1 et ajoutée à `fx.missing`. La réponse signale le problème, mais la synthèse reste silencieusement faussée si l'interface n'affiche pas cet avertissement.
 
 **Recommandation** : utiliser le dernier taux connu avec date, ou afficher un badge explicite « conversion indisponible » et exclure le compte du total plutôt que de le convertir à 1:1.
 
@@ -780,7 +780,7 @@ Les vérifications empiriques sont propres (0 orphelin, 0 mismatch), mais le sch
 
 **Sévérité : moyenne**
 
-La route `/overview` (`routes/portfolio.js:812-820`) appelle `syncLoanAccount()` pour chaque prêt avant de calculer la synthèse. Cette fonction met à jour le solde du compte `LOAN` et `lastSyncAt` (`loans.js:160-171`).
+La route `/overview` (`routes/mage.js:812-820`) appelle `syncLoanAccount()` pour chaque prêt avant de calculer la synthèse. Cette fonction met à jour le solde du compte `LOAN` et `lastSyncAt` (`loans.js:160-171`).
 
 **Impact** : un GET produit des écritures, des verrous SQLite et des transitions d'état ; cela contredit le principe « GET sans effet de bord » mis en avant dans le README.
 
@@ -804,7 +804,7 @@ La route `/overview` (`routes/portfolio.js:812-820`) appelle `syncLoanAccount()`
 
 **Sévérité : moyenne**
 
-`cleanAuthorizationDuplicates()` (`portfolioRepository.js:499-660`) supprime des transactions en attente lorsqu'elles ressemblent à une opération définitive : même montant, date proche, libellé proche. Le mécanisme est exécuté automatiquement après chaque synchronisation Bourso/BNP/Fortuneo. Une opération légitime peut donc disparaître temporairement, puis être réinsérée, ou être définitivement perdue si les critères ne correspondent plus.
+`cleanAuthorizationDuplicates()` (`mageRepository.js:499-660`) supprime des transactions en attente lorsqu'elles ressemblent à une opération définitive : même montant, date proche, libellé proche. Le mécanisme est exécuté automatiquement après chaque synchronisation Bourso/BNP/Fortuneo. Une opération légitime peut donc disparaître temporairement, puis être réinsérée, ou être définitivement perdue si les critères ne correspondent plus.
 
 **Recommandation** : passer en mode proposition/dry-run par défaut, renforcer les critères, conserver un journal des suppressions et permettre l'annulation.
 
@@ -844,7 +844,7 @@ Le commit `fad532b` est le rapport d'audit lui-même ; aucun commit de code n'a 
 
 | ID | Sujet | Statut | Preuve |
 |---|---|---|---|
-| SID-01 | Cash Bourso non fiable | **Ouvert** | `portfolioRepository.js:325-346`, `boursoSidecarService.js:703-712` |
+| SID-01 | Cash Bourso non fiable | **Ouvert** | `mageRepository.js:325-346`, `boursoSidecarService.js:703-712` |
 | SID-02 | Positions obsolètes non supprimées | **Ouvert** | Bourso aucun delete ; Fortuneo uniquement `XX-liquidity` |
 | SID-03 | Comptes obsolètes non archivés | **Ouvert** | Aucune réconciliation de fin de run |
 | SID-04 | Aucun snapshot sidecar | **Ouvert** | Aucun `saveSnapshot` ; base à 0 |
@@ -876,9 +876,9 @@ Bourso diffère toujours des deux autres sidecars sur sept points structurants :
 - **Exécution synchrone** : la requête HTTP attend la fin du CLI (`boursoSidecarService.js:518-857`), sans job, sans polling, sans annulation.
 - **Timeout de 120 s** (`:78-81`) alors que le CLI peut attendre 300 s pour une validation mobile.
 - **Pas de challenge MFA/QR** dans l'interface.
-- **Mot de passe mémorisé par défaut via l'API** : `saveCredentials` vaut `true` dans la route (`routes/portfolio.js:1676`) et dans l'UI (`ConnectionsTab.tsx:173`), même si le service a un défaut sûr.
+- **Mot de passe mémorisé par défaut via l'API** : `saveCredentials` vaut `true` dans la route (`routes/mage.js:1676`) et dans l'UI (`ConnectionsTab.tsx:173`), même si le service a un défaut sûr.
 - **Pas de priorité Enable Banking** : `markSidecarPriority()` n'est jamais appelé.
-- **Pas de rate limiting, ni de verrou, ni de validation du `connectionId`** (`routes/portfolio.js:1671-1710` vs `:1733`, `:1836` ; `boursoSidecarService.js:550-553`).
+- **Pas de rate limiting, ni de verrou, ni de validation du `connectionId`** (`routes/mage.js:1671-1710` vs `:1733`, `:1836` ; `boursoSidecarService.js:550-553`).
 - **Erreurs positions/transactions silencieuses** : `console.warn` (`:713`, `:820`), `errors: []` retourné.
 
 **Impact** : timeout avant validation, QR code impossible, brute force, synchronisations concurrentes, comptes Bourso rattachés à une mauvaise connexion, import partiel annoncé comme succès.
@@ -1050,7 +1050,7 @@ if (lower.includes("bnp") || lower.includes("delporte") || account.userId === "S
 
 **Sévérité : moyenne**
 
-Le client central `portfolioApi.ts` est propre et typé, mais une dizaine de modules appellent `fetch` directement : `databaseService.ts`, `tricountStorage.ts`, `savingsStorage.ts`, `userSettings.ts`, `binanceService.ts`, `boursoService.ts`, `blockchainService.ts`, `openSeaService.ts`, `cryptoDatabase.ts`, `geminiAI.ts`, `bankCategorizerAI.ts`, `CurrencyContext.tsx`.
+Le client central `mageApi.ts` est propre et typé, mais une dizaine de modules appellent `fetch` directement : `databaseService.ts`, `tricountStorage.ts`, `savingsStorage.ts`, `userSettings.ts`, `binanceService.ts`, `boursoService.ts`, `blockchainService.ts`, `openSeaService.ts`, `cryptoDatabase.ts`, `geminiAI.ts`, `bankCategorizerAI.ts`, `CurrencyContext.tsx`.
 
 Plusieurs fonctions transforment une panne en résultat vide :
 
@@ -1070,7 +1070,7 @@ Plusieurs fonctions transforment une panne en résultat vide :
 
 **Sévérité : moyenne**
 
-`portfolioApi` lève une `PortfolioApiError` avec `status: 401`, mais aucun intercepteur global ne verrouille l'interface. `UserContext` ne vérifie la session qu'au démarrage et au changement de profil (`UserContext.tsx:145-175`). Si le cookie de 7 jours expire ou si le mot de passe est changé ailleurs (`session_version` incrémenté), l'interface reste déverrouillée et affiche des erreurs ou des données en cache.
+`mageApi` lève une `MageApiError` avec `status: 401`, mais aucun intercepteur global ne verrouille l'interface. `UserContext` ne vérifie la session qu'au démarrage et au changement de profil (`UserContext.tsx:145-175`). Si le cookie de 7 jours expire ou si le mot de passe est changé ailleurs (`session_version` incrémenté), l'interface reste déverrouillée et affiche des erreurs ou des données en cache.
 
 **Recommandation** : intercepter `401` et `403 USER_MISMATCH` pour déclencher `lockUser()` ; vérifier `/auth/me` périodiquement ou au retour de visibilité ; afficher « session expirée ».
 
@@ -1105,7 +1105,7 @@ Plusieurs fonctions transforment une panne en résultat vide :
 
 **Sévérité : faible**
 
-`formatMoney` remplace les chiffres par `*` au rendu (`CurrencyContext.tsx:90-115`), mais les montants restent dans l'état React, les réponses réseau et le `localStorage`. Le mode est stocké dans `dashboardAnonymous` et piloté par des variables globales de module, partagées entre profils et onglets. La devise est également globale (`portfolio_currency`).
+`formatMoney` remplace les chiffres par `*` au rendu (`CurrencyContext.tsx:90-115`), mais les montants restent dans l'état React, les réponses réseau et le `localStorage`. Le mode est stocké dans `dashboardAnonymous` et piloté par des variables globales de module, partagées entre profils et onglets. La devise est également globale (`mage_currency`).
 
 **Recommandation** : documenter que le mode discret est visuel ; rendre les préférences par profil ; si une vraie confidentialité est attendue, ne pas charger les montants avant déverrouillage.
 
@@ -1311,7 +1311,7 @@ Docker est bien construit (utilisateur `node`, healthcheck, port publié sur `12
 | Le couple est-il correctement isolé ? | **Serveur : oui** ; **frontend Tricount : non** à cause des défauts `"Romain"` et du localStorage partagé. |
 | Les parts de propriété sont-elles sûres ? | **Non** : un co-owner peut réécrire les parts et modifier le compte. |
 | Les trois sidecars sont-ils équivalents ? | **Non** : BNP/Fortuneo sont proches ; Bourso reste structurellement en retrait. |
-| Les sauvegardes sont-elles sûres ? | **Oui**, à condition de sauvegarder aussi `data/.portfolio-secret` et `data/.portfolio-session-secret`. |
+| Les sauvegardes sont-elles sûres ? | **Oui**, à condition de sauvegarder aussi `data/.mage-secret` et `data/.mage-session-secret`. |
 | L'IA respecte-t-elle la vie privée ? | **Le mécanisme existe**, mais le défaut « tout envoyer » contredit la promesse de choix explicite. |
 | Les tests sont-ils verts ? | **Oui en apparence (281/281)**, mais non déterministes : des exécutions échouent sur `storage-flows`. |
 | Les dépendances sont-elles à jour ? | **Non** : React Router high en production. |
@@ -1340,11 +1340,11 @@ Docker est bien construit (utilisateur `node`, healthcheck, port publié sur `12
 
 ### 13.1 Fichiers inspectés
 
-**Serveur** : `server.js`, `server/connectors/enableBanking.js`, `server/connectors/types.js`, `server/db/portfolioSchema.js`, `server/lib/admin.js`, `rateLimit.js`, `secrets.js`, `securityHeaders.js`, `session.js`, `setupAuth.js`, `validate.js`, `server/routes/portfolio.js`, `server/services/authService.js`, `bnpSidecarService.js`, `boursoSidecarService.js`, `cryptoService.js`, `csvImportService.js`, `etfService.js`, `fortuneoSidecarService.js`, `loans.js`, `marketData.js`, `ownership.js`, `portfolioRepository.js`, `realEstate.js`, `sidecarFormat.js`, `sidecarPriority.js`, `sidecarProcess.js`, `syncService.js`, `transactions.js`, `userDataService.js`, `userSecretsService.js`, `src/utils/database/database.js`, `init.js`.
+**Serveur** : `server.js`, `server/connectors/enableBanking.js`, `server/connectors/types.js`, `server/db/mageSchema.js`, `server/lib/admin.js`, `rateLimit.js`, `secrets.js`, `securityHeaders.js`, `session.js`, `setupAuth.js`, `validate.js`, `server/routes/mage.js`, `server/services/authService.js`, `bnpSidecarService.js`, `boursoSidecarService.js`, `cryptoService.js`, `csvImportService.js`, `etfService.js`, `fortuneoSidecarService.js`, `loans.js`, `marketData.js`, `ownership.js`, `mageRepository.js`, `realEstate.js`, `sidecarFormat.js`, `sidecarPriority.js`, `sidecarProcess.js`, `syncService.js`, `transactions.js`, `userDataService.js`, `userSecretsService.js`, `src/utils/database/database.js`, `init.js`.
 
-**Frontend** : `src/App.tsx`, `main.tsx`, contextes (`UserContext`, `CurrencyContext`), pages (`Dashboard`, `Patrimoine`, `BudgetTricount`, `Savings`, `SavingsStrategy`, `Market`, `AIAnalysis`, `Settings`, `Strategy`), composants (`AuthModal`, `Sidebar`, `TopHeader`, `RichText`, `WalletCard`, `WalletForm`, `SavingsProjectionPanel`, `MarketClock`, `NFTCard`, `ErrorBoundary`, `CashflowSpaghetti`, composants `patrimoine/*`), services (`portfolioApi`), utils (`aiContext`, `aiTools`, `apiBase`, `bankCategorizerAI`, `binanceService`, `blockchainService`, `boursoService`, `cryptoDatabase`, `csv`, `csvAnalytics`, `csvParserOptimized`, `databaseService`, `geminiAI`, `openSeaService`, `passwordStrength`, `richText`, `savingsStorage`, `storage`, `theme`, `themeToggle`, `tricountStorage`, `userSettings`, `walletTypes`, `wealthHistory`), types.
+**Frontend** : `src/App.tsx`, `main.tsx`, contextes (`UserContext`, `CurrencyContext`), pages (`Dashboard`, `Patrimoine`, `BudgetTricount`, `Savings`, `SavingsStrategy`, `Market`, `AIAnalysis`, `Settings`, `Strategy`), composants (`AuthModal`, `Sidebar`, `TopHeader`, `RichText`, `WalletCard`, `WalletForm`, `SavingsProjectionPanel`, `MarketClock`, `NFTCard`, `ErrorBoundary`, `CashflowSpaghetti`, composants `patrimoine/*`), services (`mageApi`), utils (`aiContext`, `aiTools`, `apiBase`, `bankCategorizerAI`, `binanceService`, `blockchainService`, `boursoService`, `cryptoDatabase`, `csv`, `csvAnalytics`, `csvParserOptimized`, `databaseService`, `geminiAI`, `openSeaService`, `passwordStrength`, `richText`, `savingsStorage`, `storage`, `theme`, `themeToggle`, `tricountStorage`, `userSettings`, `walletTypes`, `wealthHistory`), types.
 
-**Tests** : `ai-advisor`, `auth-security`, `bnp-sidecar`, `bnp-sidecar-job`, `bourso-sidecar`, `csv-import`, `currency-context`, `database-layer`, `etf-lookthrough`, `fortuneo-sidecar`, `fortuneo-sidecar-job`, `p0-regressions`, `portfolio-api`, `portfolio-enable-banking`, `portfolio-unit`, `security-hardening`, `server-api`, `sidecar-priority`, `sidecar-process`, `sidecar-routes`, `storage-flows`, `transaction-cleanup`, `utils-unit`, `wealth-history`, `global-setup`, `helpers`, `setup`, `shims`.
+**Tests** : `ai-advisor`, `auth-security`, `bnp-sidecar`, `bnp-sidecar-job`, `bourso-sidecar`, `csv-import`, `currency-context`, `database-layer`, `etf-lookthrough`, `fortuneo-sidecar`, `fortuneo-sidecar-job`, `p0-regressions`, `mage-api`, `mage-enable-banking`, `mage-unit`, `security-hardening`, `server-api`, `sidecar-priority`, `sidecar-process`, `sidecar-routes`, `storage-flows`, `transaction-cleanup`, `utils-unit`, `wealth-history`, `global-setup`, `helpers`, `setup`, `shims`.
 
 **Configuration/documentation** : `package.json`, `vitest.config.ts`, `vite.config.ts`, `tsconfig.json`, `.eslintrc.cjs`, `.env.example`, `Dockerfile`, `docker-compose.yml`, `deploy/Caddyfile`, `docs/deployment.md`, `docs/privacy.md`, `docs/terms.md`, `secrets/README.md`, `scripts/backup-database.js`, `backup-retention.js`, `prune-backups.js`, `prepare-docker-data.js`, `restore-database.js`, `README.md`, audit du 25/11.
 
@@ -1355,7 +1355,7 @@ npm test
 npm run type-check
 npm run lint
 npm audit --omit=dev
-node -e "…"   # agrégats readonly sur copie /tmp de portfolio.db
+node -e "…"   # agrégats readonly sur copie /tmp de mage.db
 git status --porcelain
 ```
 
@@ -1376,7 +1376,7 @@ git status --porcelain
 
 ## 14. Conclusion
 
-Portfolio-Dashboard est un projet **sérieux, riche et globalement bien conçu**, avec une vraie culture de sécurité et une architecture local-first cohérente. Les fondations sont bonnes : authentification solide, secrets chiffrés, sidecars sandboxés, sauvegardes vérifiées, suppression de profil complète, documentation de déploiement de qualité.
+MAGE est un projet **sérieux, riche et globalement bien conçu**, avec une vraie culture de sécurité et une architecture local-first cohérente. Les fondations sont bonnes : authentification solide, secrets chiffrés, sidecars sandboxés, sauvegardes vérifiées, suppression de profil complète, documentation de déploiement de qualité.
 
 Les priorités ne sont pas de réécrire l'application, mais de **verrouiller les frontières entre profils** et de **fiabiliser les données** :
 

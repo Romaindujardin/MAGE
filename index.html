@@ -17,27 +17,6 @@
     <script>
       (function() {
         try {
-          // Migration unique des anciennes clés locales vers le préfixe MAGE.
-          var migrate = function(storage) {
-            var legacyPrefix = 'portfolio' + '_';
-            var targetPrefix = 'mage_';
-            var keys = [];
-            for (var i = 0; i < storage.length; i++) {
-              var key = storage.key(i);
-              if (key && key.indexOf(legacyPrefix) === 0) keys.push(key);
-            }
-            keys.forEach(function(key) {
-              var next = targetPrefix + key.slice(legacyPrefix.length);
-              if (storage.getItem(next) === null) {
-                storage.setItem(next, storage.getItem(key));
-              }
-              storage.removeItem(key);
-            });
-          };
-          migrate(localStorage);
-          migrate(sessionStorage);
-        } catch (e) {}
-        try {
           var t = localStorage.getItem('mage_theme');
           if (t === 'light') {
             document.documentElement.classList.remove('dark');

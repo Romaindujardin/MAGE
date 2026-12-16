@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Date de l'audit** | 25 novembre 2026 |
-| **Objet** | Vérifier le fonctionnement réel des trois sidecars, leur parité fonctionnelle et leur intégration dans Portfolio-Dashboard |
+| **Objet** | Vérifier le fonctionnement réel des trois sidecars, leur parité fonctionnelle et leur intégration dans MAGE |
 | **Périmètre** | Services serveur, routes API, interface, tests, documentation, CLI et schémas d'export des trois sidecars |
 | **Version auditée** | Commit `d0686f8` (`fix(fortuneo): traiter les liquidités comme du cash sans position synthétique`) |
 | **Nature** | Audit documentaire et vérification empirique sur une copie en lecture seule de la base |
@@ -39,7 +39,7 @@ L'audit a combiné quatre sources :
 
 1. **Lecture intégrale du code d'intégration** des trois services, des modules partagés, des routes, de l'interface et du repository.
 2. **Lecture des projets CLI** : contrats, schémas JSON, authentification, validation forte, capacités en lecture/écriture, timeouts.
-3. **Vérification empirique** sur une copie de la base active (`portfolio.db` + WAL), ouverte en lecture seule après checkpoint. Seuls des agrégats ont été extraits : aucun libellé de compte, solde, position, ISIN, identifiant ou secret n'est reproduit dans ce rapport.
+3. **Vérification empirique** sur une copie de la base active (`mage.db` + WAL), ouverte en lecture seule après checkpoint. Seuls des agrégats ont été extraits : aucun libellé de compte, solde, position, ISIN, identifiant ou secret n'est reproduit dans ce rapport.
 4. **Exécution de la suite de vérification** : `npm test`, `npm run type-check`, `npm run lint`.
 
 Limites :
@@ -52,7 +52,7 @@ Limites :
 
 ## 3. Architecture et flux
 
-### 3.1 Côté Portfolio-Dashboard
+### 3.1 Côté MAGE
 
 | Élément | Rôle |
 |---|---|
@@ -63,10 +63,10 @@ Limites :
 | `server/services/sidecarProcess.js` | Exécution contrôlée des CLI, allowlist d'environnement, timeouts, redaction |
 | `server/services/sidecarFormat.js` | Conversions partagées (nombres, dates, entités HTML, classes d'actifs) |
 | `server/services/syncService.js` | Orchestration, `syncAll`, déconnexion, snapshots Enable Banking |
-| `server/services/portfolioRepository.js` | Persistance comptes, transactions, holdings, snapshots, lecture du patrimoine |
-| `server/routes/portfolio.js` | Routes `/sidecar/bnp/*`, `/sidecar/bourso/*`, `/sidecar/fortuneo/*` |
+| `server/services/mageRepository.js` | Persistance comptes, transactions, holdings, snapshots, lecture du patrimoine |
+| `server/routes/mage.js` | Routes `/sidecar/bnp/*`, `/sidecar/bourso/*`, `/sidecar/fortuneo/*` |
 | `src/components/patrimoine/ConnectionsTab.tsx` | Modales de connexion, polling MFA/OTP, messages de résultat |
-| `src/services/portfolioApi.ts` | Types et appels API des sidecars |
+| `src/services/mageApi.ts` | Types et appels API des sidecars |
 
 ### 3.2 Flux nominal
 
@@ -163,7 +163,7 @@ Les agrégats ne permettent pas de conclure à eux seuls que les holdings sont o
 
 **Constat**
 
-`PortfolioRepository.upsertSyncedAccount()` met à jour le nom, le type, la devise, le solde, le solde disponible, l'IBAN, la connexion et les métadonnées, mais **pas `cashBalance`** (`server/services/portfolioRepository.js:325-346`).
+`MageRepository.upsertSyncedAccount()` met à jour le nom, le type, la devise, le solde, le solde disponible, l'IBAN, la connexion et les métadonnées, mais **pas `cashBalance`** (`server/services/mageRepository.js:325-346`).
 
 BoursoBank compense partiellement ce défaut en appelant `updateAccount()` après l'import des positions (`server/services/boursoSidecarService.js:707-712`), mais :
 
@@ -226,7 +226,7 @@ Sur la copie de base, un compte-titres BoursoBank sans holding possède un `cash
 
 Les trois services utilisent `upsertSyncedAccount()` pour les comptes présents dans l'export, mais aucun ne réconcilie l'ensemble des comptes du provider à la fin d'un run. Un compte fermé côté banque reste actif avec son dernier solde.
 
-Le mécanisme d'archivage existant (`archiveAccountsByConnection`, `server/services/portfolioRepository.js:419-426`) n'est utilisé que pour les comptes Enable Banking remplacés par un sidecar.
+Le mécanisme d'archivage existant (`archiveAccountsByConnection`, `server/services/mageRepository.js:419-426`) n'est utilisé que pour les comptes Enable Banking remplacés par un sidecar.
 
 **Impact**
 
@@ -356,7 +356,7 @@ Dans `syncBoursoSidecar()` :
 
 **Constat**
 
-- Les routes `/sidecar/bourso/connect` et `/sidecar/bourso/sync` n'appliquent pas `sidecarCredentialLimiter`, contrairement à BNP et Fortuneo (`server/routes/portfolio.js:1670-1710` vs `:1731-1734`, `:1834-1843`).
+- Les routes `/sidecar/bourso/connect` et `/sidecar/bourso/sync` n'appliquent pas `sidecarCredentialLimiter`, contrairement à BNP et Fortuneo (`server/routes/mage.js:1670-1710` vs `:1731-1734`, `:1834-1843`).
 - Aucun verrou par profil n'empêche deux synchronisations Bourso simultanées.
 - `syncBoursoSidecar()` accepte n'importe quel `connectionId` sans vérifier son provider (`server/services/boursoSidecarService.js:550-553`). BNP et Fortuneo vérifient le provider et recréent une connexion si nécessaire.
 
@@ -464,7 +464,7 @@ Le README indique pourtant que la commande peut être dans le `PATH` (`README.md
 
 **Constat**
 
-Aucun des trois services ne produit le type `EMPLOYEE_SAVINGS`, alors que le modèle et la synthèse le supportent (`portfolioRepository.js:1649`, `src/types/portfolio.ts`). Un PEE/PERCO peut être classé :
+Aucun des trois services ne produit le type `EMPLOYEE_SAVINGS`, alors que le modèle et la synthèse le supportent (`mageRepository.js:1649`, `src/types/mage.ts`). Un PEE/PERCO peut être classé :
 
 - `SAVINGS` si le libellé contient « ÉPARGNE » ;
 - `SECURITIES` si le kind est `trading` et que le libellé ne contient pas « PEA ».
@@ -583,7 +583,7 @@ Lacunes principales :
 
 - BNP ne stocke que le numéro client ; le code secret est demandé à chaque synchronisation.
 - Fortuneo ne stocke que l'identifiant ; le mot de passe est demandé à chaque synchronisation.
-- Bourso stocke l'identifiant **et le mot de passe** dans le coffre chiffré, par défaut (`server/routes/portfolio.js:1676`, `ConnectionsTab.tsx:173`).
+- Bourso stocke l'identifiant **et le mot de passe** dans le coffre chiffré, par défaut (`server/routes/mage.js:1676`, `ConnectionsTab.tsx:173`).
 
 Le stockage est chiffré AES-256-GCM et rattaché au profil, ce qui limite le risque. Mais la différence de modèle est structurante : compromission du coffre = compromission du mot de passe bancaire Bourso, alors que BNP/Fortuneo ne stockent jamais le secret de connexion.
 
@@ -851,7 +851,7 @@ Points à corriger :
 
 ### 13.1 Fichiers inspectés
 
-**Portfolio-Dashboard**
+**MAGE**
 
 - `server/services/bnpSidecarService.js`
 - `server/services/boursoSidecarService.js`
@@ -860,11 +860,11 @@ Points à corriger :
 - `server/services/sidecarProcess.js`
 - `server/services/sidecarFormat.js`
 - `server/services/syncService.js`
-- `server/services/portfolioRepository.js`
+- `server/services/mageRepository.js`
 - `server/services/marketData.js`
-- `server/routes/portfolio.js`
+- `server/routes/mage.js`
 - `src/components/patrimoine/ConnectionsTab.tsx`
-- `src/services/portfolioApi.ts`
+- `src/services/mageApi.ts`
 - `tests/bnp-sidecar.test.ts`
 - `tests/bnp-sidecar-job.test.ts`
 - `tests/bourso-sidecar.test.ts`
