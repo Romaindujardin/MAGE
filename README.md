@@ -188,8 +188,8 @@ La technologie, les dossiers et les flux sont décrits dans [Architecture](docs/
 ### Installation locale
 
 ```bash
-git clone https://github.com/Romaindujardin/Portfolio-Dashboard.git mage
-cd mage
+git clone https://github.com/Romaindujardin/MAGE.git
+cd MAGE
 npm install
 npm start
 ```

@@ -15,8 +15,8 @@ Aucun compte cloud n'est nécessaire. Les clés API sont optionnelles.
 ## Installation locale
 
 ```bash
-git clone https://github.com/Romaindujardin/Portfolio-Dashboard.git mage
-cd mage
+git clone https://github.com/Romaindujardin/MAGE.git
+cd MAGE
 npm install
 npm start
 ```
