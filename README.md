@@ -1,4 +1,8 @@
-# MAGE — Make Assets Grow Efficiently
+<p align="center">
+  <img src="public/mage-entier.svg" alt="MAGE — Make Assets Grow Efficiently" width="140" />
+</p>
+
+<h1 align="center">MAGE — Make Assets Grow Efficiently</h1>
 
 Application personnelle et auto-hébergée de gestion de patrimoine, de budget de foyer et de stratégie d'épargne.
 
