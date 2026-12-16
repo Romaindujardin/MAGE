@@ -3,7 +3,6 @@ import { Link, useLocation } from "react-router-dom";
 import {
   LayoutGrid,
   PiggyBank,
-  Sparkles,
   ChevronDown,
   X,
   Plus,
@@ -26,7 +25,9 @@ interface NavChild {
 interface NavItem {
   name: string;
   path: string;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  logoSrc?: string;
+  logoActiveSrc?: string;
   children?: NavChild[];
 }
 
@@ -58,9 +59,10 @@ const navItems: NavItem[] = [
     icon: PiggyBank,
   },
   {
-    name: "Conseiller IA",
+    name: "Mage",
     path: "/ai-analysis",
-    icon: Sparkles,
+    logoSrc: "/mage-chapeau-mono.svg",
+    logoActiveSrc: "/mage-chapeau.svg",
   },
 ];
 
@@ -168,6 +170,7 @@ const Sidebar: React.FC = () => {
         {navItems.map((item) => {
           const isActive = location.pathname === item.path;
           const Icon = item.icon;
+          const hasLogo = Boolean(item.logoSrc);
           const hasChildren = Boolean(item.children?.length);
           const isGroupOpen = hasChildren
             ? Boolean(openGroups[item.name])
@@ -180,7 +183,17 @@ const Sidebar: React.FC = () => {
                   onClick={() => setIsMobileOpen(false)}
                   className={`sidebar-link flex-1 min-w-0 ${isActive ? "active" : ""}`}
                 >
-                  <Icon className="w-[18px] h-[18px] flex-shrink-0" />
+                  {hasLogo ? (
+                    <img
+                      src={isActive ? item.logoActiveSrc : item.logoSrc}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-5 w-5 flex-shrink-0 select-none object-contain"
+                    />
+                  ) : Icon ? (
+                    <Icon className="w-[18px] h-[18px] flex-shrink-0" />
+                  ) : null}
                   <span>{item.name}</span>
                 </Link>
                 {hasChildren && (
