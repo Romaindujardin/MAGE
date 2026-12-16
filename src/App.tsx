@@ -15,6 +15,7 @@ import AuthModal from "./components/AuthModal";
 import { UserProvider } from "./contexts/UserContext";
 import { CurrencyProvider } from "./contexts/CurrencyContext";
 import { initializeCryptoDatabase } from "./utils/cryptoDatabase";
+import { MageLogo, MageWordmark } from "./components/MageBrand";
 
 function App() {
   const [isReady, setIsReady] = useState(false);
@@ -46,7 +47,11 @@ function App() {
     return (
       <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
         <div className="text-center">
-          <div className="relative w-12 h-12 mx-auto mb-4">
+          <div className="flex flex-col items-center gap-3 mb-4">
+            <MageLogo variant="hero" height={112} />
+            <MageWordmark className="text-2xl font-bold tracking-tight" />
+          </div>
+          <div className="relative w-8 h-8 mx-auto mb-3">
             <div className="absolute inset-0 rounded-full border-2 border-[rgba(255,255,255,0.06)]"></div>
             <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#c8a55e] animate-spin"></div>
           </div>

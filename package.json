@@ -1,7 +1,7 @@
 {
-  "name": "portfolio-tracker",
+  "name": "mage",
   "version": "1.0.0",
-  "description": "Complete portfolio tracker for investments, crypto, and stocks",
+  "description": "MAGE (Make Assets Grow Efficiently) — suivi de patrimoine, budget et épargne",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -56,6 +56,7 @@
     "vitest": "^0.34.6"
   },
   "keywords": [
+    "mage",
     "portfolio",
     "investment",
     "crypto",

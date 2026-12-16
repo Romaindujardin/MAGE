@@ -48,7 +48,7 @@ const validateDatabase = (filepath) => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all();
     if (!tables.some((table) => table.name === "user_settings")) {
-      fail("Ce fichier ne ressemble pas à une base Portfolio-Dashboard.");
+      fail("Ce fichier ne ressemble pas à une base MAGE.");
     }
   } finally {
     db.close();

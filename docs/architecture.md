@@ -2,7 +2,7 @@
 
 ## Vue d'ensemble
 
-Portfolio Dashboard est une application web à trois couches : une interface React, une API Express et une base SQLite. Le navigateur ne contacte jamais directement les fournisseurs bancaires. Il passe par le serveur, qui détient les secrets et applique les contrôles d'accès.
+MAGE (Make Assets Grow Efficiently) est une application web à trois couches : une interface React, une API Express et une base SQLite. Le navigateur ne contacte jamais directement les fournisseurs bancaires. Il passe par le serveur, qui détient les secrets et applique les contrôles d'accès.
 
 ```text
 +-----------------------------+
@@ -201,7 +201,7 @@ Internet
 Caddy (HTTPS, profil tls)
    |
    v
-Portfolio Dashboard (Express + fichiers statiques)
+MAGE (Express + fichiers statiques)
    |
    v
 Volume /app/data

@@ -47,7 +47,7 @@ const fetchJson = async (url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) => {
       ...options,
       headers: {
         Accept: "application/json",
-        "User-Agent": "Mozilla/5.0 (compatible; Portfolio-Dashboard/1.0)",
+        "User-Agent": "Mozilla/5.0 (compatible; MAGE/1.0)",
         ...(options.headers || {}),
       },
       signal: AbortSignal.timeout(timeoutMs),

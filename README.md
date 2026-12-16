@@ -1,8 +1,8 @@
-# Portfolio Dashboard
+# MAGE — Make Assets Grow Efficiently
 
 Application personnelle et auto-hébergée de gestion de patrimoine, de budget de foyer et de stratégie d'épargne.
 
-Portfolio Dashboard réunit dans une seule interface vos comptes bancaires, vos placements, vos biens immobiliers, vos prêts, vos portefeuilles crypto, votre budget partagé et vos objectifs d'épargne. L'application fonctionne avec une base SQLite locale et ne dépend d'aucun service cloud pour stocker vos données.
+MAGE (Make Assets Grow Efficiently) réunit dans une seule interface vos comptes bancaires, vos placements, vos biens immobiliers, vos prêts, vos portefeuilles crypto, votre budget partagé et vos objectifs d'épargne. L'application fonctionne avec une base SQLite locale et ne dépend d'aucun service cloud pour stocker vos données.
 
 Le code est publié sous licence Apache 2.0 + Commons Clause. Le texte complet et les droits d'usage figurent dans [LICENSE](LICENSE).
 
@@ -23,7 +23,7 @@ Le code est publié sous licence Apache 2.0 + Commons Clause. Le texte complet e
 
 ## Ce que fait l'application
 
-Portfolio Dashboard répond à cinq besoins :
+MAGE répond à cinq besoins :
 
 1. **Consolider le patrimoine** : comptes courants, livrets, PEA, compte-titres, assurance-vie, épargne salariale, crypto, immobilier et prêts dans une synthèse unique en euros.
 2. **Suivre le budget du foyer** : dépenses, revenus, répartition entre deux personnes, équilibre des contributions et règlement des dettes.

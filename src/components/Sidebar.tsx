@@ -11,11 +11,11 @@ import {
   Building2,
   Receipt,
   Menu,
-  Wallet2,
   TrendingUp,
   Lock,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
+import { MageLogo, MageWordmark } from "./MageBrand";
 import type { LucideIcon } from "lucide-react";
 
 interface NavChild {
@@ -159,13 +159,8 @@ const Sidebar: React.FC = () => {
     <>
       {/* Logo */}
       <div className="px-5 py-6 flex items-center gap-2.5">
-        <Wallet2
-          className="w-6 h-6 flex-shrink-0 text-[#c8a55e]"
-          strokeWidth={2.2}
-        />
-        <span className="text-xl font-bold tracking-tight text-[#f5f5f5]">
-          Portfolio
-        </span>
+        <MageLogo variant="medium" height={32} />
+        <MageWordmark className="text-xl font-bold tracking-tight" />
       </div>
 
       {/* Navigation */}

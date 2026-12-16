@@ -350,7 +350,7 @@ export class EnableBankingConnector {
           Authorization: this.authHeader(),
           Accept: "application/json",
           "Content-Type": "application/json",
-          "User-Agent": "Portfolio-Dashboard/1.0 (self-hosted)",
+          "User-Agent": "MAGE/1.0 (self-hosted)",
         },
         body: body == null ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

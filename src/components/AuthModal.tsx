@@ -3,6 +3,7 @@ import { Lock, Shield, Eye, EyeOff, Loader2, Check, AlertCircle, ArrowLeftRight 
 import { useUser } from "../contexts/UserContext";
 import { verifyPassword, setupPassword } from "../services/portfolioApi";
 import { scorePassword } from "../utils/passwordStrength";
+import { MageLogo, MageWordmark } from "./MageBrand";
 
 export const AuthModal: React.FC = () => {
   const {
@@ -130,6 +131,10 @@ export const AuthModal: React.FC = () => {
       <div className="w-full max-w-md bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200">
         {/* Header avec Avatar */}
         <div className="text-center mb-6">
+          <div className="flex flex-col items-center gap-2 mb-4">
+            <MageLogo variant="hero" height={88} />
+            <MageWordmark className="text-xl font-bold tracking-tight" />
+          </div>
           <div className="relative inline-block mb-3">
             <div
               className="w-16 h-16 rounded-full flex items-center justify-center text-xl font-bold mx-auto shadow-lg"

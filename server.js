@@ -180,7 +180,7 @@ if (authEnabled) {
 
     const header = String(req.headers.authorization || "");
     if (!header.startsWith("Basic ")) {
-      res.set("WWW-Authenticate", 'Basic realm="Portfolio", charset="UTF-8"');
+      res.set("WWW-Authenticate", 'Basic realm="MAGE", charset="UTF-8"');
       return res.status(401).send("Authentification requise");
     }
 
@@ -192,7 +192,7 @@ if (authEnabled) {
       return next();
     }
 
-    res.set("WWW-Authenticate", 'Basic realm="Portfolio", charset="UTF-8"');
+    res.set("WWW-Authenticate", 'Basic realm="MAGE", charset="UTF-8"');
     return res.status(401).send("Identifiants invalides");
   });
 }
@@ -449,7 +449,7 @@ hardenDataPermissions();
 // Routes existantes
 app.get("/api/test", (req, res) => {
   res.json({
-    message: "Portfolio Dashboard API server is running!",
+    message: "MAGE API server is running!",
     timestamp: new Date().toISOString(),
     database: "SQLite initialized",
   });

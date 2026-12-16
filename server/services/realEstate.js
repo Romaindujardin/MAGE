@@ -43,7 +43,7 @@ const fetchWithTimeout = async (url, options = {}) => {
       ...options,
       headers: {
         Accept: "application/json",
-        "User-Agent": "Portfolio-Dashboard/1.0 (self-hosted)",
+        "User-Agent": "MAGE/1.0 (self-hosted)",
         ...(options.headers || {}),
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),

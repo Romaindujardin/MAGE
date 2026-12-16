@@ -1,6 +1,6 @@
 # Exploitation
 
-Ce document décrit les opérations courantes d'une instance Portfolio Dashboard.
+Ce document décrit les opérations courantes d'une instance MAGE.
 
 ## Routine
 

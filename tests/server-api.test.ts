@@ -48,7 +48,7 @@ describe("santé du serveur", () => {
       "/test",
     );
     expect(status).toBe(200);
-    expect(body.message).toContain("Portfolio Dashboard");
+    expect(body.message).toContain("MAGE");
     expect(body.message.toLowerCase()).not.toContain("yahoo");
     expect(body.database).toBe("SQLite initialized");
   });

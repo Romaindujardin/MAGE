@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "🚀 Démarrage du Portfolio avec Base de Données SQLite"
+echo "🚀 Démarrage de MAGE avec Base de Données SQLite"
 echo "📊 Serveur proxy: http://localhost:3001"
 echo "🌐 Application: http://localhost:5173"
 echo "🗄️ Base de données: SQLite (portfolio.db)"

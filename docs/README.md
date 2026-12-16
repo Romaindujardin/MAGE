@@ -1,4 +1,4 @@
-# Documentation Portfolio Dashboard
+# Documentation MAGE
 
 Cette documentation décrit l'application telle qu'elle fonctionne réellement. Elle ne suppose pas que le lecteur connaisse le code.
 
