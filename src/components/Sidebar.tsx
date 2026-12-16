@@ -61,7 +61,7 @@ const navItems: NavItem[] = [
   {
     name: "Mage",
     path: "/ai-analysis",
-    logoSrc: "/mage-chapeau-mono.svg",
+    logoSrc: "/mage-chapeau-outline.svg",
     logoActiveSrc: "/mage-chapeau.svg",
   },
 ];
