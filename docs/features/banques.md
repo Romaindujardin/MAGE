@@ -43,19 +43,19 @@ La clé PEM est chiffrée en AES-256-GCM dans `integration_settings`. Elle n'est
 L'URL doit être identique dans Enable Banking et dans l'application :
 
 ```text
-${APP_URL}/api/portfolio/connections/enable-banking/callback
+${APP_URL}/api/mage/connections/enable-banking/callback
 ```
 
 En local :
 
 ```text
-https://localhost:5173/api/portfolio/connections/enable-banking/callback
+https://localhost:5173/api/mage/connections/enable-banking/callback
 ```
 
 En production :
 
 ```text
-https://portfolio.example.com/api/portfolio/connections/enable-banking/callback
+https://mage.example.com/api/mage/connections/enable-banking/callback
 ```
 
 ### Connecter une banque

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Prépare data/portfolio.db pour Docker à partir de la base locale portfolio.db.
+// Prépare data/mage.db pour Docker à partir de la base locale mage.db.
 //
-// Docker utilise /app/data/portfolio.db (volume ./data:/app/data). Sans cette
+// Docker utilise /app/data/mage.db (volume ./data:/app/data). Sans cette
 // étape, le conteneur démarre sur une base vide. La copie passe par l'API
 // backup de SQLite : elle est cohérente même si la base est en mode WAL, et
 // elle n'écrit jamais dans la base source.
@@ -16,11 +16,11 @@ import Database from "better-sqlite3";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const source = path.resolve(
-  process.env.SOURCE_DATABASE_PATH || path.join(REPO_ROOT, "portfolio.db"),
+  process.env.SOURCE_DATABASE_PATH || path.join(REPO_ROOT, "mage.db"),
 );
 const destination = path.resolve(
   process.env.DOCKER_DATABASE_PATH ||
-    path.join(REPO_ROOT, "data", "portfolio.db"),
+    path.join(REPO_ROOT, "data", "mage.db"),
 );
 const force = process.argv.includes("--force");
 
@@ -128,5 +128,5 @@ try {
 const sizeMb = (fs.statSync(destination).size / (1024 * 1024)).toFixed(2);
 console.log(`✅ Base Docker prête : ${destination} (${sizeMb} MB)`);
 console.log(
-  "   Pensez aussi à copier data/.portfolio-secret et data/.portfolio-session-secret.",
+  "   Pensez aussi à copier data/.mage-secret et data/.mage-session-secret.",
 );

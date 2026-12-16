@@ -48,10 +48,10 @@ Le serveur écoute par défaut sur `127.0.0.1:3001`.
 | `/api/binance/account` | Solde Binance historique |
 | `/api/opensea/*` | NFTs historiques |
 | `/api/database/*` | Budget, épargne, réglages, CSV, wallets |
-| `/api/fx/rates` | Redirection vers `/api/portfolio/fx/rates` |
-| `/api/portfolio/*` | Routeur patrimoine |
+| `/api/fx/rates` | Redirection vers `/api/mage/fx/rates` |
+| `/api/mage/*` | Routeur patrimoine |
 
-### Dans `routes/portfolio.js`
+### Dans `routes/mage.js`
 
 Le routeur couvre :
 
@@ -76,7 +76,7 @@ Le contrat complet est dans [API](../docs/api.md).
 
 | Service | Responsabilité |
 | :--- | :--- |
-| `portfolioRepository.js` | Accès SQLite, agrégation du patrimoine, CRUD |
+| `mageRepository.js` | Accès SQLite, agrégation du patrimoine, CRUD |
 | `syncService.js` | Connexion Enable Banking, synchronisation, réconciliation |
 | `transactions.js` | Normalisation, empreinte et fenêtre de reprise |
 | `boursoSidecarService.js` | CLI BoursoBank, jobs, MFA mobile, positions |
@@ -130,7 +130,7 @@ Le contrat complet est dans [API](../docs/api.md).
 Le schéma est initialisé par :
 
 - `src/utils/database/database.js` pour les tables historiques ;
-- `server/db/portfolioSchema.js` pour les tables patrimoine.
+- `server/db/mageSchema.js` pour les tables patrimoine.
 
 Le repository reçoit l'instance `better-sqlite3`. Les requêtes sont préparées. Les suppressions de compte s'appuient sur les cascades SQLite.
 
@@ -161,15 +161,15 @@ Les tests démarrent un serveur isolé avec une base temporaire. Voir [Développ
 
 ```bash
 npm test
-npx vitest run tests/portfolio-api.test.ts
+npx vitest run tests/mage-api.test.ts
 ```
 
 ## Ajouter du code
 
-1. Une route dans `routes/portfolio.js`.
+1. Une route dans `routes/mage.js`.
 2. Un service dans `services/`.
 3. Une validation dans `lib/validate.js` si nécessaire.
 4. Un test dans `tests/`.
 5. Une entrée dans [API](../docs/api.md).
 
-Ne modifiez pas une table existante sans migration additive. Ne dupliquez pas la logique de valorisation : utilisez `portfolioRepository.getOverview`.
+Ne modifiez pas une table existante sans migration additive. Ne dupliquez pas la logique de valorisation : utilisez `mageRepository.getOverview`.

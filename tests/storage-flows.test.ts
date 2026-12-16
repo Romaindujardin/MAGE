@@ -54,7 +54,7 @@ import {
   updateWalletAssetVisibility,
   updateWalletNFTVisibility,
 } from "../src/utils/storage";
-import { getSecretsStatus, saveSecret } from "../src/services/portfolioApi";
+import { getSecretsStatus, saveSecret } from "../src/services/mageApi";
 import type { SavingsStrategy, Wallet } from "../src/types";
 
 const USER = "TestStoreUser";

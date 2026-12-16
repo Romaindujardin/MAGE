@@ -13,8 +13,8 @@ import type {
   Property,
   Loan,
   Quote,
-  PortfolioEtfBreakdown,
-} from "../types/portfolio";
+  MageEtfBreakdown,
+} from "../types/mage";
 import {
   buildCashflowSeries,
   parseBankCsvTransactions,
@@ -49,7 +49,7 @@ import {
   getLoans,
   getEtfBreakdown,
   getMarketIndices,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 import { getWealthHistory } from "./wealthHistory";
 
 // ===== Types publics =====
@@ -878,7 +878,7 @@ export interface MarketLookthroughResult {
 export const buildMarketLookthroughContext = async (
   userId: string,
 ): Promise<MarketLookthroughResult> => {
-  let breakdown: PortfolioEtfBreakdown | null = null;
+  let breakdown: MageEtfBreakdown | null = null;
   let indices: Quote[] = [];
   try {
     [breakdown, indices] = await Promise.all([

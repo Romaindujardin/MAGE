@@ -79,7 +79,7 @@ export const getAdvisorApiUrl = (
   _username?: string,
   model: string = ADVISOR_MODEL,
 ): string =>
-  `${API_BASE}/portfolio/ai/gemini?model=${encodeURIComponent(model)}`;
+  `${API_BASE}/mage/ai/gemini?model=${encodeURIComponent(model)}`;
 
 export const buildAdvisorSystemPrompt = (contextText: string): string =>
   [

@@ -79,7 +79,7 @@ Une clé enregistrée peut être remplacée. Une clé peut être supprimée. La 
 
 Les clés sont chiffrées avant écriture. Elles ne sont jamais renvoyées en clair par l'API. Le déchiffrement se fait uniquement au moment de l'appel sortant.
 
-Si la clé de chiffrement change ou si `data/.portfolio-secret` est perdu, les clés doivent être saisies de nouveau.
+Si la clé de chiffrement change ou si `data/.mage-secret` est perdu, les clés doivent être saisies de nouveau.
 
 ## Identifiants bancaires
 

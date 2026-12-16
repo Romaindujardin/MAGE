@@ -51,7 +51,7 @@ export async function setup() {
 
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const dbPath = path.join(TMP_DIR, "portfolio-test.db");
+  const dbPath = path.join(TMP_DIR, "mage-test.db");
   const logFd = fs.openSync(path.join(TMP_DIR, "server.log"), "a");
 
   serverProcess = spawn(process.execPath, [path.join(REPO_ROOT, "server.js")], {

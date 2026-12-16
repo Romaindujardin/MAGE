@@ -14,7 +14,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const dbPath = path.resolve(
-  process.env.DATABASE_PATH || path.join(REPO_ROOT, "portfolio.db"),
+  process.env.DATABASE_PATH || path.join(REPO_ROOT, "mage.db"),
 );
 const backupDir = path.resolve(
   process.env.BACKUP_DIR || path.join(REPO_ROOT, "backups"),
@@ -33,7 +33,7 @@ try {
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const destination = path.join(
   backupDir,
-  `portfolio-backup-${timestamp}.db`,
+  `mage-backup-${timestamp}.db`,
 );
 
 const db = new Database(dbPath, { fileMustExist: true });

@@ -23,7 +23,7 @@ import { todayIso } from "../lib/validate.js";
 
 const DEFAULT_BASE_URL = "https://api.enablebanking.com";
 const DEFAULT_REDIRECT_URI =
-  "https://localhost:5173/api/portfolio/connections/enable-banking/callback";
+  "https://localhost:5173/api/mage/connections/enable-banking/callback";
 const DEFAULT_COUNTRY = "FR";
 const MAX_INSTITUTIONS = 30;
 const MAX_CONSENT_SECONDS = 180 * 24 * 3600;

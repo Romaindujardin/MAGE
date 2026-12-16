@@ -4,8 +4,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { MageRepository } from "../server/services/mageRepository.js";
 import {
   mapBoursoAccountType,
   resolveBoursoCliPath,
@@ -57,8 +57,8 @@ describe("BoursoBank Sidecar Service", () => {
 
   beforeEach(() => {
     db = new Database(":memory:");
-    initializePortfolioSchema(db);
-    repo = new PortfolioRepository(db);
+    initializeMageSchema(db);
+    repo = new MageRepository(db);
   });
 
   it("extrait le QR code Unicode de la sortie bourso-cli", () => {
@@ -387,7 +387,7 @@ date,date_op,label,amount,currency
     expect(sanitizeBoursoConnectorMetadata(db)).toBe(0);
   });
 
-  it("gère l'insertion d'un compte Bourso sidecar dans le portfolio repository", () => {
+  it("gère l'insertion d'un compte Bourso sidecar dans le dépôt MAGE", () => {
     const conn = repo.createConnector("Romain", {
       provider: BOURSO_PROVIDER,
       label: "BoursoBank (Sidecar)",

@@ -12,7 +12,7 @@ import { API_BASE } from "./apiBase";
 export const getToolUsers = (): string[] => {
   if (typeof window === "undefined") return ["Romain"];
   try {
-    const raw = localStorage.getItem("portfolio_users");
+    const raw = localStorage.getItem("mage_users");
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, 2);
@@ -546,7 +546,7 @@ export const getCurrentMonthKey = (): string => {
   return `${year}-${month}`;
 };
 
-export const STORAGE_KEY_MONTHLY_STRATEGIES = "portfolio_monthly_savings_strategies";
+export const STORAGE_KEY_MONTHLY_STRATEGIES = "mage_monthly_savings_strategies";
 
 export const getStoredMonthlyStrategies = (): Record<string, SavingsStrategy> => {
   if (typeof window === "undefined") {

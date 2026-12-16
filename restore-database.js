@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Ce script vit à la racine du dépôt (contrairement à scripts/backup-database.js).
 const REPO_ROOT = __dirname;
 const dbPath = path.resolve(
-  process.env.DATABASE_PATH || path.join(REPO_ROOT, "portfolio.db"),
+  process.env.DATABASE_PATH || path.join(REPO_ROOT, "mage.db"),
 );
 const backupDir = path.resolve(
   process.env.BACKUP_DIR || path.join(REPO_ROOT, "backups"),
@@ -100,7 +100,7 @@ validateDatabase(selectedBackup);
 // Sauvegarde de sécurité de la base actuelle avant remplacement.
 if (fs.existsSync(dbPath)) {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const safety = path.join(backupDir, `portfolio-before-restore-${timestamp}.db`);
+  const safety = path.join(backupDir, `mage-before-restore-${timestamp}.db`);
   const current = new Database(dbPath, { fileMustExist: true });
   try {
     current.pragma("wal_checkpoint(TRUNCATE)");

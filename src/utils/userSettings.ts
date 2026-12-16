@@ -212,7 +212,7 @@ export const syncUserSettingsWithDatabase = async (
 if (typeof window !== "undefined") {
   setTimeout(() => {
     const currentUser =
-      localStorage.getItem("portfolio_current_user") || "Romain";
+      localStorage.getItem("mage_current_user") || "Romain";
     syncUserSettingsWithDatabase(currentUser);
   }, 120);
 }

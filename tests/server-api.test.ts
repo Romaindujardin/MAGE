@@ -575,6 +575,6 @@ describe("statistiques et isolation de la base de test", () => {
     expect(typeof body.assets).toBe("number");
     expect(typeof body.bankCsvUploads).toBe("number");
     expect(typeof body.lastUpdated).toBe("string");
-    expect(body.databasePath).toContain("portfolio-test.db");
+    expect(body.databasePath).toContain("mage-test.db");
   });
 });

@@ -26,9 +26,9 @@ import { useUser } from "../contexts/UserContext";
 import { useCurrency } from "../contexts/CurrencyContext";
 import type {
   EtfProfile,
-  PortfolioEtfBreakdown,
+  MageEtfBreakdown,
   Quote,
-} from "../types/portfolio";
+} from "../types/mage";
 import {
   getEtfBreakdown,
   getEtfCatalog,
@@ -37,7 +37,7 @@ import {
   getQuote,
   refreshPrices,
   searchSymbols,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 import {
   Badge,
   Button,
@@ -91,7 +91,7 @@ const Market: React.FC = () => {
   const [notice, setNotice] = useState<{ kind: "success" | "error"; message: string } | null>(null);
 
   // ─── 1. État du Look-Through ETF ──────────────────────────────────────────
-  const [breakdown, setBreakdown] = useState<PortfolioEtfBreakdown | null>(null);
+  const [breakdown, setBreakdown] = useState<MageEtfBreakdown | null>(null);
   const [breakdownLoading, setBreakdownLoading] = useState(true);
   const [catalog, setCatalog] = useState<EtfProfile[]>([]);
   const [selectedEtfProfile, setSelectedEtfProfile] = useState<EtfProfile | null>(null);

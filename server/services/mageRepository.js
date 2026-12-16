@@ -208,7 +208,7 @@ const mapOwnership = (row) => ({
   updatedAt: row.updated_at,
 });
 
-export class PortfolioRepository {
+export class MageRepository {
   constructor(db) {
     this.db = db;
   }
@@ -1720,4 +1720,4 @@ export class PortfolioRepository {
   }
 }
 
-export default PortfolioRepository;
+export default MageRepository;

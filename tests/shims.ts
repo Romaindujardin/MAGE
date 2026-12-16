@@ -123,7 +123,7 @@ export const ensureTestSession = async (user = "Romain"): Promise<string> => {
       "X-Setup-Token": TEST_SERVER.setupToken,
     };
     let response = await realFetch(
-      `${TEST_SERVER.baseUrl}/api/portfolio/auth/setup`,
+      `${TEST_SERVER.baseUrl}/api/mage/auth/setup`,
       {
         method: "POST",
         headers,
@@ -132,7 +132,7 @@ export const ensureTestSession = async (user = "Romain"): Promise<string> => {
     );
     if (!response.ok) {
       response = await realFetch(
-        `${TEST_SERVER.baseUrl}/api/portfolio/auth/verify`,
+        `${TEST_SERVER.baseUrl}/api/mage/auth/verify`,
         {
           method: "POST",
           headers,
@@ -183,13 +183,13 @@ const parseJsonBody = (init?: RequestInit): Record<string, any> | null => {
 };
 
 const isAuthPath = (pathname: string) =>
-  pathname.startsWith("/api/portfolio/auth/");
+  pathname.startsWith("/api/mage/auth/");
 
 const VALID_TEST_USER = /^[A-Za-z0-9_-]{1,64}$/;
 
 const isSessionEstablishingPath = (pathname: string) =>
-  pathname.endsWith("/api/portfolio/auth/setup") ||
-  pathname.endsWith("/api/portfolio/auth/verify");
+  pathname.endsWith("/api/mage/auth/setup") ||
+  pathname.endsWith("/api/mage/auth/verify");
 
 const userForRequest = (
   pathname: string,
@@ -197,9 +197,9 @@ const userForRequest = (
   body: Record<string, any> | null,
 ): string | null => {
   if (isSessionEstablishingPath(pathname)) return null;
-  if (pathname.endsWith("/api/portfolio/auth/status")) return null;
-  if (pathname.endsWith("/api/portfolio/auth/logout")) return null;
-  if (pathname.endsWith("/api/portfolio/auth/change-password")) {
+  if (pathname.endsWith("/api/mage/auth/status")) return null;
+  if (pathname.endsWith("/api/mage/auth/logout")) return null;
+  if (pathname.endsWith("/api/mage/auth/change-password")) {
     const username = body?.username ? String(body.username) : "";
     return VALID_TEST_USER.test(username) ? username : null;
   }

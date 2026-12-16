@@ -26,7 +26,7 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3001
 ENV SERVE_STATIC=true
-ENV DATABASE_PATH=/app/data/portfolio.db
+ENV DATABASE_PATH=/app/data/mage.db
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates \

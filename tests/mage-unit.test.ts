@@ -7,8 +7,8 @@ import crypto from "node:crypto";
 import Database from "better-sqlite3";
 import { describe, it, expect } from "vitest";
 
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { MageRepository } from "../server/services/mageRepository.js";
 
 import {
   buildInstitutionId,
@@ -281,8 +281,8 @@ describe("Enable Banking — catalogue et comptes", () => {
 describe("Comptes synchronisés — réactivation", () => {
   it("réactive un compte archivé lors d'une reconnexion", () => {
     const db = new Database(":memory:");
-    initializePortfolioSchema(db);
-    const repository = new PortfolioRepository(db);
+    initializeMageSchema(db);
+    const repository = new MageRepository(db);
 
     const first = repository.upsertSyncedAccount("u1", {
       provider: "enable-banking",
@@ -686,8 +686,8 @@ describe("Marché — validation et résolution", () => {
 describe("Patrimoine — comptes et quotes-parts joints (méthode Picsou)", () => {
   it("un compte joint créé par Romain avec 50% Sophie est visible et consultable par Sophie", () => {
     const db = new Database(":memory:");
-    initializePortfolioSchema(db);
-    const repo = new PortfolioRepository(db);
+    initializeMageSchema(db);
+    const repo = new MageRepository(db);
 
     // Romain crée un compte joint
     const account = repo.createAccount("Romain", {

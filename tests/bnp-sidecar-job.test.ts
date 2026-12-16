@@ -4,8 +4,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { MageRepository } from "../server/services/mageRepository.js";
 import {
   getBnpJob,
   resetBnpJobsForTests,
@@ -128,9 +128,9 @@ describe("BNP Sidecar job", () => {
 
   beforeEach(() => {
     db = new Database(":memory:");
-    initializePortfolioSchema(db);
-    repository = new PortfolioRepository(db);
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-bnp-test-"));
+    initializeMageSchema(db);
+    repository = new MageRepository(db);
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-bnp-test-"));
     const cliPath = path.join(tempDir, "bnp-direct");
     fs.writeFileSync(cliPath, fakeCli, { mode: 0o700 });
     process.env.BNP_CLI_PATH = cliPath;

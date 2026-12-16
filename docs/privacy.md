@@ -23,7 +23,7 @@ L'application peut traiter les catégories de données suivantes :
   et l'identifiant Fortuneo, uniquement si vous les configurez.
 - **Données techniques** : journaux d'erreurs et informations nécessaires au
   fonctionnement de l'application, dont un cookie de session
-  `portfolio_session` (HttpOnly, SameSite=Lax, 7 jours).
+  `mage_session` (HttpOnly, SameSite=Lax, 7 jours).
 
 Avec la connexion Enable Banking, les identifiants et mots de passe bancaires
 ne sont **jamais** collectés ni stockés par l'application : l'authentification
@@ -114,7 +114,7 @@ Ces demandes peuvent être adressées via le contact indiqué ci-dessus.
 ## 9. Cookies et mesure d'audience
 
 L'application n'utilise pas de cookies publicitaires ni de mesure d'audience
-commerciale. Le cookie `portfolio_session` est strictement nécessaire à
+commerciale. Le cookie `mage_session` est strictement nécessaire à
 l'authentification et à la sécurité des profils. Des mécanismes de stockage
 local peuvent être utilisés pour le fonctionnement de l'interface et la
 persistance de certaines préférences ; les clés API n'y sont jamais stockées.

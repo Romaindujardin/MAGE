@@ -3,7 +3,7 @@
 echo "🚀 Démarrage de MAGE avec Base de Données SQLite"
 echo "📊 Serveur proxy: http://localhost:3001"
 echo "🌐 Application: http://localhost:5173"
-echo "🗄️ Base de données: SQLite (portfolio.db)"
+echo "🗄️ Base de données: SQLite (mage.db)"
 echo ""
 
 # Stop any previous server still listening on 3001 (prevents stale routes)
@@ -21,7 +21,7 @@ if [ ! -d "node_modules" ]; then
 fi
 
 # Initialiser la base de données si elle n'existe pas
-if [ ! -f "portfolio.db" ]; then
+if [ ! -f "mage.db" ]; then
     echo "🗄️ Initialisation de la base de données SQLite..."
     npm run db:init
 fi

@@ -15,10 +15,10 @@ export function toggleThemeWithTransition(
   const applyTheme = () => {
     if (nextIsDark) {
       doc.classList.add("dark");
-      localStorage.setItem("portfolio_theme", "dark");
+      localStorage.setItem("mage_theme", "dark");
     } else {
       doc.classList.remove("dark");
-      localStorage.setItem("portfolio_theme", "light");
+      localStorage.setItem("mage_theme", "light");
     }
     onThemeChanged?.(nextIsDark);
     window.dispatchEvent(

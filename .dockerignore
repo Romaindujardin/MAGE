@@ -5,10 +5,10 @@ dist
 coverage
 data
 backups
-portfolio.db
-portfolio.db-journal
-portfolio.db-wal
-portfolio.db-shm
+mage.db
+mage.db-journal
+mage.db-wal
+mage.db-shm
 secrets
 tests
 coverage

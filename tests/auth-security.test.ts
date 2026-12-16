@@ -1,7 +1,7 @@
 import "./shims";
 import { describe, it, expect } from "vitest";
 import Database from "better-sqlite3";
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
 import {
   setUserPassword,
   verifyUserPassword,
@@ -39,7 +39,7 @@ describe("authService — sécurité des mots de passe", () => {
 
   it("gère le cycle de vie complet en base SQLite (setup, verify, change-password)", () => {
     const db = new Database(":memory:");
-    initializePortfolioSchema(db);
+    initializeMageSchema(db);
 
     const user = "RomainTest";
     expect(hasUserPassword(db, user)).toBe(false);
@@ -128,20 +128,20 @@ describe("protection de /auth/setup", () => {
   });
 });
 
-describe("API HTTP /api/portfolio/auth", () => {
+describe("API HTTP /api/mage/auth", () => {
   const testUser = `AuthUser_${Date.now()}`;
 
   it("gère /auth/status, /auth/setup, /auth/verify et /auth/change-password", async () => {
     // 1. Status avant setup
     const statusBefore = await apiJson<{ username: string; hasPassword: boolean }>(
-      `/portfolio/auth/status?username=${testUser}`,
+      `/mage/auth/status?username=${testUser}`,
     );
     expect(statusBefore.status).toBe(200);
     expect(statusBefore.body.hasPassword).toBe(false);
 
     // 2. Setup mot de passe
     const setupRes = await postJson(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       {
         username: testUser,
         password: "InitialPassword123!",
@@ -152,27 +152,27 @@ describe("API HTTP /api/portfolio/auth", () => {
 
     // 3. Status après setup
     const statusAfter = await apiJson<{ username: string; hasPassword: boolean }>(
-      `/portfolio/auth/status?username=${testUser}`,
+      `/mage/auth/status?username=${testUser}`,
     );
     expect(statusAfter.status).toBe(200);
     expect(statusAfter.body.hasPassword).toBe(true);
 
     // 4. Verify avec mot de passe incorrect (401)
-    const verifyWrong = await postJson("/portfolio/auth/verify", {
+    const verifyWrong = await postJson("/mage/auth/verify", {
       username: testUser,
       password: "WrongPassword",
     });
     expect(verifyWrong.status).toBe(401);
 
     // 5. Verify avec bon mot de passe (200)
-    const verifyOk = await postJson("/portfolio/auth/verify", {
+    const verifyOk = await postJson("/mage/auth/verify", {
       username: testUser,
       password: "InitialPassword123!",
     });
     expect(verifyOk.status).toBe(200);
 
     // 6. Change-password avec mauvais mot de passe actuel (401)
-    const changeWrong = await postJson("/portfolio/auth/change-password", {
+    const changeWrong = await postJson("/mage/auth/change-password", {
       username: testUser,
       currentPassword: "FauxPassword",
       newPassword: "BrandNewPassword789!",
@@ -180,7 +180,7 @@ describe("API HTTP /api/portfolio/auth", () => {
     expect(changeWrong.status).toBe(401);
 
     // 7. Change-password réussi (200)
-    const changeOk = await postJson("/portfolio/auth/change-password", {
+    const changeOk = await postJson("/mage/auth/change-password", {
       username: testUser,
       currentPassword: "InitialPassword123!",
       newPassword: "BrandNewPassword789!",
@@ -188,7 +188,7 @@ describe("API HTTP /api/portfolio/auth", () => {
     expect(changeOk.status).toBe(200);
 
     // 8. Nouveau mot de passe vérifié
-    const verifyNew = await postJson("/portfolio/auth/verify", {
+    const verifyNew = await postJson("/mage/auth/verify", {
       username: testUser,
       password: "BrandNewPassword789!",
     });
@@ -201,7 +201,7 @@ describe("API HTTP /api/portfolio/auth", () => {
 
     // Créer userA avec mot de passe A
     await postJson(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       {
         username: userA,
         password: "PasswordUserA123!",
@@ -211,7 +211,7 @@ describe("API HTTP /api/portfolio/auth", () => {
 
     // Créer userB avec mot de passe B
     await postJson(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       {
         username: userB,
         password: "PasswordUserB456!",
@@ -220,14 +220,14 @@ describe("API HTTP /api/portfolio/auth", () => {
     );
 
     // Tenter de déverrouiller userB avec le mot de passe de userA -> doit être rejeté (401)
-    const crossVerify = await postJson("/portfolio/auth/verify", {
+    const crossVerify = await postJson("/mage/auth/verify", {
       username: userB,
       password: "PasswordUserA123!",
     });
     expect(crossVerify.status).toBe(401);
 
     // Déverrouiller userB avec le bon mot de passe -> 200
-    const correctVerify = await postJson("/portfolio/auth/verify", {
+    const correctVerify = await postJson("/mage/auth/verify", {
       username: userB,
       password: "PasswordUserB456!",
     });

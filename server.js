@@ -5,8 +5,8 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import DatabaseManager from "./src/utils/database/database.js";
-import { initializePortfolioSchema } from "./server/db/portfolioSchema.js";
-import { createPortfolioRouter } from "./server/routes/portfolio.js";
+import { initializeMageSchema } from "./server/db/mageSchema.js";
+import { createMageRouter } from "./server/routes/mage.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import {
@@ -217,16 +217,16 @@ dbManager.initializeTables();
 // Tables additives du patrimoine connecté (connecteurs, immobilier, prêts…).
 // Aucune table historique n'est modifiée : la logique CSV/budget/épargne reste
 // strictement inchangée.
-initializePortfolioSchema(dbManager.getDatabase());
+initializeMageSchema(dbManager.getDatabase());
 
 // Sessions serveur : toutes les routes /api sont protégées, sauf les routes
 // d'authentification, le callback bancaire (navigation OAuth) et la santé.
 const PUBLIC_AUTH_PATHS = new Set([
-  "/api/portfolio/auth/status",
-  "/api/portfolio/auth/setup",
-  "/api/portfolio/auth/verify",
-  "/api/portfolio/auth/me",
-  "/api/portfolio/auth/logout",
+  "/api/mage/auth/status",
+  "/api/mage/auth/setup",
+  "/api/mage/auth/verify",
+  "/api/mage/auth/me",
+  "/api/mage/auth/logout",
 ]);
 
 const isPublicApiRequest = (req) => {
@@ -235,7 +235,7 @@ const isPublicApiRequest = (req) => {
   if (PUBLIC_AUTH_PATHS.has(req.path)) return true;
   if (
     req.method === "GET" &&
-    req.path === "/api/portfolio/connections/enable-banking/callback"
+    req.path === "/api/mage/connections/enable-banking/callback"
   ) {
     return true;
   }
@@ -272,7 +272,7 @@ app.use((req, res, next) => {
 // que d'un petit corps : on leur applique un parseur limité à 64 Ko avant le
 // parseur général. body-parser ignore un corps déjà analysé.
 const authBodyParser = express.json({ limit: "64kb" });
-app.use("/api/portfolio/auth", authBodyParser);
+app.use("/api/mage/auth", authBodyParser);
 const cspReportParser = express.json({
   limit: "64kb",
   type: [
@@ -290,7 +290,7 @@ app.use(rejectUserMismatch);
 app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
-    service: "portfolio-dashboard",
+    service: "mage",
     uptime: Math.round(process.uptime()),
     static: SERVE_STATIC,
   });
@@ -409,7 +409,7 @@ const hardenDataPermissions = () => {
   hardenFileMode(`${dbPath}-journal`, 0o600);
   try {
     for (const filename of fs.readdirSync(DATA_DIR)) {
-      if (filename.endsWith(".json") || filename.startsWith(".portfolio")) {
+      if (filename.endsWith(".json") || filename.startsWith(".mage")) {
         hardenFileMode(path.join(DATA_DIR, filename), 0o600);
       }
     }
@@ -1348,13 +1348,13 @@ app.put("/api/database/wallets/:id/nfts/:index/visibility", (req, res) => {
 
 // Taux de change (FX)
 app.get("/api/fx/rates", (req, res) => {
-  res.redirect(307, "/api/portfolio/fx/rates");
+  res.redirect(307, "/api/mage/fx/rates");
 });
 
 // ===== PATRIMOINE CONNECTÉ (connecteurs, immobilier, prêts, marché) =====
 app.use(
-  "/api/portfolio",
-  createPortfolioRouter({
+  "/api/mage",
+  createMageRouter({
     db: dbManager.getDatabase(),
     enableBankingBaseUrl:
       process.env.ENABLE_BANKING_BASE_URL ||

@@ -138,7 +138,7 @@ components/
 
 ## Services
 
-`services/portfolioApi.ts` centralise les appels à `/api/portfolio`. Les erreurs sont converties en `Error` avec un statut et un code.
+`services/mageApi.ts` centralise les appels à `/api/mage`. Les erreurs sont converties en `Error` avec un statut et un code.
 
 Les pages ne doivent pas appeler `fetch` directement, sauf pour les flux historiques clairement identifiés.
 

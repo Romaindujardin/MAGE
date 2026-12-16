@@ -23,7 +23,7 @@ type InputRow = {
 };
 
 const getGeminiApiUrl = (_username: string): string =>
-  `${API_BASE}/portfolio/ai/gemini`;
+  `${API_BASE}/mage/ai/gemini`;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

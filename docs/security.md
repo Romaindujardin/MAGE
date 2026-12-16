@@ -34,7 +34,7 @@ Le hachage et la comparaison sont exécutés de manière asynchrone pour ne pas 
 
 ### Sessions
 
-- Cookie `portfolio_session`.
+- Cookie `mage_session`.
 - Jeton signé HMAC-SHA256, sans table de sessions.
 - Contenu : version, nom du profil, version de session, date d'émission, expiration.
 - Durée de vie : 7 jours.
@@ -80,8 +80,8 @@ v1:<iv base64>:<tag base64>:<chiffré base64>
 
 La clé est dérivée par SHA-256 :
 
-- de `PORTFOLIO_SECRET_KEY` si la variable est définie ;
-- sinon de `data/.portfolio-secret`, généré aléatoirement au premier démarrage.
+- de `MAGE_SECRET_KEY` si la variable est définie ;
+- sinon de `data/.mage-secret`, généré aléatoirement au premier démarrage.
 
 Le fichier de clé est en mode `0600`. Le dossier `data/` est en mode `0700`.
 
@@ -110,8 +110,8 @@ L'API ne renvoie jamais un secret en clair. Elle expose :
 Une sauvegarde SQLite contient les secrets chiffrés, mais pas la clé de chiffrement. Pour restaurer sur une autre machine :
 
 1. copiez la base ;
-2. copiez `data/.portfolio-secret` ;
-3. définissez éventuellement `PORTFOLIO_SECRET_KEY` avec la même valeur ;
+2. copiez `data/.mage-secret` ;
+3. définissez éventuellement `MAGE_SECRET_KEY` avec la même valeur ;
 4. démarrez l'application.
 
 Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouveau.
@@ -192,9 +192,9 @@ Avec Caddy, le profil `tls` du dépôt configure automatiquement Let's Encrypt.
 
 | Fichier | Contenu | Protection |
 | :--- | :--- | :--- |
-| `portfolio.db` | Comptes, transactions, budget, secrets chiffrés | `0600` |
-| `data/.portfolio-secret` | Clé AES | `0600` |
-| `data/.portfolio-session-secret` | Clé HMAC | `0600` |
+| `mage.db` | Comptes, transactions, budget, secrets chiffrés | `0600` |
+| `data/.mage-secret` | Clé AES | `0600` |
+| `data/.mage-session-secret` | Clé HMAC | `0600` |
 | `data/*.json` | Miroirs de secours budget, épargne, réglages | `0600` |
 | `backups/*.db` | Copies de la base | `0600` |
 

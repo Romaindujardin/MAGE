@@ -153,10 +153,10 @@ Navigateur
         | HTTPS, cookie de session HttpOnly
         v
 Serveur Express (port 3001)
-  Routes /api/portfolio  -> patrimoine, banques, marché, immobilier, prêts
+  Routes /api/mage  -> patrimoine, banques, marché, immobilier, prêts
   Routes /api/database   -> historique, transactions, budget, épargne, CSV, réglages
         |
-        +--> SQLite (portfolio.db)
+        +--> SQLite (mage.db)
         +--> Coffre AES-256-GCM (user_secrets)
         +--> Fichiers locaux (data/, backups/)
         +--> Services externes optionnels
@@ -188,8 +188,8 @@ La technologie, les dossiers et les flux sont décrits dans [Architecture](docs/
 ### Installation locale
 
 ```bash
-git clone https://github.com/Romaindujardin/Portfolio-Dashboard.git
-cd Portfolio-Dashboard
+git clone https://github.com/Romaindujardin/Portfolio-Dashboard.git mage
+cd mage
 npm install
 npm start
 ```
@@ -241,11 +241,11 @@ Les variables d'environnement et les réglages sont détaillés dans [Configurat
 
 ## Données, sauvegardes et sécurité
 
-- La base de développement est `portfolio.db`. La base Docker est `data/portfolio.db`.
+- La base de développement est `mage.db`. La base Docker est `data/mage.db`.
 - Les secrets sont chiffrés avec AES-256-GCM dans la table `user_secrets`.
-- La clé de chiffrement est `data/.portfolio-secret` et la clé de session est `data/.portfolio-session-secret`, toutes deux en mode `0600`.
+- La clé de chiffrement est `data/.mage-secret` et la clé de session est `data/.mage-session-secret`, toutes deux en mode `0600`.
 - Les mots de passe des profils sont hachés avec scrypt et un sel unique.
-- Les sessions utilisent un cookie `portfolio_session` HttpOnly, SameSite=Lax, valable 7 jours.
+- Les sessions utilisent un cookie `mage_session` HttpOnly, SameSite=Lax, valable 7 jours.
 - Les sauvegardes SQLite se créent avec `npm run db:backup` et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut.
 - La suppression d'un profil efface ses données, ses secrets et ses sauvegardes accessibles.
 

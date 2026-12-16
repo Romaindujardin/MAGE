@@ -15,8 +15,8 @@ Aucun compte cloud n'est nécessaire. Les clés API sont optionnelles.
 ## Installation locale
 
 ```bash
-git clone https://github.com/Romaindujardin/Portfolio-Dashboard.git
-cd Portfolio-Dashboard
+git clone https://github.com/Romaindujardin/Portfolio-Dashboard.git mage
+cd mage
 npm install
 npm start
 ```
@@ -49,7 +49,7 @@ npm run dev
 curl http://127.0.0.1:3001/api/health
 ```
 
-La route doit répondre avec un état `ok`. La route `/api/portfolio/health` existe aussi, mais elle exige une session authentifiée.
+La route doit répondre avec un état `ok`. La route `/api/mage/health` existe aussi, mais elle exige une session authentifiée.
 
 ## Configuration minimale
 
@@ -67,9 +67,9 @@ Variables les plus utiles :
 | `HOST` | `127.0.0.1` | Interface d'écoute |
 | `APP_URL` | `http://localhost:3001` | URL publique, utilisée pour les callbacks |
 | `AUTH_SETUP_TOKEN` | vide | Jeton requis pour créer un profil |
-| `DATABASE_PATH` | `./portfolio.db` | Fichier SQLite |
+| `DATABASE_PATH` | `./mage.db` | Fichier SQLite |
 | `BACKUP_DIR` | `./backups` | Dossier des sauvegardes |
-| `PORTFOLIO_SECRET_KEY` | fichier local | Clé de chiffrement des secrets |
+| `MAGE_SECRET_KEY` | fichier local | Clé de chiffrement des secrets |
 
 La liste complète est dans [Configuration](configuration.md).
 
@@ -105,7 +105,7 @@ Ajoutez dans `.env` :
 ```bash
 ENABLE_BANKING_APP_ID=votre-app-id
 ENABLE_BANKING_PRIVATE_KEY_PATH=/chemin/absolu/vers/cle.pem
-ENABLE_BANKING_REDIRECT_URI=https://votre-domaine/api/portfolio/banking/eb/callback
+ENABLE_BANKING_REDIRECT_URI=https://votre-domaine/api/mage/banking/eb/callback
 ```
 
 L'URL de redirection doit être déclarée à l'identique dans Enable Banking. En local, elle peut pointer vers `http://localhost:3001`.
@@ -211,9 +211,9 @@ Le volume Docker conserve :
 
 ```text
 data/
-├── portfolio.db
-├── .portfolio-secret
-├── .portfolio-session-secret
+├── mage.db
+├── .mage-secret
+├── .mage-session-secret
 └── backups/
 ```
 
@@ -245,7 +245,7 @@ npm run db:backup
 ## Désinstallation
 
 1. Arrêtez le serveur ou `docker compose down`.
-2. Sauvegardez `portfolio.db` et le dossier `data/` si vous souhaitez conserver vos données.
+2. Sauvegardez `mage.db` et le dossier `data/` si vous souhaitez conserver vos données.
 3. Supprimez le dossier du projet.
 
 La suppression du volume Docker efface définitivement la base et les clés. Les sauvegardes copiées ailleurs restent lisibles avec la base correspondante.

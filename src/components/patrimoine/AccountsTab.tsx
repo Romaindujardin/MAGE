@@ -24,10 +24,10 @@ import { CsvImportModal } from "./CsvImportModal";
 import type {
   Holding,
   Ownership,
-  PortfolioAccount,
-  PortfolioAccountType,
+  MageAccount,
+  MageAccountType,
   Transaction,
-} from "../../types/portfolio";
+} from "../../types/mage";
 import type {
   TricountExpense,
   TricountIncome,
@@ -48,7 +48,7 @@ import {
   setOwnership,
   syncAccount,
   updateAccount,
-} from "../../services/portfolioApi";
+} from "../../services/mageApi";
 import {
   addOrUpdateExpense,
   addOrUpdateIncome,
@@ -84,7 +84,7 @@ type Notify = (kind: "success" | "error", message: string) => void;
 
 interface AccountsTabProps {
   userId: string;
-  accounts: PortfolioAccount[];
+  accounts: MageAccount[];
   holdings?: Holding[];
   /** Taux de change source -> EUR exposés par /overview. */
   fxRates?: Record<string, number>;
@@ -92,7 +92,7 @@ interface AccountsTabProps {
   notify: Notify;
 }
 
-const ACCOUNT_TYPES: PortfolioAccountType[] = [
+const ACCOUNT_TYPES: MageAccountType[] = [
   "CHECKING",
   "SAVINGS",
   "PEA",
@@ -104,7 +104,7 @@ const ACCOUNT_TYPES: PortfolioAccountType[] = [
 
 const defaultAccountForm = {
   name: "",
-  type: "CHECKING" as PortfolioAccountType,
+  type: "CHECKING" as MageAccountType,
   balance: "",
   cash_balance: "",
   currency: "EUR",
@@ -139,7 +139,7 @@ const computeSplitMethodForPocket = (
   return "50_50";
 };
 
-const resolveBankName = (account: PortfolioAccount | null): string | undefined => {
+const resolveBankName = (account: MageAccount | null): string | undefined => {
   if (!account) return undefined;
   const aspsp = (account.metadata?.aspspName as string) || (account.metadata?.connectionLabel as string);
   if (aspsp) return aspsp;
@@ -184,13 +184,13 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(defaultAccountForm);
-  const [editing, setEditing] = useState<PortfolioAccount | null>(null);
+  const [editing, setEditing] = useState<MageAccount | null>(null);
   const [editForm, setEditForm] = useState({ name: "", type: "OTHER", balance: "", cash_balance: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [ownershipAccount, setOwnershipAccount] = useState<PortfolioAccount | null>(null);
-  const [holdingsAccount, setHoldingsAccount] = useState<PortfolioAccount | null>(null);
-  const [txAccount, setTxAccount] = useState<PortfolioAccount | null>(null);
+  const [ownershipAccount, setOwnershipAccount] = useState<MageAccount | null>(null);
+  const [holdingsAccount, setHoldingsAccount] = useState<MageAccount | null>(null);
+  const [txAccount, setTxAccount] = useState<MageAccount | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [txLoading, setTxLoading] = useState(false);
   const [txSearch, setTxSearch] = useState("");
@@ -580,7 +580,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
     notify("success", "Opération retirée du Tricount.");
   };
 
-  const handleSyncAccount = async (account: PortfolioAccount) => {
+  const handleSyncAccount = async (account: MageAccount) => {
     setSyncingAccountId(account.id);
     try {
       await syncAccount(account.id, userId);
@@ -593,7 +593,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
     }
   };
 
-  const openTransactions = async (account: PortfolioAccount) => {
+  const openTransactions = async (account: MageAccount) => {
     setTxAccount(account);
     setTxLoading(true);
     setTxSearch("");
@@ -701,7 +701,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
     }
   };
 
-  const startEdit = (account: PortfolioAccount) => {
+  const startEdit = (account: MageAccount) => {
     setEditing(account);
     setEditForm({
       name: account.name,
@@ -718,7 +718,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
     try {
       await updateAccount(editing.id, userId, {
         name: editForm.name.trim(),
-        type: editForm.type as PortfolioAccountType,
+        type: editForm.type as MageAccountType,
         balance: Number(editForm.balance.replace(",", ".")) || 0,
         cash_balance:
           editForm.cash_balance === ""
@@ -735,7 +735,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
     }
   };
 
-  const handleDelete = async (account: PortfolioAccount) => {
+  const handleDelete = async (account: MageAccount) => {
     if (
       !window.confirm(
         `Supprimer le compte « ${account.name} » ? Les transactions et snapshots associés seront supprimés.`,
@@ -1044,7 +1044,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
               <Select
                 value={form.type}
                 onChange={(event) =>
-                  setForm({ ...form, type: event.target.value as PortfolioAccountType })
+                  setForm({ ...form, type: event.target.value as MageAccountType })
                 }
               >
                 {ACCOUNT_TYPES.map((type) => (
@@ -1657,7 +1657,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
 
 const OwnershipModal: React.FC<{
   userId: string;
-  account: PortfolioAccount | null;
+  account: MageAccount | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
   notify: Notify;
@@ -1779,7 +1779,7 @@ const OwnershipModal: React.FC<{
 
 const HoldingsModal: React.FC<{
   userId: string;
-  account: PortfolioAccount | null;
+  account: MageAccount | null;
   onClose: () => void;
   onChanged: () => Promise<void>;
   notify: Notify;

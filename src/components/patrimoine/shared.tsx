@@ -1,12 +1,12 @@
 import React from "react";
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, X } from "lucide-react";
-import type { PortfolioAccountType } from "../../types/portfolio";
+import type { MageAccountType } from "../../types/mage";
 import {
   formatMoney as formatMoneyUtil,
   formatPercent as formatPercentUtil,
 } from "../../contexts/CurrencyContext";
 
-export const INVESTMENT_ACCOUNT_TYPES = new Set<PortfolioAccountType>([
+export const INVESTMENT_ACCOUNT_TYPES = new Set<MageAccountType>([
   "PEA",
   "SECURITIES",
   "CRYPTO",

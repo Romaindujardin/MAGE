@@ -1,10 +1,10 @@
 // Routes HTTP du patrimoine connecté.
-// Montées sous /api/portfolio par server.js. Aucune route existante n'est
+// Montées sous /api/mage par server.js. Aucune route existante n'est
 // modifiée : les pages historiques continuent d'utiliser leurs endpoints.
 
 import express from "express";
 import fetch from "node-fetch";
-import { PortfolioRepository } from "../services/portfolioRepository.js";
+import { MageRepository } from "../services/mageRepository.js";
 import { EnableBankingConnector } from "../connectors/enableBanking.js";
 import { SyncService, parseOAuthState } from "../services/syncService.js";
 import {
@@ -93,7 +93,7 @@ import {
   submitFortuneoOtp,
 } from "../services/fortuneoSidecarService.js";
 import {
-  computePortfolioEtfBreakdown,
+  computeMageEtfBreakdown,
   ETF_CATALOG,
   resolveHoldingProfile,
 } from "../services/etfService.js";
@@ -246,7 +246,7 @@ export const publicSyncResult = (result, seen = new WeakSet()) => {
   return clean;
 };
 
-export function createPortfolioRouter({
+export function createMageRouter({
   db,
   enableBankingBaseUrl = null,
   setupAuth = resolveSetupAuth(),
@@ -261,7 +261,7 @@ export function createPortfolioRouter({
     error.code = code;
     return error;
   };
-  const repository = new PortfolioRepository(db);
+  const repository = new MageRepository(db);
   const connector = new EnableBankingConnector({
     repository,
     baseUrl: enableBankingBaseUrl,
@@ -2372,7 +2372,7 @@ export function createPortfolioRouter({
           accountType: accounts.get(holding.accountId)?.type || null,
           value: round2((holding.quantity || 0) * (holding.price || 0)),
         }));
-      const breakdown = computePortfolioEtfBreakdown(holdings);
+      const breakdown = computeMageEtfBreakdown(holdings);
       res.json(breakdown);
     }),
   );
@@ -2588,7 +2588,7 @@ export function createPortfolioRouter({
         ? error.status
         : 500);
     if (status >= 500) {
-      console.error("[portfolio]", error.message);
+      console.error("[mage]", error.message);
     }
     res.status(status).json({
       error: error.message || "Erreur interne",
@@ -2600,4 +2600,4 @@ export function createPortfolioRouter({
   return router;
 }
 
-export default createPortfolioRouter;
+export default createMageRouter;

@@ -34,4 +34,4 @@ export const getBackendOrigin = (): string => {
 };
 
 export const getDefaultEnableBankingCallbackUrl = (): string =>
-  `${getBackendOrigin()}/api/portfolio/connections/enable-banking/callback`;
+  `${getBackendOrigin()}/api/mage/connections/enable-banking/callback`;

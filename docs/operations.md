@@ -33,14 +33,14 @@ curl http://127.0.0.1:3001/api/health
 curl http://127.0.0.1:3001/healthz
 ```
 
-La route `/api/portfolio/health` existe aussi, mais elle exige une session.
+La route `/api/mage/health` existe aussi, mais elle exige une session.
 
 Réponse attendue de `/api/health` :
 
 ```json
 {
   "ok": true,
-  "service": "portfolio-dashboard",
+  "service": "mage",
   "uptime": 3600,
   "static": true
 }
@@ -51,7 +51,7 @@ Réponse attendue de `/api/health` :
 ```bash
 docker compose ps
 docker compose logs --tail=100 app
-docker inspect --format='{{json .State.Health}}' portfolio-dashboard-app-1
+docker inspect --format='{{json .State.Health}}' mage-app-1
 ```
 
 Le healthcheck appelle `/api/health` toutes les 30 secondes.
@@ -77,7 +77,7 @@ npm run db:backup
 Exemple de cron quotidien à 3 h :
 
 ```cron
-0 3 * * * cd /opt/portfolio && /usr/bin/npm run db:backup >> /var/log/portfolio-backup.log 2>&1
+0 3 * * * cd /opt/mage && /usr/bin/npm run db:backup >> /var/log/mage-backup.log 2>&1
 ```
 
 Vérifiez que l'utilisateur du cron a accès au dossier et à `node`.
@@ -85,7 +85,7 @@ Vérifiez que l'utilisateur du cron a accès au dossier et à `node`.
 ### Hors site
 
 ```bash
-rsync -av backups/ backup-host:/sauvegardes/portfolio/
+rsync -av backups/ backup-host:/sauvegardes/mage/
 ```
 
 Chiffrez la destination. La base contient des secrets chiffrés et des données financières.
@@ -168,8 +168,8 @@ Les logs ne doivent pas contenir de secrets. Si vous en voyez, traitez-le comme 
 
 Surveillez :
 
-- `portfolio.db` ;
-- `portfolio.db-wal` ;
+- `mage.db` ;
+- `mage.db-wal` ;
 - `backups/` ;
 - `data/` ;
 - les images Docker ;
@@ -232,7 +232,7 @@ Un consentement expiré doit être renouvelé. L'application affiche la date de 
 
 ```bash
 chmod 700 data backups
-chmod 600 portfolio.db data/.portfolio-secret data/.portfolio-session-secret
+chmod 600 mage.db data/.mage-secret data/.mage-session-secret
 ```
 
 ### Exposition
@@ -306,8 +306,8 @@ Les données structurées restent lisibles. Les secrets ne le sont plus.
 #!/usr/bin/env bash
 set -e
 curl -fsS http://127.0.0.1:3001/api/health > /dev/null
-test -s portfolio.db
-find backups -name 'portfolio-backup-*.db' -mtime -2 | grep -q .
+test -s mage.db
+find backups -name 'mage-backup-*.db' -mtime -2 | grep -q .
 echo "OK"
 ```
 
@@ -338,7 +338,7 @@ Adaptez la rétention aux obligations qui vous concernent. L'application n'impos
 
 1. Sauvegardez la base et les clés.
 2. Installez l'application sur la nouvelle machine.
-3. Copiez la base et `data/.portfolio-secret`.
+3. Copiez la base et `data/.mage-secret`.
 4. Copiez `.env.production` si nécessaire.
 5. Testez localement.
 6. Basculez le DNS ou le proxy.

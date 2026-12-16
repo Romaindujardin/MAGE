@@ -2,7 +2,7 @@
 // Volontairement séparés des types historiques : les pages existantes ne
 // dépendent pas de ces structures et continuent de fonctionner à l'identique.
 
-export type PortfolioAccountType =
+export type MageAccountType =
   | "CHECKING"
   | "SAVINGS"
   | "PEA"
@@ -13,14 +13,14 @@ export type PortfolioAccountType =
   | "EMPLOYEE_SAVINGS"
   | "OTHER";
 
-export interface PortfolioAccount {
+export interface MageAccount {
   id: string;
   userId: string;
   provider: string;
   externalId: string | null;
   connectionId: string | null;
   name: string;
-  type: PortfolioAccountType;
+  type: MageAccountType;
   currency: string;
   balance: number;
   cashBalance: number | null;
@@ -68,7 +68,7 @@ export interface Holding {
   lastPriceAt: string | null;
   value?: number;
   accountName?: string | null;
-  accountType?: PortfolioAccountType | null;
+  accountType?: MageAccountType | null;
 }
 
 export interface Snapshot {
@@ -292,7 +292,7 @@ export interface Overview {
     debts: number;
     netWorth: number;
   };
-  byType: Partial<Record<PortfolioAccountType, number>>;
+  byType: Partial<Record<MageAccountType, number>>;
   perOwner: Record<string, number>;
   /** Conversion des soldes en EUR (devises sans taux : 1:1 + signalement). */
   fx?: {
@@ -301,7 +301,7 @@ export interface Overview {
     rates?: Record<string, number>;
     missing: string[];
   };
-  accounts: PortfolioAccount[];
+  accounts: MageAccount[];
   properties: Property[];
   loans: Loan[];
   counts: {
@@ -377,7 +377,7 @@ export interface EtfAssetBreakdown {
   countries: Record<string, number>;
 }
 
-export interface PortfolioEtfBreakdown {
+export interface MageEtfBreakdown {
   totalValue: number;
   assetCount: number;
   summary: {

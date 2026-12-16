@@ -22,8 +22,8 @@ Pour les clés API utilisateur, la valeur du coffre du profil est prioritaire. L
 | `.env` | Configuration locale, ignorée par git |
 | `.env.production.example` | Modèle de déploiement Docker |
 | `.env.production` | Valeurs réelles de production, ignorée par git |
-| `data/.portfolio-secret` | Clé AES-256-GCM générée automatiquement |
-| `data/.portfolio-session-secret` | Clé HMAC des sessions, générée automatiquement |
+| `data/.mage-secret` | Clé AES-256-GCM générée automatiquement |
+| `data/.mage-session-secret` | Clé HMAC des sessions, générée automatiquement |
 
 Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 
@@ -39,11 +39,11 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `TRUST_PROXY` | `1` en production | Active la confiance aux en-têtes `X-Forwarded-*` du reverse proxy. |
 | `CORS_ORIGINS` | vide | Origines supplémentaires autorisées, séparées par des virgules. |
 | `CSP_MODE` | `report-only` | `enforce` bloque les violations CSP au lieu de seulement les signaler. |
-| `DATABASE_PATH` | `./portfolio.db` | Fichier SQLite. En Docker : `/app/data/portfolio.db`. |
+| `DATABASE_PATH` | `./mage.db` | Fichier SQLite. En Docker : `/app/data/mage.db`. |
 | `BACKUP_DIR` | `./backups` | Dossier des sauvegardes. |
 | `BACKUP_RETENTION_DAYS` | `30` | Durée de conservation des sauvegardes. `0` purge toutes les sauvegardes. |
-| `SOURCE_DATABASE_PATH` | `./portfolio.db` | Source de `npm run db:prepare-docker`. |
-| `DOCKER_DATABASE_PATH` | `./data/portfolio.db` | Destination de `npm run db:prepare-docker`. |
+| `SOURCE_DATABASE_PATH` | `./mage.db` | Source de `npm run db:prepare-docker`. |
+| `DOCKER_DATABASE_PATH` | `./data/mage.db` | Destination de `npm run db:prepare-docker`. |
 
 ## Authentification
 
@@ -54,19 +54,19 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `BASIC_AUTH_PASSWORD` | vide | Mot de passe HTTP Basic. La valeur d'exemple est refusée au démarrage. |
 | `REQUIRE_AUTH` | `true` en production | Exige HTTP Basic. Peut être mis à `false` uniquement si un proxy authentifie déjà l'accès. |
 | `ADMIN_USERS` | premier profil | Liste de profils autorisés à modifier la configuration Enable Banking globale. |
-| `PORTFOLIO_SESSION_SECRET` | fichier local | Secret HMAC des cookies de session. Une valeur explicite remplace le fichier. |
-| `PORTFOLIO_SECRET_KEY` | fichier local | Clé AES-256-GCM du coffre de secrets. Une valeur explicite remplace le fichier. |
+| `MAGE_SESSION_SECRET` | fichier local | Secret HMAC des cookies de session. Une valeur explicite remplace le fichier. |
+| `MAGE_SECRET_KEY` | fichier local | Clé AES-256-GCM du coffre de secrets. Une valeur explicite remplace le fichier. |
 
 ### Générer les secrets
 
 ```bash
-openssl rand -hex 32   # PORTFOLIO_SECRET_KEY ou PORTFOLIO_SESSION_SECRET
+openssl rand -hex 32   # MAGE_SECRET_KEY ou MAGE_SESSION_SECRET
 openssl rand -hex 24   # AUTH_SETUP_TOKEN
 ```
 
 ### Avertissement sur la rotation
 
-Si vous changez `PORTFOLIO_SECRET_KEY`, les secrets déjà chiffrés deviennent illisibles. Il faut les saisir de nouveau dans les paramètres. Si vous changez `PORTFOLIO_SESSION_SECRET`, toutes les sessions actives sont invalidées.
+Si vous changez `MAGE_SECRET_KEY`, les secrets déjà chiffrés deviennent illisibles. Il faut les saisir de nouveau dans les paramètres. Si vous changez `MAGE_SESSION_SECRET`, toutes les sessions actives sont invalidées.
 
 ## Enable Banking
 
@@ -75,7 +75,7 @@ Si vous changez `PORTFOLIO_SECRET_KEY`, les secrets déjà chiffrés deviennent 
 | `ENABLE_BANKING_APP_ID` | vide | Identifiant de l'application PSD2. |
 | `ENABLE_BANKING_PRIVATE_KEY_PATH` | vide | Chemin absolu du fichier PEM. |
 | `ENABLE_BANKING_PRIVATE_KEY` | vide | Contenu PEM direct, alternative au chemin. |
-| `ENABLE_BANKING_REDIRECT_URI` | `${APP_URL}/api/portfolio/connections/enable-banking/callback` | URL de retour déclarée dans Enable Banking. |
+| `ENABLE_BANKING_REDIRECT_URI` | `${APP_URL}/api/mage/connections/enable-banking/callback` | URL de retour déclarée dans Enable Banking. |
 | `ENABLE_BANKING_BASE_URL` | `https://api.enablebanking.com` | Base de l'API. |
 | `ENABLEBANKING_APP_ID` | vide | Ancien nom accepté. |
 | `ENABLEBANKING_PRIVATE_KEY_PATH` | vide | Ancien nom accepté. |
@@ -121,8 +121,8 @@ Les sidecars sont prioritaires sur Enable Banking lorsqu'ils sont configurés po
 En production Docker avec Caddy :
 
 ```bash
-APP_DOMAIN=portfolio.example.com
-APP_URL=https://portfolio.example.com
+APP_DOMAIN=mage.example.com
+APP_URL=https://mage.example.com
 TRUST_PROXY=1
 ```
 
@@ -143,7 +143,7 @@ NODE_ENV=production
 HOST=0.0.0.0
 PORT=3001
 SERVE_STATIC=true
-DATABASE_PATH=/app/data/portfolio.db
+DATABASE_PATH=/app/data/mage.db
 REQUIRE_AUTH=true
 ```
 
@@ -199,10 +199,10 @@ Réponse attendue :
 ```json
 {
   "ok": true,
-  "service": "portfolio-dashboard",
+  "service": "mage",
   "uptime": 42,
   "static": false
 }
 ```
 
-La route `/api/portfolio/health` existe aussi, mais elle exige une session. Le démarrage affiche un état des contrôles de sécurité. En production, corrigez tout avertissement avant d'ouvrir l'accès réseau.
+La route `/api/mage/health` existe aussi, mais elle exige une session. Le démarrage affiche un état des contrôles de sécurité. En production, corrigez tout avertissement avant d'ouvrir l'accès réseau.

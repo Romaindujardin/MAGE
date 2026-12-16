@@ -30,7 +30,7 @@ const TABLES_WITH_USER_ID = [
 // ne doit pas empêcher la suppression d'un profil.
 const OPTIONAL_TABLES_WITH_USER_ID = ["investments", "watchlist"];
 
-const BACKUP_FILE_RE = /^portfolio-(?:backup|before-restore)-.+\.db$/;
+const BACKUP_FILE_RE = /^mage-(?:backup|before-restore)-.+\.db$/;
 
 const resolveBackupDir = (backupDir) =>
   path.resolve(backupDir || process.env.BACKUP_DIR || path.join(process.cwd(), "backups"));

@@ -4,11 +4,11 @@
 
 | Contexte | Chemin |
 | :--- | :--- |
-| Développement | `./portfolio.db` |
-| Docker | `/app/data/portfolio.db` |
-| Sauvegardes | `./backups/portfolio-backup-*.db` |
-| Clé AES | `data/.portfolio-secret` |
-| Clé de session | `data/.portfolio-session-secret` |
+| Développement | `./mage.db` |
+| Docker | `/app/data/mage.db` |
+| Sauvegardes | `./backups/mage-backup-*.db` |
+| Clé AES | `data/.mage-secret` |
+| Clé de session | `data/.mage-session-secret` |
 
 SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichiers `-wal` et `-shm` accompagnent la base pendant l'exécution. Une sauvegarde correcte les intègre ou les supprime après checkpoint.
 
@@ -32,7 +32,7 @@ SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichier
 | `user_secrets` | Secrets chiffrés par profil | `(user_id, key_name)` |
 | `integration_settings` | Configuration globale Enable Banking | `provider` |
 
-Il n'existe pas de table `portfolio_users`. La liste des profils affichés vient du navigateur ; l'existence d'un mot de passe vient de `user_credentials`.
+Il n'existe pas de table dédiée aux profils. La liste des profils affichés vient du navigateur ; l'existence d'un mot de passe vient de `user_credentials`.
 
 ### Patrimoine
 
@@ -132,7 +132,7 @@ Les valeurs de `user_secrets` et `integration_settings` sont des chaînes :
 v1:<iv>:<tag>:<chiffré>
 ```
 
-La clé provient de `PORTFOLIO_SECRET_KEY` ou de `data/.portfolio-secret`. La base seule ne suffit pas à lire les secrets.
+La clé provient de `MAGE_SECRET_KEY` ou de `data/.mage-secret`. La base seule ne suffit pas à lire les secrets.
 
 ## Sauvegarde
 
@@ -155,7 +155,7 @@ Le script :
 Exemple de fichier :
 
 ```text
-backups/portfolio-backup-2026-12-11T10-00-00-000Z.db
+backups/mage-backup-2026-12-11T10-00-00-000Z.db
 ```
 
 ### Rétention
@@ -179,11 +179,11 @@ npm run db:prune-backups -- --days 7 --dry-run
 Pour une copie manuelle :
 
 1. arrêtez le serveur ;
-2. copiez `portfolio.db` ;
-3. copiez éventuellement `data/.portfolio-secret` et `data/.portfolio-session-secret` ;
+2. copiez `mage.db` ;
+3. copiez éventuellement `data/.mage-secret` et `data/.mage-session-secret` ;
 4. redémarrez.
 
-Ne copiez jamais `portfolio.db` pendant une écriture sans passer par l'API backup : vous risquez une copie incohérente.
+Ne copiez jamais `mage.db` pendant une écriture sans passer par l'API backup : vous risquez une copie incohérente.
 
 ### Sauvegarde hors site
 
@@ -201,14 +201,14 @@ Chiffrez la copie hors site. Elle contient des données financières et des secr
 
 ```bash
 npm run db:restore
-npm run db:restore -- backups/portfolio-backup-2026-12-11T10-00-00-000Z.db
+npm run db:restore -- backups/mage-backup-2026-12-11T10-00-00-000Z.db
 ```
 
 Le script :
 
 1. refuse de restaurer si `-wal` ou `-shm` indique un serveur actif ;
 2. vérifie l'intégrité et la présence de `user_settings` ;
-3. crée une sauvegarde de sécurité `portfolio-before-restore-*.db` ;
+3. crée une sauvegarde de sécurité `mage-before-restore-*.db` ;
 4. copie la sauvegarde vers un fichier temporaire ;
 5. vérifie à nouveau ;
 6. remplace la base ;
@@ -237,9 +237,9 @@ Si les secrets sont illisibles, la clé de chiffrement ne correspond pas.
 
 1. Installez l'application.
 2. Arrêtez-la.
-3. Copiez `portfolio.db` dans le dossier attendu.
-4. Copiez `data/.portfolio-secret`.
-5. Copiez éventuellement `data/.portfolio-session-secret`.
+3. Copiez `mage.db` dans le dossier attendu.
+4. Copiez `data/.mage-secret`.
+5. Copiez éventuellement `data/.mage-session-secret`.
 6. Démarrez.
 
 Sans la clé AES, les comptes, transactions et positions restent lisibles, mais les clés API et la configuration Enable Banking ne le sont plus.
@@ -252,7 +252,7 @@ Sans la clé AES, les comptes, transactions et positions restent lisibles, mais 
 npm run db:prepare-docker
 ```
 
-Le script copie `portfolio.db` vers `data/portfolio.db` avec vérification d'intégrité. Il refuse d'écraser une base non vide sans `--force`.
+Le script copie `mage.db` vers `data/mage.db` avec vérification d'intégrité. Il refuse d'écraser une base non vide sans `--force`.
 
 ### Sauvegarder dans Docker
 
@@ -265,11 +265,11 @@ La variable `BACKUP_DIR` est indispensable : sans elle, le script écrit dans `/
 ### Restaurer dans Docker
 
 1. Arrêtez le conteneur.
-2. Remplacez `data/portfolio.db` par la sauvegarde.
+2. Remplacez `data/mage.db` par la sauvegarde.
 3. Vérifiez les permissions.
 4. Redémarrez.
 
-Le script `db:restore` fonctionne aussi sur l'hôte si `DATABASE_PATH` pointe vers `data/portfolio.db`.
+Le script `db:restore` fonctionne aussi sur l'hôte si `DATABASE_PATH` pointe vers `data/mage.db`.
 
 ## Données du navigateur
 
@@ -277,15 +277,15 @@ Certaines données ne sont pas dans SQLite :
 
 | Clé | Contenu |
 | :--- | :--- |
-| `portfolio_users` | Liste locale des profils |
-| `portfolio_current_user` | Profil actif |
-| `portfolio_theme` | Thème |
+| `mage_users` | Liste locale des profils |
+| `mage_current_user` | Profil actif |
+| `mage_theme` | Thème |
 | `user_settings_<profil>` | Préférences locales |
 | `savings_strategy_<profil>` | Stratégie |
-| `portfolio_monthly_savings_strategies` | Stratégies mensuelles |
-| `portfolio_tricount_expenses` | Dépenses |
-| `portfolio_tricount_incomes` | Revenus |
-| `portfolio_tricount_monthly_configs` | Configs mensuelles |
+| `mage_monthly_savings_strategies` | Stratégies mensuelles |
+| `mage_tricount_expenses` | Dépenses |
+| `mage_tricount_incomes` | Revenus |
+| `mage_tricount_monthly_configs` | Configs mensuelles |
 | `wealth_history_<profil>` | Historique de patrimoine |
 | `ai_context_selection_<profil>` | Contexte IA |
 | `ai_advisor_conversation_<profil>` | Conversation IA |
@@ -297,21 +297,21 @@ Le budget, l'épargne et les réglages sont synchronisés vers SQLite. La conver
 ### Taille
 
 ```bash
-ls -lh portfolio.db
-sqlite3 portfolio.db "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+ls -lh mage.db
+sqlite3 mage.db "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
 ```
 
 ### Intégrité
 
 ```bash
-sqlite3 portfolio.db "PRAGMA integrity_check;"
+sqlite3 mage.db "PRAGMA integrity_check;"
 ```
 
 ### Compter les lignes
 
 ```bash
-sqlite3 portfolio.db "SELECT COUNT(*) FROM accounts;"
-sqlite3 portfolio.db "SELECT COUNT(*) FROM transactions;"
+sqlite3 mage.db "SELECT COUNT(*) FROM accounts;"
+sqlite3 mage.db "SELECT COUNT(*) FROM transactions;"
 ```
 
 ### Verrous

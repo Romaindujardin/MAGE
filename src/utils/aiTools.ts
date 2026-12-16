@@ -8,7 +8,7 @@ import {
   getMarketIndices,
   getQuote,
   searchSymbols,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 
 export interface ToolParameterProperty {
   type: string;

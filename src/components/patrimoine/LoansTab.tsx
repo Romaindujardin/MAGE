@@ -11,13 +11,13 @@ import type {
   Loan,
   LoanSchedule,
   Property,
-} from "../../types/portfolio";
+} from "../../types/mage";
 import {
   createLoan,
   deleteLoan,
   getLoanSchedule,
   updateLoan,
-} from "../../services/portfolioApi";
+} from "../../services/mageApi";
 import {
   Badge,
   Button,

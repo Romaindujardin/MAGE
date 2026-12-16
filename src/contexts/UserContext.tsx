@@ -13,7 +13,7 @@ import {
   getAuthStatus,
   getSession,
   logoutSession,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 
 export interface AuthSetupState {
   enabled: boolean;
@@ -58,7 +58,7 @@ interface UserProviderProps {
 
 const isSessionUnlocked = (username: string): boolean => {
   try {
-    return sessionStorage.getItem("portfolio_auth_unlocked_user") === username;
+    return sessionStorage.getItem("mage_auth_unlocked_user") === username;
   } catch {
     return false;
   }
@@ -66,14 +66,14 @@ const isSessionUnlocked = (username: string): boolean => {
 
 const markSessionUnlocked = (username: string) => {
   try {
-    sessionStorage.setItem("portfolio_auth_unlocked_user", username);
+    sessionStorage.setItem("mage_auth_unlocked_user", username);
     // Nettoyer les clés héritées pour éviter toute fuite ou confusion d'état
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
       if (
         key &&
-        key.startsWith("portfolio_auth_unlocked_") &&
-        key !== "portfolio_auth_unlocked_user"
+        key.startsWith("mage_auth_unlocked_") &&
+        key !== "mage_auth_unlocked_user"
       ) {
         sessionStorage.removeItem(key);
       }
@@ -83,16 +83,16 @@ const markSessionUnlocked = (username: string) => {
 
 const clearSessionUnlocked = (username?: string) => {
   try {
-    const active = sessionStorage.getItem("portfolio_auth_unlocked_user");
+    const active = sessionStorage.getItem("mage_auth_unlocked_user");
     if (!username || active === username) {
-      sessionStorage.removeItem("portfolio_auth_unlocked_user");
+      sessionStorage.removeItem("mage_auth_unlocked_user");
     }
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
       if (
         key &&
-        (key.startsWith("portfolio_auth_unlocked_") ||
-          key === "portfolio_auth_unlocked_user")
+        (key.startsWith("mage_auth_unlocked_") ||
+          key === "mage_auth_unlocked_user")
       ) {
         sessionStorage.removeItem(key);
       }
@@ -106,7 +106,7 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
 
   // Charger les utilisateurs depuis le localStorage ou utiliser la liste par défaut (limité à 2 utilisateurs max)
   const getInitialUsers = (): string[] => {
-    const stored = localStorage.getItem("portfolio_users");
+    const stored = localStorage.getItem("mage_users");
     if (stored) {
       try {
         const parsed = JSON.parse(stored);
@@ -121,7 +121,7 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
   };
 
   const [currentUser, setCurrentUser] = useState<string>(() => {
-    const stored = localStorage.getItem("portfolio_current_user");
+    const stored = localStorage.getItem("mage_current_user");
     return stored || "Romain";
   });
 
@@ -178,12 +178,12 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
 
   // Sauvegarder les utilisateurs dans le localStorage quand ils changent (toujours borné à 2)
   useEffect(() => {
-    localStorage.setItem("portfolio_users", JSON.stringify(availableUsers.slice(0, 2)));
+    localStorage.setItem("mage_users", JSON.stringify(availableUsers.slice(0, 2)));
   }, [availableUsers]);
 
   // Sauvegarder l'utilisateur actuel dans le localStorage quand il change
   useEffect(() => {
-    localStorage.setItem("portfolio_current_user", currentUser);
+    localStorage.setItem("mage_current_user", currentUser);
   }, [currentUser]);
 
   // Appliquer dynamiquement la couleur d'accent de l'utilisateur actif

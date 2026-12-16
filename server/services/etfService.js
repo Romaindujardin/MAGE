@@ -542,13 +542,13 @@ export const resolveHoldingProfile = (holding = {}) => {
 /**
  * Calcule l'agrégation Look-Through complète pour un ensemble de lignes de portefeuille.
  */
-export const computePortfolioEtfBreakdown = (holdings = []) => {
+export const computeMageEtfBreakdown = (holdings = []) => {
   const sectorTotals = {};
   const countryTotals = {};
   const companyTotals = {};
   const assetsAnalyzed = [];
 
-  let totalPortfolioValue = 0;
+  let holdingsTotalValue = 0;
 
   for (const h of holdings) {
     const qty = Number(h.quantity) || 0;
@@ -556,7 +556,7 @@ export const computePortfolioEtfBreakdown = (holdings = []) => {
     const val = Number(h.value != null ? h.value : qty * price) || 0;
 
     if (val <= 0) continue;
-    totalPortfolioValue += val;
+    holdingsTotalValue += val;
 
     const profile = resolveHoldingProfile(h);
 
@@ -606,7 +606,7 @@ export const computePortfolioEtfBreakdown = (holdings = []) => {
   // Formatage des secteurs triés par montant décroissant
   const sectors = Object.entries(sectorTotals)
     .map(([sector, amount]) => {
-      const weight = totalPortfolioValue > 0 ? (amount / totalPortfolioValue) * 100 : 0;
+      const weight = holdingsTotalValue > 0 ? (amount / holdingsTotalValue) * 100 : 0;
       return {
         sector,
         weight: round2(weight),
@@ -619,7 +619,7 @@ export const computePortfolioEtfBreakdown = (holdings = []) => {
   // Formatage des pays triés par montant décroissant
   const countries = Object.entries(countryTotals)
     .map(([country, amount]) => {
-      const weight = totalPortfolioValue > 0 ? (amount / totalPortfolioValue) * 100 : 0;
+      const weight = holdingsTotalValue > 0 ? (amount / holdingsTotalValue) * 100 : 0;
       return {
         country,
         weight: round2(weight),
@@ -632,7 +632,7 @@ export const computePortfolioEtfBreakdown = (holdings = []) => {
   // Top entreprises sous-jacentes triées par montant décroissant
   const topHoldings = Object.values(companyTotals)
     .map((comp) => {
-      const weight = totalPortfolioValue > 0 ? (comp.totalValue / totalPortfolioValue) * 100 : 0;
+      const weight = holdingsTotalValue > 0 ? (comp.totalValue / holdingsTotalValue) * 100 : 0;
       return {
         name: comp.name,
         ticker: comp.ticker,
@@ -650,7 +650,7 @@ export const computePortfolioEtfBreakdown = (holdings = []) => {
   const top10Concentration = topHoldings.slice(0, 10).reduce((sum, h) => sum + h.weight, 0);
 
   return {
-    totalValue: round2(totalPortfolioValue),
+    totalValue: round2(holdingsTotalValue),
     assetCount: assetsAnalyzed.length,
     summary: {
       techWeight: round2(techWeight),

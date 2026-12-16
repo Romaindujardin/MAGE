@@ -1,5 +1,5 @@
 // Client HTTP de la couche patrimoine connecté.
-// Toutes les routes sont additives : /api/portfolio/*.
+// Toutes les routes sont additives : /api/mage/*.
 
 import type {
   Connection,
@@ -10,8 +10,8 @@ import type {
   LoanSchedule,
   Overview,
   Ownership,
-  PortfolioAccount,
-  PortfolioAccountType,
+  MageAccount,
+  MageAccountType,
   Property,
   PropertyValuation,
   Quote,
@@ -20,20 +20,20 @@ import type {
   SyncResult,
   Transaction,
   EtfProfile,
-  PortfolioEtfBreakdown,
-} from "../types/portfolio";
+  MageEtfBreakdown,
+} from "../types/mage";
 import { API_BASE } from "../utils/apiBase";
 
-const PORTFOLIO_API_BASE = `${API_BASE}/portfolio`;
+const MAGE_API_BASE = `${API_BASE}/mage`;
 
-export class PortfolioApiError extends Error {
+export class MageApiError extends Error {
   status: number;
   code?: string;
   details?: unknown;
 
   constructor(message: string, status: number, code?: string, details?: unknown) {
     super(message);
-    this.name = "PortfolioApiError";
+    this.name = "MageApiError";
     this.status = status;
     this.code = code;
     this.details = details;
@@ -49,7 +49,7 @@ const request = async <T>(
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : "http://localhost";
-  const url = new URL(`${PORTFOLIO_API_BASE}${path}`, runtimeOrigin);
+  const url = new URL(`${MAGE_API_BASE}${path}`, runtimeOrigin);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -68,7 +68,7 @@ const request = async <T>(
       },
     });
   } catch (error) {
-    throw new PortfolioApiError(
+    throw new MageApiError(
       "Impossible de joindre le serveur. Vérifiez que le backend est démarré et que l'URL de l'API est correcte.",
       0,
       "NETWORK_ERROR",
@@ -83,7 +83,7 @@ const request = async <T>(
     payload = null;
   }
   if (!response.ok) {
-    throw new PortfolioApiError(
+    throw new MageApiError(
       payload?.error || `Erreur serveur (HTTP ${response.status})`,
       response.status,
       payload?.code,
@@ -113,7 +113,7 @@ export const getHealth = (userId: string) =>
 // ─── Comptes ────────────────────────────────────────────────────────────────
 
 export const getAccounts = (userId: string, includeArchived = false) =>
-  request<{ accounts: PortfolioAccount[] }>("/accounts", {
+  request<{ accounts: MageAccount[] }>("/accounts", {
     query: { user_id: userId, include_archived: includeArchived ? 1 : undefined },
   }).then((data) => data.accounts);
 
@@ -121,7 +121,7 @@ export const createAccount = (
   userId: string,
   payload: {
     name: string;
-    type: PortfolioAccountType;
+    type: MageAccountType;
     balance: number;
     cash_balance?: number | null;
     currency?: string;
@@ -129,7 +129,7 @@ export const createAccount = (
     metadata?: Record<string, unknown>;
   },
 ) =>
-  request<{ account: PortfolioAccount }>("/accounts", {
+  request<{ account: MageAccount }>("/accounts", {
     ...json({ user_id: userId, ...payload }),
   }).then((data) => data.account);
 
@@ -138,7 +138,7 @@ export const updateAccount = (
   userId: string,
   payload: Partial<{
     name: string;
-    type: PortfolioAccountType;
+    type: MageAccountType;
     balance: number;
     cash_balance: number | null;
     currency: string;
@@ -147,7 +147,7 @@ export const updateAccount = (
     metadata: Record<string, unknown>;
   }>,
 ) =>
-  request<{ account: PortfolioAccount }>(`/accounts/${accountId}`, {
+  request<{ account: MageAccount }>(`/accounts/${accountId}`, {
     method: "PATCH",
     body: JSON.stringify({ user_id: userId, ...payload }),
   }).then((data) => data.account);
@@ -228,7 +228,7 @@ export const createHolding = (
     cash_balance?: number;
   },
 ) =>
-  request<{ holding: Holding; account: PortfolioAccount }>(
+  request<{ holding: Holding; account: MageAccount }>(
     `/accounts/${accountId}/holdings`,
     json({ user_id: userId, ...payload }),
   );
@@ -348,7 +348,7 @@ export const getProperty = (propertyId: string, userId: string) =>
   );
 
 export const createProperty = (userId: string, payload: Record<string, unknown>) =>
-  request<{ property: Property; account: PortfolioAccount }>("/properties", {
+  request<{ property: Property; account: MageAccount }>("/properties", {
     ...json({ user_id: userId, ...payload }),
   });
 
@@ -403,7 +403,7 @@ export const getLoans = (userId: string) =>
   }).then((data) => data.loans);
 
 export const createLoan = (userId: string, payload: Record<string, unknown>) =>
-  request<{ loan: Loan; account: PortfolioAccount; summary: unknown }>("/loans", {
+  request<{ loan: Loan; account: MageAccount; summary: unknown }>("/loans", {
     ...json({ user_id: userId, ...payload }),
   });
 
@@ -468,7 +468,7 @@ export const refreshPrices = (userId: string, force = true, accountId?: string) 
   });
 
 export const getEtfBreakdown = (userId: string) =>
-  request<PortfolioEtfBreakdown>("/market/etf-breakdown", {
+  request<MageEtfBreakdown>("/market/etf-breakdown", {
     query: { user_id: userId },
   });
 
@@ -485,7 +485,7 @@ export const getEtfProfile = (query: string) =>
 // ─── Crypto ─────────────────────────────────────────────────────────────────
 
 export const getCryptoAccounts = (userId: string) =>
-  request<{ accounts: PortfolioAccount[] }>("/crypto/accounts", {
+  request<{ accounts: MageAccount[] }>("/crypto/accounts", {
     query: { user_id: userId },
   }).then((data) => data.accounts);
 
@@ -501,12 +501,12 @@ export const createCryptoAccount = (
     holdings?: Array<{ ticker: string; name?: string; quantity: number; price?: number }>;
   },
 ) =>
-  request<{ account: PortfolioAccount; holdings: Holding[] }>("/crypto/accounts", {
+  request<{ account: MageAccount; holdings: Holding[] }>("/crypto/accounts", {
     ...json({ user_id: userId, ...payload }),
   });
 
 export const syncCryptoAccount = (accountId: string, userId: string) =>
-  request<{ account: PortfolioAccount; holdings: Holding[] }>(
+  request<{ account: MageAccount; holdings: Holding[] }>(
     `/crypto/sync/${accountId}`,
     json({ user_id: userId }),
   );
@@ -521,7 +521,7 @@ export const syncAllCryptoAccounts = (userId: string) =>
 // ─── Synchronisation de compte individuel ───────────────────────────────────
 
 export const syncAccount = (accountId: string, userId: string) =>
-  request<{ result: unknown; account: PortfolioAccount }>(`/accounts/${accountId}/sync`, {
+  request<{ result: unknown; account: MageAccount }>(`/accounts/${accountId}/sync`, {
     ...json({ user_id: userId }),
   });
 
@@ -781,7 +781,7 @@ export const importAccountCsv = (
     success: boolean;
     mode: "HOLDINGS" | "TRANSACTIONS";
     accountId: string;
-    account: PortfolioAccount;
+    account: MageAccount;
     importedCount: number;
     totalValue: number;
   }>("/accounts/import-csv", {

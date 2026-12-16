@@ -16,7 +16,7 @@ const addColumnIfMissing = (db, table, column, definition) => {
   }
 };
 
-export function initializePortfolioSchema(db) {
+export function initializeMageSchema(db) {
   db.exec(`
     -- Comptes normalisés : une ligne par compte, quelle que soit la source.
     -- provider = enable-banking | manual | csv | bourso
@@ -314,4 +314,4 @@ export function initializePortfolioSchema(db) {
   addColumnIfMissing(db, "properties", "valuation_mode", "TEXT NOT NULL DEFAULT 'ESTIMATED'");
 }
 
-export default initializePortfolioSchema;
+export default initializeMageSchema;

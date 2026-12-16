@@ -4,21 +4,21 @@ import { apiJson, apiWithoutSession, postJson } from "./helpers";
 
 describe("Sidecar BNP/Fortuneo routes", () => {
   it("protège les statuts sidecar par une session", async () => {
-    const bnp = await apiWithoutSession("/portfolio/sidecar/bnp/status");
+    const bnp = await apiWithoutSession("/mage/sidecar/bnp/status");
     expect(bnp.status).toBe(401);
     const fortuneo = await apiWithoutSession(
-      "/portfolio/sidecar/fortuneo/status",
+      "/mage/sidecar/fortuneo/status",
     );
     expect(fortuneo.status).toBe(401);
     const bourso = await apiWithoutSession(
-      "/portfolio/sidecar/bourso/status",
+      "/mage/sidecar/bourso/status",
     );
     expect(bourso.status).toBe(401);
   });
 
   it("expose un statut Bourso sans identifiant ni mot de passe", async () => {
     const { status, body } = await apiJson<Record<string, unknown>>(
-      "/portfolio/sidecar/bourso/status",
+      "/mage/sidecar/bourso/status",
     );
     expect(status).toBe(200);
     expect(body).toMatchObject({
@@ -31,7 +31,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
   });
 
   it("refuse une synchronisation Bourso sans mot de passe", async () => {
-    const res = await postJson("/portfolio/sidecar/bourso/sync", {
+    const res = await postJson("/mage/sidecar/bourso/sync", {
       user_id: `BoursoRoute_${Date.now()}`,
       customerId: "12345678",
     });
@@ -44,7 +44,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
     const user = `BoursoRate_${Date.now()}`;
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 12; attempt += 1) {
-      const res = await postJson("/portfolio/sidecar/bourso/connect", {
+      const res = await postJson("/mage/sidecar/bourso/connect", {
         user_id: user,
         customerId: "12345678",
       });
@@ -52,7 +52,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
     }
     expect(statuses.every((status) => status === 400)).toBe(true);
 
-    const limited = await postJson("/portfolio/sidecar/bourso/connect", {
+    const limited = await postJson("/mage/sidecar/bourso/connect", {
       user_id: user,
       customerId: "12345678",
     });
@@ -61,7 +61,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
 
   it("renvoie 404 pour un job Bourso inconnu", async () => {
     const { status, body } = await apiJson<{ code?: string }>(
-      "/portfolio/sidecar/bourso/jobs/job-inconnu",
+      "/mage/sidecar/bourso/jobs/job-inconnu",
     );
     expect(status).toBe(404);
     expect(body.code).toBe("JOB_NOT_FOUND");
@@ -69,7 +69,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
 
   it("expose un statut BNP sans identifiant ni code secret", async () => {
     const { status, body } = await apiJson<Record<string, unknown>>(
-      "/portfolio/sidecar/bnp/status",
+      "/mage/sidecar/bnp/status",
     );
     expect(status).toBe(200);
     expect(body).toMatchObject({
@@ -83,7 +83,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
 
   it("expose un statut Fortuneo sans mot de passe", async () => {
     const { status, body } = await apiJson<Record<string, unknown>>(
-      "/portfolio/sidecar/fortuneo/status",
+      "/mage/sidecar/fortuneo/status",
     );
     expect(status).toBe(200);
     expect(body).toMatchObject({
@@ -96,7 +96,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
   });
 
   it("refuse une synchronisation BNP sans numéro client", async () => {
-    const res = await postJson("/portfolio/sidecar/bnp/connect", {
+    const res = await postJson("/mage/sidecar/bnp/connect", {
       user_id: `BnpRoute_${Date.now()}`,
       password: "123456",
     });
@@ -106,7 +106,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
   });
 
   it("refuse un code secret BNP invalide avant de lancer un job", async () => {
-    const res = await postJson("/portfolio/sidecar/bnp/connect", {
+    const res = await postJson("/mage/sidecar/bnp/connect", {
       user_id: `BnpRoute_${Date.now()}`,
       customerId: "12345678",
       password: "abc",
@@ -117,7 +117,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
   });
 
   it("refuse une synchronisation Fortuneo sans mot de passe", async () => {
-    const res = await postJson("/portfolio/sidecar/fortuneo/sync", {
+    const res = await postJson("/mage/sidecar/fortuneo/sync", {
       user_id: `FortuneoRoute_${Date.now()}`,
       login: "identifiant",
     });
@@ -128,7 +128,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
 
   it("renvoie 404 pour un job BNP inconnu", async () => {
     const { status, body } = await apiJson<{ code?: string }>(
-      "/portfolio/sidecar/bnp/jobs/job-inconnu",
+      "/mage/sidecar/bnp/jobs/job-inconnu",
     );
     expect(status).toBe(404);
     expect(body.code).toBe("JOB_NOT_FOUND");
@@ -136,7 +136,7 @@ describe("Sidecar BNP/Fortuneo routes", () => {
 
   it("renvoie 404 pour un job Fortuneo inconnu", async () => {
     const { status, body } = await apiJson<{ code?: string }>(
-      "/portfolio/sidecar/fortuneo/jobs/job-inconnu",
+      "/mage/sidecar/fortuneo/jobs/job-inconnu",
     );
     expect(status).toBe(404);
     expect(body.code).toBe("JOB_NOT_FOUND");

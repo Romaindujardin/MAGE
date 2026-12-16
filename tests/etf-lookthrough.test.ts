@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   resolveHoldingProfile,
-  computePortfolioEtfBreakdown,
+  computeMageEtfBreakdown,
   ETF_CATALOG,
 } from "../server/services/etfService.js";
 
@@ -57,7 +57,7 @@ describe("etfService — Look-Through & Décomposition sectorielle", () => {
       },
     ];
 
-    const breakdown = computePortfolioEtfBreakdown(holdings);
+    const breakdown = computeMageEtfBreakdown(holdings);
 
     expect(breakdown.totalValue).toBe(1000);
     expect(breakdown.assetCount).toBe(2);
@@ -83,7 +83,7 @@ describe("etfService — Look-Through & Décomposition sectorielle", () => {
   });
 
   it("tolère une liste vide de positions sans erreur", () => {
-    const breakdown = computePortfolioEtfBreakdown([]);
+    const breakdown = computeMageEtfBreakdown([]);
     expect(breakdown.totalValue).toBe(0);
     expect(breakdown.sectors).toEqual([]);
     expect(breakdown.countries).toEqual([]);

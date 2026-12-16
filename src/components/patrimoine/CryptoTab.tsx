@@ -10,7 +10,7 @@ import {
   EyeOff,
   Loader2,
 } from "lucide-react";
-import type { PortfolioAccount, Holding } from "../../types/portfolio";
+import type { MageAccount, Holding } from "../../types/mage";
 import {
   getCryptoAccounts,
   createCryptoAccount,
@@ -18,7 +18,7 @@ import {
   syncAllCryptoAccounts,
   deleteAccount,
   saveSecret,
-} from "../../services/portfolioApi";
+} from "../../services/mageApi";
 import {
   Card,
   Button,
@@ -62,7 +62,7 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
   notify,
 }) => {
   const { currencySymbol } = useCurrency();
-  const [accounts, setAccounts] = useState<PortfolioAccount[]>([]);
+  const [accounts, setAccounts] = useState<MageAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -82,7 +82,7 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
   const [manualQuantity, setManualQuantity] = useState("");
   const [manualPrice, setManualPrice] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<PortfolioAccount | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MageAccount | null>(null);
 
   const loadCrypto = async () => {
     try {
@@ -214,7 +214,7 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
   );
 
   const allHoldings = useMemo(() => {
-    const list: Array<{ holding: Holding; account: PortfolioAccount }> = [];
+    const list: Array<{ holding: Holding; account: MageAccount }> = [];
     for (const a of accounts) {
       for (const h of a.holdings || []) {
         list.push({ holding: h, account: a });

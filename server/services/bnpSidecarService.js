@@ -784,7 +784,7 @@ export const startBnpSidecarSync = ({
     status: "running",
     createdAt: nowIso(),
     updatedAt: nowIso(),
-    dir: createPrivateTempDir("portfolio-bnp-mfa-"),
+    dir: createPrivateTempDir("mage-bnp-mfa-"),
     child: null,
     result: null,
     error: null,

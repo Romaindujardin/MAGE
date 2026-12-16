@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Lock, Shield, Eye, EyeOff, Loader2, Check, AlertCircle, ArrowLeftRight } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
-import { verifyPassword, setupPassword } from "../services/portfolioApi";
+import { verifyPassword, setupPassword } from "../services/mageApi";
 import { scorePassword } from "../utils/passwordStrength";
 import { MageLogo, MageWordmark } from "./MageBrand";
 

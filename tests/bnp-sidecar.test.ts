@@ -1,8 +1,8 @@
 import "./shims";
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it } from "vitest";
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { MageRepository } from "../server/services/mageRepository.js";
 import { PROVIDERS } from "../server/connectors/types.js";
 import {
   BNP_PROVIDER,
@@ -84,8 +84,8 @@ describe("BNP Sidecar Service", () => {
 
   beforeEach(() => {
     db = new Database(":memory:");
-    initializePortfolioSchema(db);
-    repository = new PortfolioRepository(db);
+    initializeMageSchema(db);
+    repository = new MageRepository(db);
   });
 
   it("classe les comptes BNP courants, épargne et PEA", () => {

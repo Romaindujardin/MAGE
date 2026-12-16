@@ -9,7 +9,7 @@ Objectif : une URL HTTPS stable, utilisable depuis plusieurs appareils.
 Vercel convient au frontend statique, mais pas au backend actuel :
 
 - le backend est un serveur Express permanent ;
-- les données sont dans un fichier SQLite (`portfolio.db`) ;
+- les données sont dans un fichier SQLite (`mage.db`) ;
 - les sauvegardes, la clé de chiffrement et les secrets vivent dans `data/` ;
 - `better-sqlite3` est un module natif.
 
@@ -24,7 +24,7 @@ frontend et l'API sur la même origine, derrière Caddy pour HTTPS.
 Téléphone / ordinateur
         │
         ▼
-https://portfolio.tondomaine.fr       (Caddy, certificat Let's Encrypt)
+https://mage.tondomaine.fr       (Caddy, certificat Let's Encrypt)
         │
         ▼
    app:3001 (Express + dist/ + SQLite)
@@ -51,10 +51,10 @@ chmod 600 .env.production
 Modifier `.env.production` :
 
 ```bash
-APP_DOMAIN=portfolio.tondomaine.fr
-APP_URL=https://portfolio.tondomaine.fr
-ENABLE_BANKING_REDIRECT_URI=https://portfolio.tondomaine.fr/api/portfolio/connections/enable-banking/callback
-BASIC_AUTH_USER=portfolio
+APP_DOMAIN=mage.tondomaine.fr
+APP_URL=https://mage.tondomaine.fr
+ENABLE_BANKING_REDIRECT_URI=https://mage.tondomaine.fr/api/mage/connections/enable-banking/callback
+BASIC_AUTH_USER=mage
 BASIC_AUTH_PASSWORD=un-mot-de-passe-long-et-unique
 REQUIRE_AUTH=true
 AUTH_SETUP_TOKEN=
@@ -106,32 +106,32 @@ dédié (API backup SQLite, vérification d'intégrité, permissions `0600`) :
 npm run db:prepare-docker
 ```
 
-Le script lit `portfolio.db` et écrit `data/portfolio.db`. Il refuse
+Le script lit `mage.db` et écrit `data/mage.db`. Il refuse
 d'écraser une base Docker non vide sans `--force`. Vérifier ensuite :
 
 ```bash
-ls -l data/portfolio.db
+ls -l data/mage.db
 ```
 
-Si `data/portfolio.db` est absent ou fait 0 octet, le conteneur démarrera sur
+Si `data/mage.db` est absent ou fait 0 octet, le conteneur démarrera sur
 une base vide : l'historique, les comptes et les secrets déjà enregistrés ne
 seront pas visibles.
 
 Copier sur le serveur :
 
-- `data/portfolio.db` ;
-- `data/.portfolio-secret` (indispensable pour déchiffrer les clés déjà
+- `data/mage.db` ;
+- `data/.mage-secret` (indispensable pour déchiffrer les clés déjà
   enregistrées) ;
-- `data/.portfolio-session-secret` (indispensable pour valider les sessions
+- `data/.mage-session-secret` (indispensable pour valider les sessions
   existantes) ;
 - éventuellement les autres fichiers de `data/` et `backups/`.
 
-Si `data/.portfolio-secret` est perdu, les secrets stockés en base ne peuvent
+Si `data/.mage-secret` est perdu, les secrets stockés en base ne peuvent
 plus être déchiffrés. On peut aussi fournir la même clé via
-`PORTFOLIO_SECRET_KEY`. De même, `PORTFOLIO_SESSION_SECRET` peut remplacer le
+`MAGE_SECRET_KEY`. De même, `MAGE_SESSION_SECRET` peut remplacer le
 fichier de signature des sessions.
 
-En Docker, la base utilisée est `/app/data/portfolio.db` (variable
+En Docker, la base utilisée est `/app/data/mage.db` (variable
 `DATABASE_PATH`) et le volume `./data:/app/data` conserve la base, les clés
 locales et les miroirs JSON.
 
@@ -178,11 +178,11 @@ pipx install "git+https://github.com/Romaindujardin/fortuneo-cli.git@v0.2.0"
 Puis dans `.env.production` :
 
 ```bash
-BOURSO_CLI_PATH=/home/portfolio/.local/bin/bourso-cli
+BOURSO_CLI_PATH=/home/mage/.local/bin/bourso-cli
 BOURSO_TIMEOUT_MS=300000
 BOURSO_MAX_OUTPUT_BYTES=10485760
-BNP_CLI_PATH=/home/portfolio/.local/bin/bnp-direct
-FORTUNEO_CLI_PATH=/home/portfolio/.local/bin/fortuneo-sidecar
+BNP_CLI_PATH=/home/mage/.local/bin/bnp-direct
+FORTUNEO_CLI_PATH=/home/mage/.local/bin/fortuneo-sidecar
 BNP_MFA_TIMEOUT_SECONDS=180
 BNP_TIMEOUT_MS=300000
 FORTUNEO_OTP_TIMEOUT_SECONDS=180
@@ -220,8 +220,8 @@ docker compose logs -f app
 Caddy demande automatiquement un certificat Let's Encrypt. Vérifier :
 
 ```bash
-curl -I https://portfolio.tondomaine.fr
-curl https://portfolio.tondomaine.fr/api/health
+curl -I https://mage.tondomaine.fr
+curl https://mage.tondomaine.fr/api/health
 ```
 
 Le navigateur demandera le couple `BASIC_AUTH_USER` /
@@ -232,7 +232,7 @@ Le navigateur demandera le couple `BASIC_AUTH_USER` /
 Dans l'application Enable Banking Production, ajouter exactement :
 
 ```text
-https://portfolio.tondomaine.fr/api/portfolio/connections/enable-banking/callback
+https://mage.tondomaine.fr/api/mage/connections/enable-banking/callback
 ```
 
 Puis reconnecter la banque depuis `Patrimoine > Connexions`. L'URL doit être
@@ -269,10 +269,10 @@ Principe :
 
 1. créer un tunnel nommé dans Cloudflare Zero Trust ;
 2. lui associer un hostname public, par exemple
-   `portfolio.tondomaine.fr` ;
+   `mage.tondomaine.fr` ;
 3. faire pointer le tunnel vers `http://127.0.0.1:3001` (l'app Docker sans
    Caddy) ;
-4. mettre `APP_URL=https://portfolio.tondomaine.fr` et la même URL de retour
+4. mettre `APP_URL=https://mage.tondomaine.fr` et la même URL de retour
    Enable Banking ;
 5. lancer seulement l'application : `docker compose up -d app`.
 
@@ -298,7 +298,7 @@ Chaque profil « Romain / Sophie » possède désormais son propre mot de passe
 SameSite=Lax, valable 7 jours, et refuse toute route `/api` protégée sans
 session ou avec un `user_id` différent du profil authentifié (les routes de
 connexion, `/api/health` et le callback OAuth restent publics ;
-`/api/portfolio/health` exige une session). Les clés API et les
+`/api/mage/health` exige une session). Les clés API et les
 identifiant client BoursoBank, le numéro client BNP et l'identifiant Fortuneo
 sont chiffrés côté serveur, rattachés au profil, ne sont plus stockés dans le
 navigateur et ne sont jamais renvoyés en clair par l'API. Le mot de passe
@@ -309,7 +309,7 @@ remplace pas les mots de passe des profils. Pour un accès public, utiliser un
 mot de passe Basic long, ou placer l'application derrière Cloudflare Access, un
 VPN (Tailscale/WireGuard) ou un reverse proxy avec authentification.
 
-Les fichiers `data/.portfolio-secret` et `data/.portfolio-session-secret` sont
+Les fichiers `data/.mage-secret` et `data/.mage-session-secret` sont
 générés en `0600`. Ne les exposez jamais et sauvegardez-les avec la base.
 
 Le port `3001` est publié uniquement sur `127.0.0.1` par Docker Compose. Ne pas
@@ -320,9 +320,9 @@ Caddy, Cloudflare ou le reverse proxy TLS.
 
 Sauvegarder régulièrement :
 
-- `data/portfolio.db` (base SQLite) ;
-- `data/.portfolio-secret` (clé de chiffrement des secrets) ;
-- `data/.portfolio-session-secret` (clé de signature des sessions) ;
+- `data/mage.db` (base SQLite) ;
+- `data/.mage-secret` (clé de chiffrement des secrets) ;
+- `data/.mage-session-secret` (clé de signature des sessions) ;
 - éventuellement `data/*.json` et `backups/` ;
 - `.env.production` et `secrets/enablebanking.pem` (à stocker de façon
   sécurisée, jamais dans Git).
@@ -353,11 +353,11 @@ manuellement si nécessaire.
 Restauration : arrêter le serveur, puis :
 
 ```bash
-npm run db:restore -- backups/portfolio-backup-AAAA-MM-JJ.db
+npm run db:restore -- backups/mage-backup-AAAA-MM-JJ.db
 # ou, en Docker :
 docker compose stop app
 docker compose run --rm -e BACKUP_DIR=/app/data/backups app \
-  node restore-database.js /app/data/backups/portfolio-backup-AAAA-MM-JJ.db
+  node restore-database.js /app/data/backups/mage-backup-AAAA-MM-JJ.db
 ```
 
 Si des fichiers `-wal`/`-shm` subsistent après l'arrêt, ajoutez `--force`
@@ -373,7 +373,7 @@ C'est possible, mais moins simple et **non recommandé** pour cette application 
 
 1. déployer le backend et SQLite sur le serveur ;
 2. builder le frontend avec `VITE_API_URL=https://api.tondomaine.fr` ;
-3. autoriser cette origine avec `CORS_ORIGINS=https://portfolio.tondomaine.fr` ;
+3. autoriser cette origine avec `CORS_ORIGINS=https://mage.tondomaine.fr` ;
 4. configurer Enable Banking avec l'URL du backend.
 
 Le cookie de session et la protection HTTP Basic fournis ici sont prévus pour

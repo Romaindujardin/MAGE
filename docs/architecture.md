@@ -11,20 +11,20 @@ MAGE (Make Assets Grow Efficiently) est une application web à trois couches : u
 | Tailwind, Recharts          |
 +--------------+--------------+
                | HTTPS
-               | Cookie portfolio_session
+               | Cookie mage_session
                v
 +-----------------------------+
 | Serveur Express 5           |
 | Port 3001                   |
 |                             |
-| /api/portfolio  patrimoine  |
+| /api/mage  patrimoine  |
 | /api/database   stockage    |
 | /api/*          divers      |
 +----+--------+--------+------+
      |        |        |
      |        |        +--> Services externes (banque, marché, IA)
      |        +----------> Coffre AES-256-GCM
-     +-------------------> SQLite portfolio.db
+     +-------------------> SQLite mage.db
 ```
 
 En développement, Vite sert l'interface sur `https://localhost:5173` et redirige les appels API vers `http://127.0.0.1:3001`. En production, Express sert le dossier `dist/` et l'API sur la même origine.
@@ -104,9 +104,9 @@ L'application reste utilisable sans aucun service externe, avec des comptes et d
 
 ### 1. Authentification
 
-1. Le client envoie le nom du profil et le mot de passe à `POST /api/portfolio/auth/login`.
+1. Le client envoie le nom du profil et le mot de passe à `POST /api/mage/auth/login`.
 2. Le serveur vérifie le hash scrypt et crée un jeton signé.
-3. Le jeton est placé dans le cookie `portfolio_session`, HttpOnly, SameSite=Lax, `Secure` en production.
+3. Le jeton est placé dans le cookie `mage_session`, HttpOnly, SameSite=Lax, `Secure` en production.
 4. Chaque requête protégée lit le cookie, vérifie la signature, l'expiration et la version de session du profil.
 5. Le profil demandé dans l'URL ou le corps doit correspondre au profil de la session.
 
@@ -173,7 +173,7 @@ Les calculs sont centralisés dans `src/utils/` et dans les services serveur.
 
 | Calcul | Emplacement | Principe |
 | :--- | :--- | :--- |
-| Patrimoine net | `server/services/portfolioRepository.js`, `src/pages/Dashboard.tsx` | Somme des actifs moins les dettes, par profil et par foyer. |
+| Patrimoine net | `server/services/mageRepository.js`, `src/pages/Dashboard.tsx` | Somme des actifs moins les dettes, par profil et par foyer. |
 | Performance | `src/pages/Dashboard.tsx`, `src/utils/wealthHistory.ts` | Comparaison du patrimoine à deux dates, en pourcentage et en montant. |
 | Répartition de compte | `account_ownerships` | Part en pourcentage, complément au propriétaire. |
 | Mensualité de prêt | `server/services/loans.js` | Amortissement à taux fixe, assurance et frais. |
@@ -205,9 +205,9 @@ MAGE (Express + fichiers statiques)
    |
    v
 Volume /app/data
-   ├── portfolio.db
-   ├── .portfolio-secret
-   ├── .portfolio-session-secret
+   ├── mage.db
+   ├── .mage-secret
+   ├── .mage-session-secret
    └── backups/
 ```
 
@@ -216,7 +216,7 @@ Le guide opérationnel est dans [Déploiement](deployment.md).
 ## Choix structurants
 
 - **SQLite plutôt qu'un SGBD serveur** : un seul fichier, sauvegarde simple, aucun service à administrer.
-- **Un routeur principal** : la majorité des fonctionnalités patrimoniales passent par `/api/portfolio`, ce qui simplifie l'authentification et les contrôles.
+- **Un routeur principal** : la majorité des fonctionnalités patrimoniales passent par `/api/mage`, ce qui simplifie l'authentification et les contrôles.
 - **Sidecars optionnels** : les contraintes des banques françaises sont isolées dans des CLI Python, hors du serveur Node.
 - **Calculs côté client pour l'affichage** : les agrégations de présentation sont faites dans React à partir de données déjà autorisées, ce qui limite les allers-retours.
 - **Sources de vérité distinctes** : le serveur conserve les données durables ; le navigateur conserve les préférences et les brouillons.

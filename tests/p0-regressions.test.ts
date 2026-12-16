@@ -16,8 +16,8 @@ import express from "express";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { MageRepository } from "../server/services/mageRepository.js";
 import {
   CryptoFetchError,
   fetchBinanceHoldings,
@@ -29,7 +29,7 @@ import {
   getFxRateToEur,
 } from "../server/services/marketData.js";
 import { pruneBackups } from "../scripts/backup-retention.js";
-import { createPortfolioRouter } from "../server/routes/portfolio.js";
+import { createMageRouter } from "../server/routes/mage.js";
 import {
   buildContentSecurityPolicy,
   resolveCspMode,
@@ -40,7 +40,7 @@ import { ensureTestSession } from "./shims";
 const createMemoryDb = (): Database.Database => {
   const db = new Database(":memory:");
   db.pragma("foreign_keys = ON");
-  initializePortfolioSchema(db);
+  initializeMageSchema(db);
   // Tables historiques créées par DatabaseManager mais absentes du schéma
   // patrimoine. On recrée le minimum nécessaire à deleteUserData.
   db.exec(`
@@ -69,7 +69,7 @@ const close = (server: Server) =>
 describe("E-2 — synchronisation crypto fail-closed", () => {
   it("annule la synchronisation EVM en échec sans modifier les positions", async () => {
     const db = createMemoryDb();
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const user = "CryptoFail";
     try {
       const account = repository.createAccount(user, {
@@ -111,7 +111,7 @@ describe("E-2 — synchronisation crypto fail-closed", () => {
 
   it("accepte un portefeuille vide légitime et remplace les positions", async () => {
     const db = createMemoryDb();
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const user = "CryptoEmpty";
     try {
       const account = repository.createAccount(user, {
@@ -192,8 +192,8 @@ describe("E-2 — synchronisation crypto fail-closed", () => {
     const app = express();
     app.use(express.json());
     app.use(
-      "/api/portfolio",
-      createPortfolioRouter({ db }),
+      "/api/mage",
+      createMageRouter({ db }),
     );
     const server = createServer(app);
     await listen(server);
@@ -204,7 +204,7 @@ describe("E-2 — synchronisation crypto fail-closed", () => {
     }) as typeof fetch;
     try {
       const response = await originalFetch(
-        `http://127.0.0.1:${port}/api/portfolio/crypto/accounts`,
+        `http://127.0.0.1:${port}/api/mage/crypto/accounts`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -220,7 +220,7 @@ describe("E-2 — synchronisation crypto fail-closed", () => {
       const body = (await response.json()) as { code?: string };
       expect(body.code).toBe("CRYPTO_EVM_PARTIAL");
       expect(
-        new PortfolioRepository(db).listAccounts("CryptoCreateFailure"),
+        new MageRepository(db).listAccounts("CryptoCreateFailure"),
       ).toHaveLength(0);
     } finally {
       globalThis.fetch = originalFetch;
@@ -233,7 +233,7 @@ describe("E-2 — synchronisation crypto fail-closed", () => {
 describe("E-3 — suppression de profil et rétention", () => {
   it("transfère un compte partagé et réattribue ses données au co-owner", () => {
     const db = createMemoryDb();
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const owner = "DeleteOwner";
     const coowner = "DeleteCoowner";
     try {
@@ -330,9 +330,9 @@ describe("E-3 — suppression de profil et rétention", () => {
   it("purge immédiatement le profil des sauvegardes accessibles", async () => {
     const db = createMemoryDb();
     const backupDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "portfolio-backup-scrub-"),
+      path.join(os.tmpdir(), "mage-backup-scrub-"),
     );
-    const backupPath = path.join(backupDir, "portfolio-backup-test.db");
+    const backupPath = path.join(backupDir, "mage-backup-test.db");
     try {
       const insertAccount = db.prepare(
         `INSERT INTO accounts
@@ -349,7 +349,7 @@ describe("E-3 — suppression de profil et rétention", () => {
       const oldMtime = fs.statSync(backupPath).mtimeMs;
 
       const result = deleteUserData(db, "BackupDelete", { backupDir });
-      expect(result.backups.scrubbed).toEqual(["portfolio-backup-test.db"]);
+      expect(result.backups.scrubbed).toEqual(["mage-backup-test.db"]);
       expect(result.backupsNote).toContain("rétention");
       // La date d'origine est conservée pour que la rétention s'applique.
       expect(
@@ -373,10 +373,10 @@ describe("E-3 — suppression de profil et rétention", () => {
 
   it("purge les sauvegardes au-delà de la rétention, avec leurs sidecars", () => {
     const backupDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "portfolio-backup-retention-"),
+      path.join(os.tmpdir(), "mage-backup-retention-"),
     );
-    const oldFile = path.join(backupDir, "portfolio-backup-old.db");
-    const freshFile = path.join(backupDir, "portfolio-backup-fresh.db");
+    const oldFile = path.join(backupDir, "mage-backup-old.db");
+    const freshFile = path.join(backupDir, "mage-backup-fresh.db");
     const otherFile = path.join(backupDir, "notes.txt");
     try {
       fs.writeFileSync(oldFile, "old");
@@ -387,8 +387,8 @@ describe("E-3 — suppression de profil et rétention", () => {
       fs.utimesSync(oldFile, oldDate, oldDate);
 
       const result = pruneBackups({ backupDir, retentionDays: 30 });
-      expect(result.removed).toEqual(["portfolio-backup-old.db"]);
-      expect(result.kept).toEqual(["portfolio-backup-fresh.db"]);
+      expect(result.removed).toEqual(["mage-backup-old.db"]);
+      expect(result.kept).toEqual(["mage-backup-fresh.db"]);
       expect(fs.existsSync(oldFile)).toBe(false);
       expect(fs.existsSync(`${oldFile}-wal`)).toBe(false);
       expect(fs.existsSync(freshFile)).toBe(true);
@@ -400,7 +400,7 @@ describe("E-3 — suppression de profil et rétention", () => {
         dryRun: true,
         now: Date.now() + 60_000,
       });
-      expect(dryRun.removed).toEqual(["portfolio-backup-fresh.db"]);
+      expect(dryRun.removed).toEqual(["mage-backup-fresh.db"]);
       expect(fs.existsSync(freshFile)).toBe(true);
     } finally {
       fs.rmSync(backupDir, { recursive: true, force: true });
@@ -413,14 +413,14 @@ describe("E-1 — administration de la configuration Enable Banking", () => {
     const user = `P0NonAdmin_${Date.now()}`;
     await ensureTestSession(user);
 
-    const status = await apiAs(user, "/portfolio/connections/status");
+    const status = await apiAs(user, "/mage/connections/status");
     expect(status.status).toBe(200);
     const statusBody = (await status.json()) as {
       status: { canManage?: boolean };
     };
     expect(statusBody.status.canManage).toBe(false);
 
-    const update = await apiAs(user, "/portfolio/connections/settings", {
+    const update = await apiAs(user, "/mage/connections/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -431,14 +431,14 @@ describe("E-1 — administration de la configuration Enable Banking", () => {
     });
     expect(update.status).toBe(403);
 
-    const remove = await apiAs(user, "/portfolio/connections/settings", {
+    const remove = await apiAs(user, "/mage/connections/settings", {
       method: "DELETE",
     });
     expect(remove.status).toBe(403);
   });
 
   it("autorise le profil administrateur configuré", async () => {
-    const status = await apiAs("Romain", "/portfolio/connections/status");
+    const status = await apiAs("Romain", "/mage/connections/status");
     expect(status.status).toBe(200);
     const body = (await status.json()) as { status: { canManage?: boolean } };
     expect(body.status.canManage).toBe(true);
@@ -451,7 +451,7 @@ describe("M-2 — durcissement des routes d'authentification", () => {
       username: "HugeAuthBody",
       password: "x".repeat(70 * 1024),
     });
-    const response = await apiWithoutSession("/portfolio/auth/verify", {
+    const response = await apiWithoutSession("/mage/auth/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: payload,
@@ -462,7 +462,7 @@ describe("M-2 — durcissement des routes d'authentification", () => {
   it("minimise /auth/status et interdit sa mise en cache", async () => {
     const user = `P0Status_${Date.now()}`;
     const response = await apiWithoutSession(
-      `/portfolio/auth/status?username=${encodeURIComponent(user)}`,
+      `/mage/auth/status?username=${encodeURIComponent(user)}`,
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -477,8 +477,8 @@ describe("M-2 — durcissement des routes d'authentification", () => {
     const app = express();
     app.use(express.json());
     app.use(
-      "/api/portfolio",
-      createPortfolioRouter({
+      "/api/mage",
+      createMageRouter({
         db,
         authRateLimits: {
           authWindowMs: 60_000,
@@ -492,7 +492,7 @@ describe("M-2 — durcissement des routes d'authentification", () => {
     await listen(server);
     const { port } = server.address() as AddressInfo;
     const verify = () =>
-      fetch(`http://127.0.0.1:${port}/api/portfolio/auth/verify`, {
+      fetch(`http://127.0.0.1:${port}/api/mage/auth/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -516,7 +516,7 @@ describe("M-2 — durcissement des routes d'authentification", () => {
 describe("E-4 — conversion FX de la vue d'ensemble", () => {
   it("convertit comptes et positions avec la map préchargée", () => {
     const db = createMemoryDb();
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const user = "FxOverview";
     try {
       repository.createAccount(user, {
@@ -645,7 +645,7 @@ describe("M-1 — en-têtes de sécurité et CSP", () => {
 describe("L-1 — journalisation des erreurs de synchronisation", () => {
   it("sérialise la liste structurée transmise via errors", () => {
     const db = createMemoryDb();
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const user = "SyncErrors";
     try {
       const runId = repository.startSyncRun(user, null, "enable-banking");
@@ -670,7 +670,7 @@ describe("L-1 — journalisation des erreurs de synchronisation", () => {
 
   it("conserve la compatibilité avec un message unique", () => {
     const db = createMemoryDb();
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const user = "SyncErrorSingle";
     try {
       const runId = repository.startSyncRun(user, null, "enable-banking");

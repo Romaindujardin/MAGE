@@ -97,7 +97,7 @@ Arrêtez les autres instances, vérifiez l'espace disque, redémarrez. Ne suppri
 
 ### La base est vide après Docker
 
-`data/portfolio.db` est absent ou vide. Lancez :
+`data/mage.db` est absent ou vide. Lancez :
 
 ```bash
 npm run db:prepare-docker
@@ -107,7 +107,7 @@ Vérifiez ensuite la taille du fichier.
 
 ### Les secrets sont illisibles
 
-La clé AES a changé ou `data/.portfolio-secret` manque. Restaurez la bonne clé ou ressaisissez les clés API.
+La clé AES a changé ou `data/.mage-secret` manque. Restaurez la bonne clé ou ressaisissez les clés API.
 
 ### La restauration refuse de démarrer
 
@@ -391,7 +391,7 @@ Vérifiez que le port interne est 3001 et que l'application a démarré.
 
 ### Les données ont disparu
 
-Le volume `./data` n'est pas monté ou `data/portfolio.db` est vide. Arrêtez le conteneur et vérifiez le volume avant toute manipulation.
+Le volume `./data` n'est pas monté ou `data/mage.db` est vide. Arrêtez le conteneur et vérifiez le volume avant toute manipulation.
 
 ## Performance
 
@@ -419,4 +419,4 @@ Fournissez :
 - les étapes de reproduction ;
 - les logs pertinents, sans secret ni donnée personnelle.
 
-Ne joignez jamais `portfolio.db`, `.env.production`, `data/.portfolio-secret` ou une clé API.
+Ne joignez jamais `mage.db`, `.env.production`, `data/.mage-secret` ou une clé API.

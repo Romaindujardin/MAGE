@@ -16,12 +16,12 @@ import type {
   Holding,
   IntegrationStatus,
   Overview,
-} from "../types/portfolio";
+} from "../types/mage";
 import {
   getAllHoldings,
   getConnections,
   getOverview,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 import {
   Button,
   Card,

@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    image: portfolio-dashboard:latest
+    image: mage:latest
     restart: unless-stopped
     env_file:
       - .env.production
@@ -10,7 +10,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3001
       SERVE_STATIC: "true"
-      DATABASE_PATH: /app/data/portfolio.db
+      DATABASE_PATH: /app/data/mage.db
       # Authentification HTTP Basic obligatoire par défaut. Un reverse proxy
       # authentifiant doit être explicitement déclaré via un override si vous
       # désactivez cette protection (REQUIRE_AUTH=false).

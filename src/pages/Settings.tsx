@@ -28,7 +28,7 @@ import {
   getSecretsStatus,
   saveSecret,
   type SecretStatus,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 import { scorePassword } from "../utils/passwordStrength";
 
 type StringSettingKeys = {

@@ -37,14 +37,14 @@ const getJson = (pathname: string) => requestJson("GET", pathname);
 describe("API patrimoine — comptes et transactions", () => {
   it("crée, modifie, détaille et supprime un compte manuel", async () => {
     const user = testUser("compte");
-    const refused = await postJson("/portfolio/accounts", {
+    const refused = await postJson("/mage/accounts", {
       user_id: user,
       name: "Bien brut",
       type: "REAL_ESTATE",
       balance: 100_000,
     });
     expect(refused.status).toBe(400);
-    const created = await postJson("/portfolio/accounts", {
+    const created = await postJson("/mage/accounts", {
       user_id: user,
       name: "Compte courant test",
       type: "CHECKING",
@@ -61,19 +61,19 @@ describe("API patrimoine — comptes et transactions", () => {
       isManual: true,
     });
 
-    const converted = await patchJson(`/portfolio/accounts/${account.id}`, {
+    const converted = await patchJson(`/mage/accounts/${account.id}`, {
       user_id: user,
       type: "LOAN",
     });
     expect(converted.status).toBe(400);
 
     const refusedHolding = await postJson(
-      `/portfolio/accounts/${account.id}/holdings`,
+      `/mage/accounts/${account.id}/holdings`,
       { user_id: user, ticker: "TEST.PA", quantity: 1, price: 10 },
     );
     expect(refusedHolding.status).toBe(409);
 
-    const patched = await patchJson(`/portfolio/accounts/${account.id}`, {
+    const patched = await patchJson(`/mage/accounts/${account.id}`, {
       user_id: user,
       name: "Compte renommé",
       balance: 1250.555,
@@ -84,7 +84,7 @@ describe("API patrimoine — comptes et transactions", () => {
     ).toMatchObject({ name: "Compte renommé", balance: 1250.56 });
 
     const detail = await getJson(
-      `/portfolio/accounts/${account.id}?user_id=${user}`,
+      `/mage/accounts/${account.id}?user_id=${user}`,
     );
     expect(detail.status).toBe(200);
     expect(
@@ -98,15 +98,15 @@ describe("API patrimoine — comptes et transactions", () => {
       label: "Boulangerie",
       counterparty: "Boulangerie",
     };
-    expect((await postJson(`/portfolio/accounts/${account.id}/transactions`, transaction)).status).toBe(
+    expect((await postJson(`/mage/accounts/${account.id}/transactions`, transaction)).status).toBe(
       201,
     );
     // Même empreinte : l'index unique doit ignorer silencieusement le doublon.
-    expect((await postJson(`/portfolio/accounts/${account.id}/transactions`, transaction)).status).toBe(
+    expect((await postJson(`/mage/accounts/${account.id}/transactions`, transaction)).status).toBe(
       201,
     );
     const listed = await getJson(
-      `/portfolio/accounts/${account.id}/transactions?user_id=${user}`,
+      `/mage/accounts/${account.id}/transactions?user_id=${user}`,
     );
     const transactions = (
       listed.body as { transactions: Array<Record<string, unknown>> }
@@ -118,7 +118,7 @@ describe("API patrimoine — comptes et transactions", () => {
       provider: "manual",
     });
 
-    const overview = await getJson(`/portfolio/overview?user_id=${user}`);
+    const overview = await getJson(`/mage/overview?user_id=${user}`);
     expect(overview.status).toBe(200);
     expect(
       (overview.body as { totals: Record<string, number> }).totals,
@@ -126,18 +126,18 @@ describe("API patrimoine — comptes et transactions", () => {
 
     const deleted = await requestJson(
       "DELETE",
-      `/portfolio/accounts/${account.id}?user_id=${user}`,
+      `/mage/accounts/${account.id}?user_id=${user}`,
     );
     expect(deleted.status).toBe(200);
     expect(
-      (await getJson(`/portfolio/accounts/${account.id}?user_id=${user}`)).status,
+      (await getJson(`/mage/accounts/${account.id}?user_id=${user}`)).status,
     ).toBe(404);
   });
 
   it("refuse un compte sans nom et un utilisateur invalide", async () => {
     expect(
       (
-        await postJson("/portfolio/accounts", {
+        await postJson("/mage/accounts", {
           user_id: "Valid_User",
           name: "  ",
           type: "CHECKING",
@@ -146,7 +146,7 @@ describe("API patrimoine — comptes et transactions", () => {
     ).toBe(400);
     expect(
       (
-        await postJson("/portfolio/accounts", {
+        await postJson("/mage/accounts", {
           user_id: "utilisateur avec espaces",
           name: "Compte",
         })
@@ -158,7 +158,7 @@ describe("API patrimoine — comptes et transactions", () => {
 describe("API patrimoine — positions et valorisation", () => {
   it("crée un compte d'investissement et recalcule sa valeur", async () => {
     const user = testUser("pea");
-    const created = await postJson("/portfolio/accounts", {
+    const created = await postJson("/mage/accounts", {
       user_id: user,
       name: "PEA test",
       type: "PEA",
@@ -169,7 +169,7 @@ describe("API patrimoine — positions et valorisation", () => {
     expect(account).toMatchObject({ type: "PEA", balance: 1000, cashBalance: null });
 
     const holdingResponse = await postJson(
-      `/portfolio/accounts/${account.id}/holdings`,
+      `/mage/accounts/${account.id}/holdings`,
       {
         user_id: user,
         ticker: "TEST.PA",
@@ -194,7 +194,7 @@ describe("API patrimoine — positions et valorisation", () => {
     expect(holdingBody.account.balance).toBe(250);
     expect(holdingBody.account.cashBalance).toBe(50);
 
-    const overview = await getJson(`/portfolio/overview?user_id=${user}`);
+    const overview = await getJson(`/mage/overview?user_id=${user}`);
     const body = overview.body as {
       totals: Record<string, number>;
       counts: Record<string, number>;
@@ -204,7 +204,7 @@ describe("API patrimoine — positions et valorisation", () => {
     expect(body.counts.holdings).toBe(1);
     expect(body.accounts[0].holdings).toHaveLength(1);
 
-    const holdings = await getJson(`/portfolio/market/holdings?user_id=${user}`);
+    const holdings = await getJson(`/mage/market/holdings?user_id=${user}`);
     expect(holdings.status).toBe(200);
     const list = (holdings.body as { holdings: Array<Record<string, unknown>> }).holdings;
     expect(list[0]).toMatchObject({
@@ -213,7 +213,7 @@ describe("API patrimoine — positions et valorisation", () => {
       value: 200,
     });
 
-    const downgrade = await patchJson(`/portfolio/accounts/${account.id}`, {
+    const downgrade = await patchJson(`/mage/accounts/${account.id}`, {
       user_id: user,
       type: "CHECKING",
     });
@@ -221,10 +221,10 @@ describe("API patrimoine — positions et valorisation", () => {
 
     const deleted = await requestJson(
       "DELETE",
-      `/portfolio/accounts/${account.id}/holdings/${holdingBody.holding.id}?user_id=${user}`,
+      `/mage/accounts/${account.id}/holdings/${holdingBody.holding.id}?user_id=${user}`,
     );
     expect(deleted.status).toBe(200);
-    const after = await getJson(`/portfolio/overview?user_id=${user}`);
+    const after = await getJson(`/mage/overview?user_id=${user}`);
     expect((after.body as { totals: Record<string, number> }).totals.assets).toBe(50);
   });
 });
@@ -232,7 +232,7 @@ describe("API patrimoine — positions et valorisation", () => {
 describe("API patrimoine — immobilier, parts et prêt", () => {
   it("crée un bien, répartit les parts et suit le prêt lié", async () => {
     const user = testUser("immo");
-    const propertyResponse = await postJson("/portfolio/properties", {
+    const propertyResponse = await postJson("/mage/properties", {
       user_id: user,
       name: "Appartement test",
       address: "1 rue de la Paix",
@@ -261,7 +261,7 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
     });
 
     const shares = await putJson(
-      `/portfolio/accounts/${propertyBody.account.id}/ownership`,
+      `/mage/accounts/${propertyBody.account.id}/ownership`,
       {
         user_id: user,
         shares: [
@@ -273,7 +273,7 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
     expect(shares.status).toBe(200);
     expect((shares.body as { ownerships: unknown[] }).ownerships).toHaveLength(2);
 
-    const loanResponse = await postJson("/portfolio/loans", {
+    const loanResponse = await postJson("/mage/loans", {
       user_id: user,
       name: "Prêt appartement",
       lender: "Banque test",
@@ -301,14 +301,14 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
     expect(Number(loanBody.account.balance)).toBeLessThan(0);
 
     const schedule = await getJson(
-      `/portfolio/loans/${loanBody.loan.id}/schedule?user_id=${user}&as_of=2025-01-01`,
+      `/mage/loans/${loanBody.loan.id}/schedule?user_id=${user}&as_of=2025-01-01`,
     );
     expect(schedule.status).toBe(200);
     expect(
       (schedule.body as { installments: unknown[] }).installments,
     ).toHaveLength(240);
 
-    const overview = await getJson(`/portfolio/overview?user_id=${user}`);
+    const overview = await getJson(`/mage/overview?user_id=${user}`);
     const overviewBody = overview.body as {
       totals: { assets: number; debts: number; netWorth: number };
       perOwner: Record<string, number>;
@@ -332,31 +332,31 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
 
     const guarded = await requestJson(
       "DELETE",
-      `/portfolio/accounts/${propertyBody.account.id}?user_id=${user}`,
+      `/mage/accounts/${propertyBody.account.id}?user_id=${user}`,
     );
     expect(guarded.status).toBe(409);
     expect((guarded.body as { error: string }).error).toMatch(/Immobilier/i);
 
     const guardedPatch = await patchJson(
-      `/portfolio/accounts/${propertyBody.account.id}`,
+      `/mage/accounts/${propertyBody.account.id}`,
       { user_id: user, balance: 1 },
     );
     expect(guardedPatch.status).toBe(409);
     expect((guardedPatch.body as { error: string }).error).toMatch(/Immobilier/i);
 
     const guardedHolding = await postJson(
-      `/portfolio/accounts/${propertyBody.account.id}/holdings`,
+      `/mage/accounts/${propertyBody.account.id}/holdings`,
       { user_id: user, ticker: "TEST.PA", quantity: 1, price: 10 },
     );
     expect(guardedHolding.status).toBe(409);
 
     const patchedProperty = await patchJson(
-      `/portfolio/properties/${propertyBody.property.id}`,
+      `/mage/properties/${propertyBody.property.id}`,
       { user_id: user, current_value: 340_000 },
     );
     expect(patchedProperty.status).toBe(200);
     const afterValue = await getJson(
-      `/portfolio/accounts/${propertyBody.account.id}?user_id=${user}`,
+      `/mage/accounts/${propertyBody.account.id}?user_id=${user}`,
     );
     expect(
       (afterValue.body as { account: Record<string, unknown> }).account.balance,
@@ -366,7 +366,7 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
       (
         await requestJson(
           "DELETE",
-          `/portfolio/properties/${propertyBody.property.id}?user_id=${user}`,
+          `/mage/properties/${propertyBody.property.id}?user_id=${user}`,
         )
       ).status,
     ).toBe(200);
@@ -374,11 +374,11 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
       (
         await requestJson(
           "DELETE",
-          `/portfolio/loans/${loanBody.loan.id}?user_id=${user}`,
+          `/mage/loans/${loanBody.loan.id}?user_id=${user}`,
         )
       ).status,
     ).toBe(200);
-    const empty = await getJson(`/portfolio/overview?user_id=${user}`);
+    const empty = await getJson(`/mage/overview?user_id=${user}`);
     expect((empty.body as { counts: Record<string, number> }).counts).toMatchObject({
       accounts: 0,
       properties: 0,
@@ -389,14 +389,14 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
 
   it("valide les parts et les prêts incomplets", async () => {
     const user = testUser("validation");
-    const account = await postJson("/portfolio/accounts", {
+    const account = await postJson("/mage/accounts", {
       user_id: user,
       name: "Compte joint",
       type: "CHECKING",
       balance: 1000,
     });
     const accountId = (account.body as { account: Record<string, unknown> }).account.id;
-    const tooMuch = await putJson(`/portfolio/accounts/${accountId}/ownership`, {
+    const tooMuch = await putJson(`/mage/accounts/${accountId}/ownership`, {
       user_id: user,
       shares: [
         { owner_name: "A", share_percent: 60 },
@@ -408,7 +408,7 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
 
     expect(
       (
-        await postJson("/portfolio/loans", {
+        await postJson("/mage/loans", {
           user_id: user,
           name: "Prêt sans durée",
           principal: 100_000,
@@ -418,7 +418,7 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
     ).toBe(400);
     expect(
       (
-        await postJson("/portfolio/loans", {
+        await postJson("/mage/loans", {
           user_id: user,
           name: "Prêt sans date",
           principal: 100_000,
@@ -438,9 +438,9 @@ describe("API patrimoine — connexions et marché", () => {
     });
     const applicationId = "app-test-patrimoine";
     const redirectUri =
-      "http://localhost:3001/api/portfolio/connections/enable-banking/callback";
+      "http://localhost:3001/api/mage/connections/enable-banking/callback";
 
-    const saved = await putJson("/portfolio/connections/settings", {
+    const saved = await putJson("/mage/connections/settings", {
       applicationId,
       privateKey,
       redirectUri,
@@ -453,7 +453,7 @@ describe("API patrimoine — connexions et marché", () => {
     expect(JSON.stringify(saved.body)).not.toContain("BEGIN PRIVATE KEY");
     expect(JSON.stringify(saved.body)).not.toContain(privateKey.slice(30, 80));
 
-    const fetched = await getJson("/portfolio/connections/status");
+    const fetched = await getJson("/mage/connections/status");
     expect(fetched.status).toBe(200);
     expect(
       (fetched.body as { status: Record<string, unknown> }).status,
@@ -461,29 +461,29 @@ describe("API patrimoine — connexions et marché", () => {
 
     expect(
       (
-        await requestJson("DELETE", "/portfolio/connections/settings")
+        await requestJson("DELETE", "/mage/connections/settings")
       ).status,
     ).toBe(200);
-    const deleted = await getJson("/portfolio/connections/status");
+    const deleted = await getJson("/mage/connections/status");
     expect(
       (deleted.body as { status: Record<string, unknown> }).status.configured,
     ).toBe(false);
   });
 
   it("refuse proprement les appels bancaires sans configuration", async () => {
-    const countries = await getJson("/portfolio/connections/countries");
+    const countries = await getJson("/mage/connections/countries");
     expect(countries.status).toBe(200);
     expect((countries.body as { countries: string[] }).countries).toContain("FR");
 
     const institutions = await getJson(
-      "/portfolio/connections/institutions?country=FR&query=BNP",
+      "/mage/connections/institutions?country=FR&query=BNP",
     );
     expect(institutions.status).toBe(400);
     expect((institutions.body as { code: string }).code).toBe(
       "CONNECTOR_NOT_CONFIGURED",
     );
 
-    const start = await postJson("/portfolio/connections/enable-banking/start", {
+    const start = await postJson("/mage/connections/enable-banking/start", {
       user_id: "Patr_connections",
       institution_id: "BNP Paribas::FR::personal",
     });
@@ -491,21 +491,21 @@ describe("API patrimoine — connexions et marché", () => {
     expect((start.body as { code: string }).code).toBe("CONNECTOR_NOT_CONFIGURED");
 
     const callback = await getJson(
-      "/portfolio/connections/enable-banking/callback?error=access_denied&error_description=Refus%C3%A9&format=json",
+      "/mage/connections/enable-banking/callback?error=access_denied&error_description=Refus%C3%A9&format=json",
     );
     expect(callback.status).toBe(400);
     expect((callback.body as { error: string }).error).toBe("Refusé");
   });
 
   it("refuse les tickers et ISIN invalides sans appel réseau", async () => {
-    const noTicker = await getJson("/portfolio/market/quote");
+    const noTicker = await getJson("/mage/market/quote");
     expect(noTicker.status).toBe(400);
 
-    const invalidIsin = await getJson("/portfolio/market/resolve-isin?isin=ABC");
+    const invalidIsin = await getJson("/mage/market/resolve-isin?isin=ABC");
     expect(invalidIsin.status).toBe(400);
     expect((invalidIsin.body as { code: string }).code).toBe("INVALID_ISIN");
 
-    const noQuery = await getJson("/portfolio/market/search");
+    const noQuery = await getJson("/mage/market/search");
     expect(noQuery.status).toBe(400);
   });
 
@@ -513,7 +513,7 @@ describe("API patrimoine — connexions et marché", () => {
     const user = testUser("crypto");
 
     // Créer un compte crypto manuel avec positions
-    const created = await postJson("/portfolio/crypto/accounts", {
+    const created = await postJson("/mage/crypto/accounts", {
       user_id: user,
       name: "Cold Storage Ledger",
       provider: "manual",
@@ -529,7 +529,7 @@ describe("API patrimoine — connexions et marché", () => {
     expect(body.holdings).toHaveLength(2);
 
     // Lister les comptes crypto
-    const listRes = await getJson(`/portfolio/crypto/accounts?user_id=${user}`);
+    const listRes = await getJson(`/mage/crypto/accounts?user_id=${user}`);
     expect(listRes.status).toBe(200);
     const listBody = listRes.body as { accounts: Array<{ id: string; name: string; holdings: unknown[] }> };
     expect(listBody.accounts).toHaveLength(1);
@@ -538,24 +538,24 @@ describe("API patrimoine — connexions et marché", () => {
 
     // Synchroniser le compte manuel via la route générique de compte
     const accountSyncRes = await postJson(
-      `/portfolio/accounts/${body.account.id}/sync`,
+      `/mage/accounts/${body.account.id}/sync`,
       { user_id: user },
     );
     expect(accountSyncRes.status).toBe(200);
 
     // Synchroniser le compte manuel
-    const syncRes = await postJson(`/portfolio/crypto/sync/${body.account.id}`, { user_id: user });
+    const syncRes = await postJson(`/mage/crypto/sync/${body.account.id}`, { user_id: user });
     expect(syncRes.status).toBe(200);
 
     // Synchroniser tous les comptes crypto
-    const syncAllRes = await postJson("/portfolio/crypto/sync-all", { user_id: user });
+    const syncAllRes = await postJson("/mage/crypto/sync-all", { user_id: user });
     expect(syncAllRes.status).toBe(200);
     const syncAllBody = syncAllRes.body as { total: number; synced: number };
     expect(syncAllBody.total).toBe(1);
     expect(syncAllBody.synced).toBe(1);
 
     // Vérifier l'intégration dans l'overview patrimoine
-    const overviewRes = await getJson(`/portfolio/overview?user_id=${user}`);
+    const overviewRes = await getJson(`/mage/overview?user_id=${user}`);
     expect(overviewRes.status).toBe(200);
     const overviewBody = overviewRes.body as { totals: { assets: number; netWorth: number }; byType: Record<string, number> };
     expect(overviewBody.totals.assets).toBe(overviewBody.byType["CRYPTO"]);

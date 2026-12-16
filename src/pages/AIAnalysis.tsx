@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { useCurrency, formatMoney } from "../contexts/CurrencyContext";
-import { getSecretsStatus } from "../services/portfolioApi";
+import { getSecretsStatus } from "../services/mageApi";
 import {
   collectAiContext,
   DEFAULT_AI_CONTEXT_SELECTION,

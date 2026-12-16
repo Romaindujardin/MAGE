@@ -4,7 +4,7 @@ import App from "./App";
 import "./index.css";
 
 // Initialize theme from localStorage (defaults to dark)
-const savedTheme = localStorage.getItem("portfolio_theme");
+const savedTheme = localStorage.getItem("mage_theme");
 if (savedTheme === "light") {
   document.documentElement.classList.remove("dark");
 } else {

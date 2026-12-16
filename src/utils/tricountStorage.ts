@@ -90,9 +90,9 @@ export const isSettlementPocket = (
   return pocket.category === "fixed_expense" || pocket.category === "leisure";
 };
 
-const STORAGE_KEY_EXPENSES = "portfolio_tricount_expenses";
-const STORAGE_KEY_INCOMES = "portfolio_tricount_incomes";
-const STORAGE_KEY_CONFIGS = "portfolio_tricount_monthly_configs";
+const STORAGE_KEY_EXPENSES = "mage_tricount_expenses";
+const STORAGE_KEY_INCOMES = "mage_tricount_incomes";
+const STORAGE_KEY_CONFIGS = "mage_tricount_monthly_configs";
 const API_BASE = `${ROOT_API_BASE}/database/tricount`;
 
 export const fetchTricountFromDatabase = async (userId: string = "Romain") => {

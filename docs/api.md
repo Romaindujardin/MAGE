@@ -4,7 +4,7 @@
 
 | Préfixe | Usage |
 | :--- | :--- |
-| `/api/portfolio` | Patrimoine, banques, marché, immobilier, prêts, IA, secrets |
+| `/api/mage` | Patrimoine, banques, marché, immobilier, prêts, IA, secrets |
 | `/api/database` | Budget, épargne, réglages, wallets, CSV historiques |
 | `/api` | Santé, CSP, proxies Binance et OpenSea |
 
@@ -12,7 +12,7 @@ En développement, l'interface appelle `https://localhost:5173/api` et Vite redi
 
 ## Authentification
 
-- Cookie `portfolio_session`, HttpOnly, SameSite=Lax, 7 jours.
+- Cookie `mage_session`, HttpOnly, SameSite=Lax, 7 jours.
 - Les routes protégées renvoient `401 AUTH_REQUIRED` sans session valide.
 - HTTP Basic peut s'ajouter en production.
 - Le profil de la session est la source de vérité.
@@ -27,12 +27,12 @@ Routes publiques :
 | `GET` | `/healthz` | Sonde texte |
 | `GET` | `/api/test` | Test de disponibilité |
 | `POST` | `/api/csp-report` | Rapport CSP |
-| `GET` | `/api/portfolio/auth/status` | État d'un profil |
-| `POST` | `/api/portfolio/auth/setup` | Création de profil |
-| `POST` | `/api/portfolio/auth/verify` | Connexion |
-| `GET` | `/api/portfolio/auth/me` | Session courante |
-| `POST` | `/api/portfolio/auth/logout` | Déconnexion |
-| `GET` | `/api/portfolio/connections/enable-banking/callback` | Retour OAuth |
+| `GET` | `/api/mage/auth/status` | État d'un profil |
+| `POST` | `/api/mage/auth/setup` | Création de profil |
+| `POST` | `/api/mage/auth/verify` | Connexion |
+| `GET` | `/api/mage/auth/me` | Session courante |
+| `POST` | `/api/mage/auth/logout` | Déconnexion |
+| `GET` | `/api/mage/connections/enable-banking/callback` | Retour OAuth |
 
 ## Format des erreurs
 
@@ -62,9 +62,9 @@ Routes publiques :
 
 ## Authentification et profil
 
-La route `GET /api/portfolio/health` renvoie l'état du routeur patrimoine, mais elle exige une session valide.
+La route `GET /api/mage/health` renvoie l'état du routeur patrimoine, mais elle exige une session valide.
 
-### `GET /api/portfolio/auth/status`
+### `GET /api/mage/auth/status`
 
 Paramètre : `username`.
 
@@ -80,7 +80,7 @@ Réponse :
 }
 ```
 
-### `POST /api/portfolio/auth/setup`
+### `POST /api/mage/auth/setup`
 
 Corps :
 
@@ -95,11 +95,11 @@ En production, l'en-tête `X-Setup-Token` est requis. Réponse `201` avec `succe
 
 Codes : `SETUP_DISABLED`, `SETUP_TOKEN_REQUIRED`, `SETUP_TOKEN_INVALID`.
 
-### `POST /api/portfolio/auth/verify`
+### `POST /api/mage/auth/verify`
 
 Corps : `username`, `password`. Réponse `{ "success": true, "username": "Romain" }` et cookie.
 
-### `GET /api/portfolio/auth/me`
+### `GET /api/mage/auth/me`
 
 Réponse :
 
@@ -110,15 +110,15 @@ Réponse :
 }
 ```
 
-### `POST /api/portfolio/auth/logout`
+### `POST /api/mage/auth/logout`
 
 Efface le cookie. Réponse `{ "success": true }`.
 
-### `POST /api/portfolio/auth/change-password`
+### `POST /api/mage/auth/change-password`
 
 Corps : `username`, `currentPassword`, `newPassword`. Le profil doit correspondre à la session. Réponse avec la nouvelle version de session.
 
-### `DELETE /api/portfolio/users/:username`
+### `DELETE /api/mage/users/:username`
 
 Supprime le profil et ses données. Réponse :
 
@@ -132,7 +132,7 @@ Supprime le profil et ses données. Réponse :
 
 ## Secrets
 
-### `GET /api/portfolio/secrets`
+### `GET /api/mage/secrets`
 
 Réponse :
 
@@ -151,19 +151,19 @@ Réponse :
 }
 ```
 
-### `PUT /api/portfolio/secrets/:key`
+### `PUT /api/mage/secrets/:key`
 
 Corps : `{ "value": "..." }`.
 
 Clés acceptées : `geminiApiKey`, `binanceApiKey`, `binanceSecretKey`, `etherscanApiKey`, `coinGeckoApiKey`, `openSeaApiKey`.
 
-### `DELETE /api/portfolio/secrets/:key`
+### `DELETE /api/mage/secrets/:key`
 
 Supprime la clé. Réponse `{ "deleted": true }`.
 
 ## Synthèse
 
-### `GET /api/portfolio/overview`
+### `GET /api/mage/overview`
 
 Réponse :
 
@@ -196,15 +196,15 @@ Réponse :
 
 ## Comptes
 
-### `GET /api/portfolio/accounts`
+### `GET /api/mage/accounts`
 
 Paramètre : `include_archived=true` pour inclure les comptes archivés.
 
-### `GET /api/portfolio/accounts/:id`
+### `GET /api/mage/accounts/:id`
 
 Renvoie un compte, ses positions et ses parts.
 
-### `POST /api/portfolio/accounts`
+### `POST /api/mage/accounts`
 
 Corps :
 
@@ -221,19 +221,19 @@ Corps :
 
 Types acceptés : `CHECKING`, `SAVINGS`, `PEA`, `SECURITIES`, `CRYPTO`, `EMPLOYEE_SAVINGS`, `OTHER`. Les types `REAL_ESTATE` et `LOAN` sont refusés ici.
 
-### `PATCH /api/portfolio/accounts/:id`
+### `PATCH /api/mage/accounts/:id`
 
 Modifie les champs fournis. Refuse de transformer un compte en `REAL_ESTATE` ou `LOAN`.
 
-### `DELETE /api/portfolio/accounts/:id`
+### `DELETE /api/mage/accounts/:id`
 
 Supprime le compte et ses dépendances. Un compte géré par un bien immobilier ou un prêt renvoie `409` : supprimez-le depuis l'onglet d'origine.
 
-### `POST /api/portfolio/accounts/:id/sync`
+### `POST /api/mage/accounts/:id/sync`
 
 Synchronise un compte bancaire.
 
-### `POST /api/portfolio/accounts/import-csv`
+### `POST /api/mage/accounts/import-csv`
 
 Corps :
 
@@ -262,10 +262,10 @@ Modes : `HOLDINGS` ou `TRANSACTIONS`. Un compte existant ou un nouveau compte es
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/transactions` | Toutes les transactions, filtres `from`, `to`, `limit` |
-| `GET` | `/api/portfolio/accounts/:id/transactions` | Transactions d'un compte |
-| `POST` | `/api/portfolio/accounts/:id/transactions` | Créer une transaction |
-| `POST` | `/api/portfolio/transactions/cleanup-duplicates` | Nettoyer les doublons |
+| `GET` | `/api/mage/transactions` | Toutes les transactions, filtres `from`, `to`, `limit` |
+| `GET` | `/api/mage/accounts/:id/transactions` | Transactions d'un compte |
+| `POST` | `/api/mage/accounts/:id/transactions` | Créer une transaction |
+| `POST` | `/api/mage/transactions/cleanup-duplicates` | Nettoyer les doublons |
 
 Corps de création :
 
@@ -282,7 +282,7 @@ Corps de création :
 
 ## Relevés
 
-### `GET /api/portfolio/accounts/:id/snapshots`
+### `GET /api/mage/accounts/:id/snapshots`
 
 Renvoie les relevés de solde du compte.
 
@@ -290,10 +290,10 @@ Renvoie les relevés de solde du compte.
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/accounts/:id/holdings` | Positions du compte |
-| `POST` | `/api/portfolio/accounts/:id/holdings` | Créer une position |
-| `DELETE` | `/api/portfolio/accounts/:id/holdings/:holdingId` | Supprimer une position |
-| `GET` | `/api/portfolio/market/holdings` | Toutes les positions |
+| `GET` | `/api/mage/accounts/:id/holdings` | Positions du compte |
+| `POST` | `/api/mage/accounts/:id/holdings` | Créer une position |
+| `DELETE` | `/api/mage/accounts/:id/holdings/:holdingId` | Supprimer une position |
+| `GET` | `/api/mage/market/holdings` | Toutes les positions |
 
 Corps de création :
 
@@ -313,8 +313,8 @@ Corps de création :
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/accounts/:id/ownership` | Parts du compte |
-| `PUT` | `/api/portfolio/accounts/:id/ownership` | Remplacer les parts |
+| `GET` | `/api/mage/accounts/:id/ownership` | Parts du compte |
+| `PUT` | `/api/mage/accounts/:id/ownership` | Remplacer les parts |
 
 Corps :
 
@@ -331,19 +331,19 @@ Corps :
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/connections` | Lister les connexions |
-| `GET` | `/api/portfolio/connections/status` | État d'Enable Banking |
-| `GET` | `/api/portfolio/connections/countries` | Pays disponibles |
-| `GET` | `/api/portfolio/connections/institutions` | Rechercher des banques |
-| `PUT` | `/api/portfolio/connections/settings` | Configurer Enable Banking |
-| `DELETE` | `/api/portfolio/connections/settings` | Supprimer la configuration |
-| `POST` | `/api/portfolio/connections/enable-banking/start` | Démarrer une autorisation |
-| `GET` | `/api/portfolio/connections/enable-banking/callback` | Retour OAuth |
-| `POST` | `/api/portfolio/connections/enable-banking/complete` | Finaliser manuellement |
-| `POST` | `/api/portfolio/connections/sync-all` | Tout synchroniser |
-| `POST` | `/api/portfolio/connections/:id/sync` | Synchroniser une connexion |
-| `GET` | `/api/portfolio/connections/:id/runs` | Journal des synchronisations |
-| `DELETE` | `/api/portfolio/connections/:id` | Supprimer une connexion |
+| `GET` | `/api/mage/connections` | Lister les connexions |
+| `GET` | `/api/mage/connections/status` | État d'Enable Banking |
+| `GET` | `/api/mage/connections/countries` | Pays disponibles |
+| `GET` | `/api/mage/connections/institutions` | Rechercher des banques |
+| `PUT` | `/api/mage/connections/settings` | Configurer Enable Banking |
+| `DELETE` | `/api/mage/connections/settings` | Supprimer la configuration |
+| `POST` | `/api/mage/connections/enable-banking/start` | Démarrer une autorisation |
+| `GET` | `/api/mage/connections/enable-banking/callback` | Retour OAuth |
+| `POST` | `/api/mage/connections/enable-banking/complete` | Finaliser manuellement |
+| `POST` | `/api/mage/connections/sync-all` | Tout synchroniser |
+| `POST` | `/api/mage/connections/:id/sync` | Synchroniser une connexion |
+| `GET` | `/api/mage/connections/:id/runs` | Journal des synchronisations |
+| `DELETE` | `/api/mage/connections/:id` | Supprimer une connexion |
 
 ### Démarrer une connexion
 
@@ -361,12 +361,12 @@ Paramètre : `archive_accounts=true` pour archiver les comptes liés.
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/sidecar/bourso/status` | État et identifiant mémorisé |
-| `POST` | `/api/portfolio/sidecar/bourso/connect` | Démarrer |
-| `POST` | `/api/portfolio/sidecar/bourso/sync` | Resynchroniser |
-| `GET` | `/api/portfolio/sidecar/bourso/jobs/:jobId` | Suivre |
-| `DELETE` | `/api/portfolio/sidecar/bourso/jobs/:jobId` | Annuler |
-| `DELETE` | `/api/portfolio/sidecar/bourso/credentials` | Oublier l'identifiant |
+| `GET` | `/api/mage/sidecar/bourso/status` | État et identifiant mémorisé |
+| `POST` | `/api/mage/sidecar/bourso/connect` | Démarrer |
+| `POST` | `/api/mage/sidecar/bourso/sync` | Resynchroniser |
+| `GET` | `/api/mage/sidecar/bourso/jobs/:jobId` | Suivre |
+| `DELETE` | `/api/mage/sidecar/bourso/jobs/:jobId` | Annuler |
+| `DELETE` | `/api/mage/sidecar/bourso/credentials` | Oublier l'identifiant |
 
 Corps de démarrage :
 
@@ -388,12 +388,12 @@ La route de suivi renvoie `status`, `message` et `qrCode`. Quand BoursoBank dema
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/sidecar/bnp/status` | État |
-| `POST` | `/api/portfolio/sidecar/bnp/connect` | Démarrer |
-| `GET` | `/api/portfolio/sidecar/bnp/jobs/:jobId` | Suivre |
-| `POST` | `/api/portfolio/sidecar/bnp/jobs/:jobId/mfa` | Valider la MFA |
-| `DELETE` | `/api/portfolio/sidecar/bnp/jobs/:jobId` | Annuler |
-| `DELETE` | `/api/portfolio/sidecar/bnp/credentials` | Oublier le numéro client |
+| `GET` | `/api/mage/sidecar/bnp/status` | État |
+| `POST` | `/api/mage/sidecar/bnp/connect` | Démarrer |
+| `GET` | `/api/mage/sidecar/bnp/jobs/:jobId` | Suivre |
+| `POST` | `/api/mage/sidecar/bnp/jobs/:jobId/mfa` | Valider la MFA |
+| `DELETE` | `/api/mage/sidecar/bnp/jobs/:jobId` | Annuler |
+| `DELETE` | `/api/mage/sidecar/bnp/credentials` | Oublier le numéro client |
 
 Corps de démarrage :
 
@@ -420,13 +420,13 @@ Validation :
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/sidecar/fortuneo/status` | État |
-| `POST` | `/api/portfolio/sidecar/fortuneo/connect` | Démarrer |
-| `POST` | `/api/portfolio/sidecar/fortuneo/sync` | Resynchroniser |
-| `GET` | `/api/portfolio/sidecar/fortuneo/jobs/:jobId` | Suivre |
-| `POST` | `/api/portfolio/sidecar/fortuneo/jobs/:jobId/otp` | Valider le SMS |
-| `DELETE` | `/api/portfolio/sidecar/fortuneo/jobs/:jobId` | Annuler |
-| `DELETE` | `/api/portfolio/sidecar/fortuneo/credentials` | Oublier l'identifiant |
+| `GET` | `/api/mage/sidecar/fortuneo/status` | État |
+| `POST` | `/api/mage/sidecar/fortuneo/connect` | Démarrer |
+| `POST` | `/api/mage/sidecar/fortuneo/sync` | Resynchroniser |
+| `GET` | `/api/mage/sidecar/fortuneo/jobs/:jobId` | Suivre |
+| `POST` | `/api/mage/sidecar/fortuneo/jobs/:jobId/otp` | Valider le SMS |
+| `DELETE` | `/api/mage/sidecar/fortuneo/jobs/:jobId` | Annuler |
+| `DELETE` | `/api/mage/sidecar/fortuneo/credentials` | Oublier l'identifiant |
 
 Corps de démarrage : `login`, `password`, `saveLogin`, `since`, `connectionId`. Validation OTP : `{ "code": "123456" }`.
 
@@ -434,14 +434,14 @@ Corps de démarrage : `login`, `password`, `saveLogin`, `since`, `connectionId`.
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/properties` | Lister |
-| `GET` | `/api/portfolio/properties/:id` | Détail |
-| `POST` | `/api/portfolio/properties` | Créer |
-| `PATCH` | `/api/portfolio/properties/:id` | Modifier |
-| `DELETE` | `/api/portfolio/properties/:id` | Supprimer |
-| `POST` | `/api/portfolio/properties/:id/geocode` | Géocoder |
-| `POST` | `/api/portfolio/properties/:id/valuate` | Estimer |
-| `GET` | `/api/portfolio/properties/:id/valuations` | Historique |
+| `GET` | `/api/mage/properties` | Lister |
+| `GET` | `/api/mage/properties/:id` | Détail |
+| `POST` | `/api/mage/properties` | Créer |
+| `PATCH` | `/api/mage/properties/:id` | Modifier |
+| `DELETE` | `/api/mage/properties/:id` | Supprimer |
+| `POST` | `/api/mage/properties/:id/geocode` | Géocoder |
+| `POST` | `/api/mage/properties/:id/valuate` | Estimer |
+| `GET` | `/api/mage/properties/:id/valuations` | Historique |
 
 Corps de création :
 
@@ -471,11 +471,11 @@ Corps optionnel : `current_value` pour une valeur manuelle. Sans valeur, la cha�
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/loans` | Lister |
-| `POST` | `/api/portfolio/loans` | Créer |
-| `PATCH` | `/api/portfolio/loans/:id` | Modifier |
-| `DELETE` | `/api/portfolio/loans/:id` | Supprimer |
-| `GET` | `/api/portfolio/loans/:id/schedule` | Tableau d'amortissement |
+| `GET` | `/api/mage/loans` | Lister |
+| `POST` | `/api/mage/loans` | Créer |
+| `PATCH` | `/api/mage/loans/:id` | Modifier |
+| `DELETE` | `/api/mage/loans/:id` | Supprimer |
+| `GET` | `/api/mage/loans/:id/schedule` | Tableau d'amortissement |
 
 Corps de création :
 
@@ -512,15 +512,15 @@ Réponse du tableau :
 
 | Méthode | Route | Paramètres |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/market/indices` | `force` |
-| `GET` | `/api/portfolio/market/quote` | `ticker`, `force` |
-| `GET` | `/api/portfolio/market/search` | `q` |
-| `GET` | `/api/portfolio/market/resolve-isin` | `isin` |
-| `GET` | `/api/portfolio/market/holdings` | Aucun |
-| `GET` | `/api/portfolio/market/etf-breakdown` | Aucun |
-| `GET` | `/api/portfolio/market/etf-catalog` | Aucun |
-| `GET` | `/api/portfolio/market/etf-profile` | `query` |
-| `POST` | `/api/portfolio/market/refresh` | `force`, `accountId` |
+| `GET` | `/api/mage/market/indices` | `force` |
+| `GET` | `/api/mage/market/quote` | `ticker`, `force` |
+| `GET` | `/api/mage/market/search` | `q` |
+| `GET` | `/api/mage/market/resolve-isin` | `isin` |
+| `GET` | `/api/mage/market/holdings` | Aucun |
+| `GET` | `/api/mage/market/etf-breakdown` | Aucun |
+| `GET` | `/api/mage/market/etf-catalog` | Aucun |
+| `GET` | `/api/mage/market/etf-profile` | `query` |
+| `POST` | `/api/mage/market/refresh` | `force`, `accountId` |
 
 ### Devis
 
@@ -557,12 +557,12 @@ Corps : `{ "force": true }`. Le paramètre optionnel `accountId` limite le rafra
 
 | Méthode | Route | Rôle |
 | :--- | :--- | :--- |
-| `GET` | `/api/portfolio/crypto/accounts` | Lister |
-| `POST` | `/api/portfolio/crypto/accounts` | Créer |
-| `POST` | `/api/portfolio/crypto/sync/:id` | Synchroniser |
-| `POST` | `/api/portfolio/crypto/sync-all` | Tout synchroniser |
-| `GET` | `/api/portfolio/crypto/etherscan` | Proxy Etherscan |
-| `GET` | `/api/portfolio/market/coingecko` | Proxy CoinGecko |
+| `GET` | `/api/mage/crypto/accounts` | Lister |
+| `POST` | `/api/mage/crypto/accounts` | Créer |
+| `POST` | `/api/mage/crypto/sync/:id` | Synchroniser |
+| `POST` | `/api/mage/crypto/sync-all` | Tout synchroniser |
+| `GET` | `/api/mage/crypto/etherscan` | Proxy Etherscan |
+| `GET` | `/api/mage/market/coingecko` | Proxy CoinGecko |
 
 Corps de création :
 
@@ -587,7 +587,7 @@ Providers : `binance`, `evm`, `hyperliquid`, `aptos`, `bitcoin`, `solana`, `manu
 
 ## Change
 
-### `GET /api/portfolio/fx/rates`
+### `GET /api/mage/fx/rates`
 
 Réponse :
 
@@ -606,7 +606,7 @@ Réponse :
 
 ## IA
 
-### `POST /api/portfolio/ai/gemini`
+### `POST /api/mage/ai/gemini`
 
 Corps :
 

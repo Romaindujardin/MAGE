@@ -21,10 +21,10 @@ secrets/*
 !secrets/README.md
 
 # Database
-portfolio.db
-portfolio.db-journal
-portfolio.db-wal
-portfolio.db-shm
+mage.db
+mage.db-journal
+mage.db-wal
+mage.db-shm
 backups/
 
 # Runtime data (miroirs JSON disque — contient des données personnelles)

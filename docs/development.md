@@ -51,7 +51,7 @@ src/
 ├── contexts/             Profil, devise, thème
 ├── hooks/                Hooks partagés
 ├── pages/                Dashboard, Patrimoine, Market, Budget, Strategy, Savings, AI, Settings
-├── services/             portfolioApi, accès réseau
+├── services/             mageApi, accès réseau
 ├── types/                Types TypeScript
 └── utils/                Calculs, stockage, IA, marché
 ```
@@ -64,7 +64,7 @@ server/
 ├── db/                   Schéma SQLite additif
 ├── lib/                  Session, secrets, validateurs, rate limit, CSP
 ├── providers/            Fournisseurs de cours
-├── routes/               Routeur /api/portfolio
+├── routes/               Routeur /api/mage
 ├── services/             Métier : repository, sync, sidecars, marché, IA, CSV
 └── ...
 server.js                 Application Express et routes historiques
@@ -108,7 +108,7 @@ npx vitest run tests/tricount-settlement.test.ts
 - Créez un profil unique par test si nécessaire.
 - Nettoyez vos données ou utilisez un identifiant unique.
 - Ne dépendez pas de l'ordre des tests.
-- Ne touchez jamais `portfolio.db`.
+- Ne touchez jamais `mage.db`.
 - Préférez les assertions sur les valeurs métier aux snapshots fragiles.
 
 ### Couverture
@@ -128,7 +128,7 @@ La couverture inclut `src/utils/**/*.ts` et `src/utils/database/database.js`. Le
 
 - Pas de `any` non justifié.
 - Les types partagés vivent dans `src/types/`.
-- Les types d'API vivent dans `src/types/portfolio.ts`.
+- Les types d'API vivent dans `src/types/mage.ts`.
 - Les props des composants sont typées.
 - Les retours d'API sont validés avant usage.
 
@@ -138,7 +138,7 @@ La couverture inclut `src/utils/**/*.ts` et `src/utils/database/database.js`. Le
 - Hooks en haut du composant.
 - Calculs dérivés dans `useMemo` lorsque coûteux.
 - Pas de stockage de secrets dans `localStorage`.
-- Les appels réseau passent par `src/services/portfolioApi.ts`.
+- Les appels réseau passent par `src/services/mageApi.ts`.
 
 ### Serveur
 
@@ -171,7 +171,7 @@ Un code d'erreur doit être :
 
 ### Nouvelle route
 
-1. Ajoutez la route dans `server/routes/portfolio.js`.
+1. Ajoutez la route dans `server/routes/mage.js`.
 2. Validez les entrées.
 3. Vérifiez la session.
 4. Ajoutez le service métier dans `server/services/`.
@@ -200,7 +200,7 @@ Un code d'erreur doit être :
 ### Nouveau type de compte
 
 1. Ajoutez le code dans `server/connectors/types.js`.
-2. Ajoutez le type dans `src/types/portfolio.ts`.
+2. Ajoutez le type dans `src/types/mage.ts`.
 3. Mettez à jour les libellés dans `shared.tsx`.
 4. Vérifiez la valorisation dans `getOverview`.
 5. Vérifiez les formulaires, filtres et exports.
@@ -269,8 +269,8 @@ Ajoutez des logs temporaires, puis retirez-les. Ne laissez pas de `console.log` 
 ### Base
 
 ```bash
-sqlite3 .test-tmp/portfolio-test.db ".tables"
-sqlite3 portfolio.db "PRAGMA integrity_check;"
+sqlite3 .test-tmp/mage-test.db ".tables"
+sqlite3 mage.db "PRAGMA integrity_check;"
 ```
 
 ## Style de commit

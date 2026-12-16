@@ -39,7 +39,7 @@ const getBlockchainConfig = (
       chainId: 1,
       rpcUrl: "https://mainnet.infura.io/v3/",
       explorerUrl: "https://etherscan.io",
-      apiUrl: `${API_BASE}/portfolio/crypto/etherscan`,
+      apiUrl: `${API_BASE}/mage/crypto/etherscan`,
       nativeToken: {
         symbol: "ETH",
         name: "Ethereum",
@@ -51,7 +51,7 @@ const getBlockchainConfig = (
       chainId: 56,
       rpcUrl: "https://bsc-dataseed.binance.org/",
       explorerUrl: "https://bscscan.com",
-      apiUrl: `${API_BASE}/portfolio/crypto/etherscan`, // Utiliser Etherscan v2 pour BSC
+      apiUrl: `${API_BASE}/mage/crypto/etherscan`, // Utiliser Etherscan v2 pour BSC
       nativeToken: {
         symbol: "BNB",
         name: "Binance Coin",
@@ -63,7 +63,7 @@ const getBlockchainConfig = (
       chainId: 137,
       rpcUrl: "https://polygon-rpc.com/",
       explorerUrl: "https://polygonscan.com",
-      apiUrl: `${API_BASE}/portfolio/crypto/etherscan`, // Utiliser Etherscan v2 pour Polygon
+      apiUrl: `${API_BASE}/mage/crypto/etherscan`, // Utiliser Etherscan v2 pour Polygon
       nativeToken: {
         symbol: "MATIC",
         name: "Polygon",
@@ -75,7 +75,7 @@ const getBlockchainConfig = (
       chainId: 42161,
       rpcUrl: "https://arb1.arbitrum.io/rpc",
       explorerUrl: "https://arbiscan.io",
-      apiUrl: `${API_BASE}/portfolio/crypto/etherscan`, // Utiliser Etherscan v2 pour Arbitrum
+      apiUrl: `${API_BASE}/mage/crypto/etherscan`, // Utiliser Etherscan v2 pour Arbitrum
       nativeToken: {
         symbol: "ETH",
         name: "Ethereum",
@@ -87,7 +87,7 @@ const getBlockchainConfig = (
       chainId: 10,
       rpcUrl: "https://mainnet.optimism.io",
       explorerUrl: "https://optimistic.etherscan.io",
-      apiUrl: `${API_BASE}/portfolio/crypto/etherscan`, // Utiliser Etherscan v2 pour Optimism
+      apiUrl: `${API_BASE}/mage/crypto/etherscan`, // Utiliser Etherscan v2 pour Optimism
       nativeToken: {
         symbol: "ETH",
         name: "Ethereum",
@@ -99,7 +99,7 @@ const getBlockchainConfig = (
       chainId: 43114,
       rpcUrl: "https://api.avax.network/ext/bc/C/rpc",
       explorerUrl: "https://snowtrace.io",
-      apiUrl: `${API_BASE}/portfolio/crypto/etherscan`, // Utiliser Etherscan v2 pour Avalanche
+      apiUrl: `${API_BASE}/mage/crypto/etherscan`, // Utiliser Etherscan v2 pour Avalanche
       nativeToken: {
         symbol: "AVAX",
         name: "Avalanche",
@@ -190,7 +190,7 @@ async function coinGeckoApiCall(
     const endpoint = parsed.pathname.replace(/^\/api\/v3\//, "");
     const params = new URLSearchParams(parsed.searchParams);
     params.set("endpoint", endpoint);
-    finalUrl = `${API_BASE}/portfolio/market/coingecko?${params.toString()}`;
+    finalUrl = `${API_BASE}/mage/market/coingecko?${params.toString()}`;
   } catch {
     finalUrl = url;
   }

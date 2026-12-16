@@ -9,7 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import type { Property, PropertyValuation } from "../../types/portfolio";
+import type { Property, PropertyValuation } from "../../types/mage";
 import {
   createProperty,
   deleteProperty,
@@ -17,7 +17,7 @@ import {
   getValuations,
   updateProperty,
   valuateProperty,
-} from "../../services/portfolioApi";
+} from "../../services/mageApi";
 import {
   Badge,
   Button,

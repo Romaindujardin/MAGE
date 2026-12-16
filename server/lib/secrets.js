@@ -11,7 +11,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
-const KEY_FILE = path.join(process.cwd(), "data", ".portfolio-secret");
+const KEY_FILE = path.join(process.cwd(), "data", ".mage-secret");
 const ALGO = "aes-256-gcm";
 const PREFIX = "v1";
 
@@ -22,8 +22,8 @@ const deriveKey = (raw) => crypto.createHash("sha256").update(String(raw)).diges
 const loadKey = () => {
   if (cachedKey) return cachedKey;
 
-  if (process.env.PORTFOLIO_SECRET_KEY) {
-    cachedKey = deriveKey(process.env.PORTFOLIO_SECRET_KEY);
+  if (process.env.MAGE_SECRET_KEY) {
+    cachedKey = deriveKey(process.env.MAGE_SECRET_KEY);
     return cachedKey;
   }
 
@@ -49,7 +49,7 @@ const loadKey = () => {
   } catch (error) {
     throw new Error(
       `Impossible de charger la clé de chiffrement locale (${error.message}). ` +
-        "Définissez PORTFOLIO_SECRET_KEY pour un stockage en mémoire.",
+        "Définissez MAGE_SECRET_KEY pour un stockage en mémoire.",
     );
   }
 };

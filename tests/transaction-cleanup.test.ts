@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { apiAs } from "./helpers";
 import { TEST_SERVER, ensureTestSession } from "./shims";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
+import { MageRepository } from "../server/services/mageRepository.js";
 
 const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -53,7 +53,7 @@ describe("nettoyage des doublons d'autorisations", () => {
 
     const created = await apiAs(
       user,
-      "/portfolio/accounts",
+      "/mage/accounts",
       jsonInit("POST", {
         user_id: user,
         name: "Compte cleanup",
@@ -71,7 +71,7 @@ describe("nettoyage des doublons d'autorisations", () => {
 
     const db = new Database(TEST_SERVER.dbPath);
     db.pragma("busy_timeout = 5000");
-    const repository = new PortfolioRepository(db);
+    const repository = new MageRepository(db);
     const inserted = repository.insertTransactions(user, accountId, "manual", [
       {
         externalId: pendingRef,
@@ -116,7 +116,7 @@ describe("nettoyage des doublons d'autorisations", () => {
     // Un GET ne doit rien supprimer ni réassocier.
     const before = await apiAs(
       user,
-      `/portfolio/transactions?user_id=${encodeURIComponent(user)}&account_id=${encodeURIComponent(accountId)}`,
+      `/mage/transactions?user_id=${encodeURIComponent(user)}&account_id=${encodeURIComponent(accountId)}`,
     );
     expect(before.status).toBe(200);
     expect((await before.json()).transactions).toHaveLength(2);
@@ -146,7 +146,7 @@ describe("nettoyage des doublons d'autorisations", () => {
     // Le nettoyage explicite réassigne le lien du profil propriétaire.
     const cleanup = await apiAs(
       user,
-      "/portfolio/transactions/cleanup-duplicates",
+      "/mage/transactions/cleanup-duplicates",
       jsonInit("POST", { user_id: user, account_id: accountId }),
     );
     expect(cleanup.status).toBe(200);
@@ -154,7 +154,7 @@ describe("nettoyage des doublons d'autorisations", () => {
 
     const after = await apiAs(
       user,
-      `/portfolio/transactions?user_id=${encodeURIComponent(user)}&account_id=${encodeURIComponent(accountId)}`,
+      `/mage/transactions?user_id=${encodeURIComponent(user)}&account_id=${encodeURIComponent(accountId)}`,
     );
     expect(after.status).toBe(200);
     const remaining = (await after.json()).transactions;

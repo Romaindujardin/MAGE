@@ -119,7 +119,7 @@ const buildStrategy = (): SavingsStrategy =>
 const seedUser = () => {
   // Profils de l'outil : la normalisation de la stratégie s'aligne sur ces
   // utilisateurs pour nommer les membres du foyer.
-  localStorage.setItem("portfolio_users", JSON.stringify(["Alex", "Camille"]));
+  localStorage.setItem("mage_users", JSON.stringify(["Alex", "Camille"]));
 
   const settings: UserSettings = {
     ...getUserSettings(USER),
@@ -396,7 +396,7 @@ describe("geminiAI — conseiller contextualisé", () => {
 
     expect(answer).toContain("**fonds d'urgence**");
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toContain("/api/portfolio/ai/gemini");
+    expect(calls[0].url).toContain("/api/mage/ai/gemini");
     expect(calls[0].url).not.toContain("test-gemini-key");
 
     const envelope = JSON.parse(String(calls[0].init?.body)) as {

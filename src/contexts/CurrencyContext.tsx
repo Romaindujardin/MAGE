@@ -32,11 +32,11 @@ export interface CurrencyContextType {
   convertAmount: (amountInEur: number, targetCurrency?: SupportedCurrency) => number;
 }
 
-const STORAGE_CURRENCY_KEY = "portfolio_currency";
+const STORAGE_CURRENCY_KEY = "mage_currency";
 const STORAGE_MASKED_KEY = "dashboardAnonymous";
-const STORAGE_RATE_KEY = "portfolio_eur_usd_rate";
+const STORAGE_RATE_KEY = "mage_eur_usd_rate";
 
-const EVENT_CURRENCY_CHANGED = "portfolioCurrencyChanged";
+const EVENT_CURRENCY_CHANGED = "mageCurrencyChanged";
 const EVENT_MASKED_CHANGED = "dashboardAnonymousChanged";
 
 // Synchronous module-level globals for direct utility calls
@@ -249,7 +249,7 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const fetchRate = async () => {
       try {
-        const resp = await fetch(`${API_BASE}/portfolio/fx/rates`, {
+        const resp = await fetch(`${API_BASE}/mage/fx/rates`, {
           credentials: "include",
         });
         if (resp.ok) {

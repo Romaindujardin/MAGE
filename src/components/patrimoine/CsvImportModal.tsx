@@ -21,7 +21,7 @@ import {
   formatEur,
   cn,
 } from "./shared";
-import type { PortfolioAccount, PortfolioAccountType } from "../../types/portfolio";
+import type { MageAccount, MageAccountType } from "../../types/mage";
 import {
   detectCsvDialect,
   detectCsvMode,
@@ -33,13 +33,13 @@ import {
   type HoldingImportItem,
   type TransactionImportItem,
 } from "../../utils/csvParserOptimized";
-import { importAccountCsv } from "../../services/portfolioApi";
+import { importAccountCsv } from "../../services/mageApi";
 
 interface CsvImportModalProps {
   open: boolean;
   onClose: () => void;
   userId: string;
-  accounts: PortfolioAccount[];
+  accounts: MageAccount[];
   preselectedAccountId?: string | null;
   onSuccess: () => Promise<void> | void;
 }
@@ -68,7 +68,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     preselectedAccountId || (accounts[0]?.id ?? ""),
   );
   const [newAccountName, setNewAccountName] = useState("");
-  const [newAccountType, setNewAccountType] = useState<PortfolioAccountType>("EMPLOYEE_SAVINGS");
+  const [newAccountType, setNewAccountType] = useState<MageAccountType>("EMPLOYEE_SAVINGS");
 
   // Configuration du dialecte et des données
   const [mode, setMode] = useState<CsvMode>("HOLDINGS");
@@ -209,7 +209,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     try {
       const payload: {
         accountId?: string;
-        newAccount?: { name: string; type: PortfolioAccountType; currency: string };
+        newAccount?: { name: string; type: MageAccountType; currency: string };
         mode: CsvMode;
         items: unknown[];
       } = {
@@ -437,7 +437,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                     <Select
                       value={newAccountType}
                       onChange={(e) =>
-                        setNewAccountType(e.target.value as PortfolioAccountType)
+                        setNewAccountType(e.target.value as MageAccountType)
                       }
                     >
                       <option value="EMPLOYEE_SAVINGS">Épargne salariale (PEE, PERCOL)</option>

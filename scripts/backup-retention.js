@@ -9,7 +9,7 @@ import path from "node:path";
 
 export const DEFAULT_BACKUP_RETENTION_DAYS = 30;
 
-const BACKUP_FILE_RE = /^portfolio-(?:backup|before-restore)-.+\.db$/;
+const BACKUP_FILE_RE = /^mage-(?:backup|before-restore)-.+\.db$/;
 
 const parseRetentionDays = (value, fallback = DEFAULT_BACKUP_RETENTION_DAYS) => {
   if (value === undefined || value === null || value === "") return fallback;

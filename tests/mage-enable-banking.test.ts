@@ -9,8 +9,8 @@ import express from "express";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { initializePortfolioSchema } from "../server/db/portfolioSchema.js";
-import { createPortfolioRouter } from "../server/routes/portfolio.js";
+import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { createMageRouter } from "../server/routes/mage.js";
 
 const listen = (server: Server) =>
   new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -50,7 +50,7 @@ const api = async (
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: any }> => {
-  const response = await fetch(`${appBase}/api/portfolio${path}`, {
+  const response = await fetch(`${appBase}/api/mage${path}`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -153,7 +153,7 @@ beforeAll(async () => {
   fakeBase = `http://127.0.0.1:${(fakeServer.address() as AddressInfo).port}`;
 
   db = new Database(":memory:");
-  initializePortfolioSchema(db);
+  initializeMageSchema(db);
 
   const app = express();
   app.use(express.json({ limit: "1mb" }));
@@ -164,8 +164,8 @@ beforeAll(async () => {
     next();
   });
   app.use(
-    "/api/portfolio",
-    createPortfolioRouter({
+    "/api/mage",
+    createMageRouter({
       db,
       enableBankingBaseUrl: fakeBase,
       adminUsers: ["ebintegration"],

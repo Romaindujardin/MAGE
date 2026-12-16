@@ -54,7 +54,7 @@ Une nouvelle conversation efface l'historique local. Le serveur ne conserve pas 
 ## Déroulement d'une question
 
 1. Le client construit le contexte à partir des volets actifs.
-2. Il envoie la question et l'historique à `POST /api/portfolio/ai/gemini`.
+2. Il envoie la question et l'historique à `POST /api/mage/ai/gemini`.
 3. Le serveur vérifie la session, la taille et le nom du modèle.
 4. Le serveur déchiffre la clé Gemini et appelle l'API Google.
 5. Gemini peut demander un outil.

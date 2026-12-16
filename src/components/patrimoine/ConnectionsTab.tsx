@@ -20,7 +20,7 @@ import type {
   Connection,
   Institution,
   IntegrationStatus,
-} from "../../types/portfolio";
+} from "../../types/mage";
 import {
   BoursoJob,
   BoursoSidecarStatus,
@@ -54,7 +54,7 @@ import {
   submitFortuneoSidecarOtp,
   syncAllConnections,
   syncConnection,
-} from "../../services/portfolioApi";
+} from "../../services/mageApi";
 import { getDefaultEnableBankingCallbackUrl } from "../../utils/apiBase";
 import {
   Badge,

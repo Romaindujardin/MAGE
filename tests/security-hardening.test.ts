@@ -18,8 +18,8 @@ import {
 import { TEST_SERVER, ensureTestSession } from "./shims";
 import { getAdvisorApiUrl } from "../src/utils/geminiAI";
 import { getUserSettings, saveUserSettings } from "../src/utils/userSettings";
-import { PortfolioRepository } from "../server/services/portfolioRepository.js";
-import { publicSyncResult } from "../server/routes/portfolio.js";
+import { MageRepository } from "../server/services/mageRepository.js";
+import { publicSyncResult } from "../server/routes/mage.js";
 import { encryptJson } from "../server/lib/secrets.js";
 import {
   getUserSecret,
@@ -58,11 +58,11 @@ describe("sessions serveur", () => {
     const payload = await wallets.json();
     expect(payload.code).toBe("AUTH_REQUIRED");
 
-    const overview = await apiWithoutSession("/portfolio/overview");
+    const overview = await apiWithoutSession("/mage/overview");
     expect(overview.status).toBe(401);
 
     const changePassword = await apiWithoutSession(
-      "/portfolio/auth/change-password",
+      "/mage/auth/change-password",
       jsonInit("POST", {
         username: userA,
         currentPassword: "not-the-password",
@@ -80,13 +80,13 @@ describe("sessions serveur", () => {
     const payload = { username: user, password: "SetupPassword123!" };
 
     const missing = await apiWithoutSession(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       jsonInit("POST", payload),
     );
     expect(missing.status).toBe(403);
     expect((await missing.json()).code).toBe("SETUP_TOKEN_REQUIRED");
 
-    const wrong = await apiWithoutSession("/portfolio/auth/setup", {
+    const wrong = await apiWithoutSession("/mage/auth/setup", {
       ...jsonInit("POST", payload),
       headers: {
         "Content-Type": "application/json",
@@ -97,7 +97,7 @@ describe("sessions serveur", () => {
     expect((await wrong.json()).code).toBe("SETUP_TOKEN_INVALID");
 
     const status = await apiWithoutSession(
-      `/portfolio/auth/status?username=${encodeURIComponent(user)}`,
+      `/mage/auth/status?username=${encodeURIComponent(user)}`,
     );
     const statusBody = await status.json();
     expect(statusBody.hasPassword).toBe(false);
@@ -107,7 +107,7 @@ describe("sessions serveur", () => {
     });
 
     const accepted = await apiWithoutSession(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       setupInit(payload),
     );
     expect(accepted.status).toBe(201);
@@ -115,14 +115,14 @@ describe("sessions serveur", () => {
 
   it("émet un cookie HttpOnly, SameSite=Lax et expose /auth/me", async () => {
     await ensureTestSession(userA);
-    const me = await apiAs(userA, "/portfolio/auth/me");
+    const me = await apiAs(userA, "/mage/auth/me");
     expect(me.status).toBe(200);
     expect(await me.json()).toEqual({
       authenticated: true,
       username: userA,
     });
 
-    const verify = await apiWithoutSession("/portfolio/auth/verify", {
+    const verify = await apiWithoutSession("/mage/auth/verify", {
       ...jsonInit("POST", {
         username: userA,
         password: `Test-${userA}-Password-123!`,
@@ -130,7 +130,7 @@ describe("sessions serveur", () => {
     });
     expect(verify.status).toBe(200);
     const setCookie = verify.headers.get("set-cookie") || "";
-    expect(setCookie).toContain("portfolio_session=");
+    expect(setCookie).toContain("mage_session=");
     expect(setCookie).toMatch(/HttpOnly/i);
     expect(setCookie).toMatch(/SameSite=Lax/i);
   });
@@ -141,12 +141,12 @@ describe("sessions serveur", () => {
     const newPassword = `New-${user}-Password-456!`;
 
     const setup = await apiWithoutSession(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       setupInit({ username: user, password: oldPassword }),
     );
     expect(setup.status).toBe(201);
     const oldCookie = (setup.headers.get("set-cookie") || "").split(";")[0];
-    expect(oldCookie).toContain("portfolio_session=");
+    expect(oldCookie).toContain("mage_session=");
 
     const withCookie = (pathname: string, cookie: string, init?: RequestInit) =>
       fetch(`${TEST_SERVER.baseUrl}/api${pathname}`, {
@@ -155,7 +155,7 @@ describe("sessions serveur", () => {
       });
 
     const changed = await withCookie(
-      "/portfolio/auth/change-password",
+      "/mage/auth/change-password",
       oldCookie,
       jsonInit("POST", {
         username: user,
@@ -165,10 +165,10 @@ describe("sessions serveur", () => {
     );
     expect(changed.status).toBe(200);
     const newCookie = (changed.headers.get("set-cookie") || "").split(";")[0];
-    expect(newCookie).toContain("portfolio_session=");
+    expect(newCookie).toContain("mage_session=");
     expect(newCookie).not.toBe(oldCookie);
 
-    const oldSession = await withCookie("/portfolio/auth/me", oldCookie);
+    const oldSession = await withCookie("/mage/auth/me", oldCookie);
     expect(await oldSession.json()).toEqual({
       authenticated: false,
       username: null,
@@ -179,7 +179,7 @@ describe("sessions serveur", () => {
     );
     expect(oldProtected.status).toBe(401);
 
-    const newSession = await withCookie("/portfolio/auth/me", newCookie);
+    const newSession = await withCookie("/mage/auth/me", newCookie);
     expect(await newSession.json()).toEqual({
       authenticated: true,
       username: user,
@@ -190,7 +190,7 @@ describe("sessions serveur", () => {
     await ensureTestSession(userB);
     const response = await apiAs(
       userB,
-      `/portfolio/overview?user_id=${encodeURIComponent(userA)}`,
+      `/mage/overview?user_id=${encodeURIComponent(userA)}`,
     );
     expect(response.status).toBe(403);
     expect((await response.json()).code).toBe("USER_MISMATCH");
@@ -264,18 +264,18 @@ describe("coffre de secrets", () => {
     await ensureTestSession(userSecrets);
     const plaintext = `gemini-secret-${suffix}`;
 
-    const before = await apiAs(userSecrets, "/portfolio/secrets");
+    const before = await apiAs(userSecrets, "/mage/secrets");
     expect(before.status).toBe(200);
     expect((await before.json()).secrets.geminiApiKey.configured).toBe(false);
 
     const saved = await apiAs(
       userSecrets,
-      "/portfolio/secrets/geminiApiKey",
+      "/mage/secrets/geminiApiKey",
       jsonInit("PUT", { value: plaintext }),
     );
     expect(saved.status).toBe(200);
 
-    const after = await apiAs(userSecrets, "/portfolio/secrets");
+    const after = await apiAs(userSecrets, "/mage/secrets");
     const afterText = await after.text();
     expect(afterText).not.toContain(plaintext);
     expect(JSON.parse(afterText).secrets.geminiApiKey.configured).toBe(true);
@@ -297,12 +297,12 @@ describe("coffre de secrets", () => {
     }
 
     await ensureTestSession(userB);
-    const other = await apiAs(userB, "/portfolio/secrets");
+    const other = await apiAs(userB, "/mage/secrets");
     expect((await other.json()).secrets.geminiApiKey.configured).toBe(false);
 
     const removed = await apiAs(
       userSecrets,
-      "/portfolio/secrets/geminiApiKey",
+      "/mage/secrets/geminiApiKey",
       { method: "DELETE" },
     );
     expect(removed.status).toBe(200);
@@ -332,7 +332,7 @@ describe("coffre de secrets", () => {
     expect(fetchedText).not.toContain(legacyValue);
     expect(JSON.parse(fetchedText).settings.geminiApiKey).toBeUndefined();
 
-    const statuses = await apiAs(userLegacy, "/portfolio/secrets");
+    const statuses = await apiAs(userLegacy, "/mage/secrets");
     expect((await statuses.json()).secrets.geminiApiKey.configured).toBe(true);
 
     const db = openTestDb();
@@ -355,29 +355,29 @@ describe("coffre de secrets", () => {
     const customerId = `bourso-customer-${suffix}`;
     const savedCustomer = await apiAs(
       userA,
-      "/portfolio/secrets/boursoCustomerId",
+      "/mage/secrets/boursoCustomerId",
       jsonInit("PUT", { value: customerId }),
     );
     expect(savedCustomer.status).toBe(200);
     const savedPassword = await apiAs(
       userA,
-      "/portfolio/secrets/boursoPassword",
+      "/mage/secrets/boursoPassword",
       jsonInit("PUT", { value: "must-not-be-stored" }),
     );
     expect(savedPassword.status).toBe(400);
     expect((await savedPassword.json()).error).toMatch(/inconnue/i);
 
-    const statusA = await apiAs(userA, "/portfolio/sidecar/bourso/status");
+    const statusA = await apiAs(userA, "/mage/sidecar/bourso/status");
     const bodyA = (await statusA.json()) as Record<string, unknown>;
     expect(bodyA.configured).toBe(true);
     expect(bodyA).not.toHaveProperty("customerId");
 
-    const statusB = await apiAs(userB, "/portfolio/sidecar/bourso/status");
+    const statusB = await apiAs(userB, "/mage/sidecar/bourso/status");
     const bodyB = (await statusB.json()) as Record<string, unknown>;
     expect(bodyB.configured).toBe(false);
     expect(bodyB).not.toHaveProperty("customerId");
 
-    const secretsB = await apiAs(userB, "/portfolio/secrets");
+    const secretsB = await apiAs(userB, "/mage/secrets");
     const secretsBody = (await secretsB.json()) as {
       secrets: Record<string, { configured: boolean }>;
     };
@@ -405,7 +405,7 @@ describe("coffre de secrets", () => {
 
     const db = new Database(TEST_SERVER.dbPath);
     try {
-      const repository = new PortfolioRepository(db);
+      const repository = new MageRepository(db);
       const account = repository.createAccount(user, {
         provider: "binance",
         name: "Binance historique",
@@ -419,7 +419,7 @@ describe("coffre de secrets", () => {
       // Même avant migration, l'API ne doit renvoyer ni le chiffré ni le masque.
       const listed = await apiAs(
         user,
-        `/portfolio/crypto/accounts?user_id=${encodeURIComponent(user)}`,
+        `/mage/crypto/accounts?user_id=${encodeURIComponent(user)}`,
       );
       expect(listed.status).toBe(200);
       const payload = (await listed.json()) as {
@@ -452,7 +452,7 @@ describe("coffre de secrets", () => {
     const db = new Database(TEST_SERVER.dbPath);
     let accountId = "";
     try {
-      const repository = new PortfolioRepository(db);
+      const repository = new MageRepository(db);
       const account = repository.createAccount(user, {
         provider: "binance",
         name: "Binance clair",
@@ -669,7 +669,7 @@ describe("assainissement des résultats de synchronisation", () => {
     const db = new Database(TEST_SERVER.dbPath);
     let accountId = "";
     try {
-      const repository = new PortfolioRepository(db);
+      const repository = new MageRepository(db);
       const account = repository.createAccount(user, {
         provider: "manual",
         name: "Crypto historique",
@@ -686,7 +686,7 @@ describe("assainissement des résultats de synchronisation", () => {
 
       const direct = await apiAs(
         user,
-        `/portfolio/crypto/sync/${account.id}`,
+        `/mage/crypto/sync/${account.id}`,
         jsonInit("POST", { user_id: user }),
       );
       expect(direct.status).toBe(200);
@@ -701,7 +701,7 @@ describe("assainissement des résultats de synchronisation", () => {
 
       const viaAccount = await apiAs(
         user,
-        `/portfolio/accounts/${account.id}/sync`,
+        `/mage/accounts/${account.id}/sync`,
         jsonInit("POST", { user_id: user }),
       );
       expect(viaAccount.status).toBe(200);
@@ -734,7 +734,7 @@ describe("validation du state OAuth", () => {
 
     const missing = await apiAs(
       userA,
-      "/portfolio/connections/enable-banking/complete",
+      "/mage/connections/enable-banking/complete",
       jsonInit("POST", {
         callback_url: "https://example.test/callback?code=authorization-code",
       }),
@@ -744,7 +744,7 @@ describe("validation du state OAuth", () => {
 
     const malformed = await apiAs(
       userA,
-      "/portfolio/connections/enable-banking/complete",
+      "/mage/connections/enable-banking/complete",
       jsonInit("POST", {
         callback_url:
           "https://example.test/callback?code=authorization-code&state=not-a-valid-state",
@@ -754,7 +754,7 @@ describe("validation du state OAuth", () => {
 
     const foreign = await apiAs(
       userA,
-      "/portfolio/connections/enable-banking/complete",
+      "/mage/connections/enable-banking/complete",
       jsonInit("POST", {
         callback_url: `https://example.test/callback?code=authorization-code&state=${encodeURIComponent(
           `${userB}.${randomUUID()}`,
@@ -790,7 +790,7 @@ describe("suppression complète du profil", () => {
     let sharedAccountId = "";
     const sharedDb = new Database(TEST_SERVER.dbPath);
     try {
-      const repository = new PortfolioRepository(sharedDb);
+      const repository = new MageRepository(sharedDb);
       const shared = repository.createAccount(userB, {
         name: "Compte partagé",
         type: "CHECKING",
@@ -808,7 +808,7 @@ describe("suppression complète du profil", () => {
 
     const secret = await apiAs(
       userDelete,
-      "/portfolio/secrets/openSeaApiKey",
+      "/mage/secrets/openSeaApiKey",
       jsonInit("PUT", { value: `opensea-${suffix}` }),
     );
     expect(secret.status).toBe(200);
@@ -825,7 +825,7 @@ describe("suppression complète du profil", () => {
 
     const deletion = await apiAs(
       userDelete,
-      `/portfolio/users/${encodeURIComponent(userDelete)}`,
+      `/mage/users/${encodeURIComponent(userDelete)}`,
       { method: "DELETE" },
     );
     expect(deletion.status).toBe(200);
@@ -833,7 +833,7 @@ describe("suppression complète du profil", () => {
 
     // Le jeton signé existe encore, mais le profil n'a plus d'identifiants :
     // la session doit être refusée immédiatement.
-    const me = await apiAs(userDelete, "/portfolio/auth/me");
+    const me = await apiAs(userDelete, "/mage/auth/me");
     expect(await me.json()).toEqual({
       authenticated: false,
       username: null,
@@ -842,7 +842,7 @@ describe("suppression complète du profil", () => {
     expect(wallets.status).toBe(401);
 
     const status = await apiJson<{ hasPassword: boolean }>(
-      `/portfolio/auth/status?username=${encodeURIComponent(userDelete)}`,
+      `/mage/auth/status?username=${encodeURIComponent(userDelete)}`,
     );
     expect(status.status).toBe(200);
     expect(status.body.hasPassword).toBe(false);
@@ -879,7 +879,7 @@ describe("suppression complète du profil", () => {
 describe("mot de passe et client Gemini", () => {
   it("refuse un mot de passe de moins de 8 caractères via l'API", async () => {
     const response = await postJson(
-      "/portfolio/auth/setup",
+      "/mage/auth/setup",
       {
         username: `SecShort_${suffix}`,
         password: "1234567",
@@ -891,7 +891,7 @@ describe("mot de passe et client Gemini", () => {
 
   it("n'inclut jamais de clé API dans l'URL Gemini du navigateur", () => {
     const url = getAdvisorApiUrl("Romain", "gemini-2.5-flash");
-    expect(url).toContain("/api/portfolio/ai/gemini");
+    expect(url).toContain("/api/mage/ai/gemini");
     expect(url).toContain("model=gemini-2.5-flash");
     expect(url).not.toContain("key=");
     expect(url).not.toContain("generativelanguage.googleapis.com");

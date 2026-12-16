@@ -11,7 +11,7 @@ class DatabaseManager {
     // Créer la base de données dans le répertoire du projet (2 niveaux au-dessus de src/utils/database)
     // Surchargeable via DATABASE_PATH (tests, environnements isolés)
     this.dbPath =
-      process.env.DATABASE_PATH || path.join(__dirname, "../../..", "portfolio.db");
+      process.env.DATABASE_PATH || path.join(__dirname, "../../..", "mage.db");
     this.db = null;
   }
 

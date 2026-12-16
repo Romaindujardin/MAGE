@@ -874,7 +874,7 @@ export const startFortuneoSidecarSync = ({
     status: "running",
     createdAt: nowIso(),
     updatedAt: nowIso(),
-    dir: createPrivateTempDir("portfolio-fortuneo-otp-"),
+    dir: createPrivateTempDir("mage-fortuneo-otp-"),
     child: null,
     result: null,
     error: null,

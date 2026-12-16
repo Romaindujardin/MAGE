@@ -3,17 +3,17 @@
 // Le cookie est HttpOnly + SameSite=Lax : il n'est jamais lisible par le
 // JavaScript du navigateur et ne peut pas être envoyé par un POST cross-site.
 // Le jeton est volontairement stateless (pas de table de sessions) : la clé
-// de signature est stockée dans data/.portfolio-session-secret (0600) ou
-// fournie via PORTFOLIO_SESSION_SECRET.
+// de signature est stockée dans data/.mage-session-secret (0600) ou
+// fournie via MAGE_SESSION_SECRET.
 
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
-const COOKIE_NAME = "portfolio_session";
+const COOKIE_NAME = "mage_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const USERNAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const KEY_FILE = path.join(process.cwd(), "data", ".portfolio-session-secret");
+const KEY_FILE = path.join(process.cwd(), "data", ".mage-session-secret");
 
 let cachedKey = null;
 
@@ -21,8 +21,8 @@ const deriveKey = (raw) => crypto.createHash("sha256").update(String(raw)).diges
 
 const loadKey = () => {
   if (cachedKey) return cachedKey;
-  if (process.env.PORTFOLIO_SESSION_SECRET) {
-    cachedKey = deriveKey(process.env.PORTFOLIO_SESSION_SECRET);
+  if (process.env.MAGE_SESSION_SECRET) {
+    cachedKey = deriveKey(process.env.MAGE_SESSION_SECRET);
     return cachedKey;
   }
   try {
@@ -47,7 +47,7 @@ const loadKey = () => {
   } catch (error) {
     throw new Error(
       `Impossible de charger la clé de session (${error.message}). ` +
-        "Définissez PORTFOLIO_SESSION_SECRET.",
+        "Définissez MAGE_SESSION_SECRET.",
     );
   }
 };

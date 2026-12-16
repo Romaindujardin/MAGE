@@ -32,15 +32,15 @@ import {
 } from "../types";
 import { Link } from "react-router-dom";
 import type {
-  PortfolioAccount,
+  MageAccount,
   Overview,
   Holding,
-} from "../types/portfolio";
+} from "../types/mage";
 import {
   getOverview,
   getAllHoldings,
   getAllTransactions,
-} from "../services/portfolioApi";
+} from "../services/mageApi";
 import { ownerShareRatio } from "../utils/ownershipShare";
 import MarketClock from "../components/MarketClock";
 import CashflowSpaghetti from "../components/CashflowSpaghetti";
@@ -178,14 +178,14 @@ const getSavingsDetails = (name: string, _balance: number) => {
 const Dashboard: React.FC = () => {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [allHoldings, setAllHoldings] = useState<Holding[]>([]);
-  const [cryptoAccounts, setCryptoAccounts] = useState<PortfolioAccount[]>([]);
-  const [selectedPortfolio, setSelectedPortfolio] = useState<string>("all");
+  const [cryptoAccounts, setCryptoAccounts] = useState<MageAccount[]>([]);
+  const [selectedEnvelopeId, setSelectedEnvelopeId] = useState<string>("all");
   const [showEnvelopeDetails, setShowEnvelopeDetails] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Ouvre la section « Détails par enveloppe », sélectionne l'enveloppe et y défile
   const openEnvelopeDetails = (envelopeId: string) => {
-    setSelectedPortfolio(envelopeId);
+    setSelectedEnvelopeId(envelopeId);
     setShowEnvelopeDetails(true);
     window.setTimeout(() => {
       const target =
@@ -200,9 +200,9 @@ const Dashboard: React.FC = () => {
     const next = !showEnvelopeDetails;
     if (
       next &&
-      !portfolioEnvelopes.some((envelope) => envelope.id === selectedPortfolio)
+      !envelopes.some((envelope) => envelope.id === selectedEnvelopeId)
     ) {
-      setSelectedPortfolio(portfolioEnvelopes[0]?.id ?? "all");
+      setSelectedEnvelopeId(envelopes[0]?.id ?? "all");
     }
     setShowEnvelopeDetails(next);
   };
@@ -272,7 +272,7 @@ const Dashboard: React.FC = () => {
 
 
 
-  const loadPortfolioData = useCallback(async () => {
+  const loadDashboardData = useCallback(async () => {
     setAccountsLoading(true);
     setAccountsError("");
     try {
@@ -422,25 +422,25 @@ const Dashboard: React.FC = () => {
   }, [currentUser, cashGranularity]);
 
   useEffect(() => {
-    void loadPortfolioData();
+    void loadDashboardData();
 
     const handleUpdate = () => {
-      void loadPortfolioData();
+      void loadDashboardData();
     };
 
-    window.addEventListener("portfolioUpdated", handleUpdate);
+    window.addEventListener("mageUpdated", handleUpdate);
     window.addEventListener("walletsUpdated", handleUpdate);
     window.addEventListener("cryptoUpdated", handleUpdate);
     window.addEventListener("userSettingsUpdated", handleUpdate);
     window.addEventListener("storage", handleUpdate);
     return () => {
-      window.removeEventListener("portfolioUpdated", handleUpdate);
+      window.removeEventListener("mageUpdated", handleUpdate);
       window.removeEventListener("walletsUpdated", handleUpdate);
       window.removeEventListener("cryptoUpdated", handleUpdate);
       window.removeEventListener("userSettingsUpdated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
-  }, [loadPortfolioData]);
+  }, [loadDashboardData]);
 
   // Trier les séries par ordre décroissant (plus récentes en premier)
   const sortedBankSeries = React.useMemo(() => {
@@ -633,7 +633,7 @@ const Dashboard: React.FC = () => {
   const allocationAccounts = overview?.accounts || [];
   const allocationRate = (currency?: string | null) =>
     fxRateToEur(overview?.fx?.rates, currency);
-  const allocationHoldingsValue = (account: PortfolioAccount) =>
+  const allocationHoldingsValue = (account: MageAccount) =>
     (account.holdings || []).reduce(
       (sum, holding) =>
         sum +
@@ -642,7 +642,7 @@ const Dashboard: React.FC = () => {
           allocationRate(holding.currency || account.currency),
       0,
     );
-  const allocationShare = (account: PortfolioAccount) =>
+  const allocationShare = (account: MageAccount) =>
     ownerShareRatio(account.ownerships, currentUser, account.userId);
   // Cash des enveloppes d'investissement (PEA, CTO, PEE) : il est inclus dans
   // le solde mais absent des positions. Il doit compter dans la répartition.
@@ -745,7 +745,7 @@ const Dashboard: React.FC = () => {
 
   // ===== Positions Unifiées (Holdings) =====
   const unifiedHoldings = useMemo<UnifiedHolding[]>(() => {
-    const accountsMap = new Map<string, PortfolioAccount>();
+    const accountsMap = new Map<string, MageAccount>();
     (overview?.accounts || []).forEach((a) => accountsMap.set(a.id, a));
     const fxRates = overview?.fx?.rates;
 
@@ -867,7 +867,7 @@ const Dashboard: React.FC = () => {
   ]);
 
   // ===== Enveloppes de portefeuilles disponibles =====
-  const portfolioEnvelopes = useMemo(() => {
+  const envelopes = useMemo(() => {
     const list: Array<{
       id: string;
       label: string;
@@ -1074,7 +1074,7 @@ const Dashboard: React.FC = () => {
 
   // Onglets des enveloppes (hors « Vue Globale », désormais toujours affichée)
   const navigationTabs = useMemo(() => {
-    return portfolioEnvelopes.map((env) => ({
+    return envelopes.map((env) => ({
       id: env.id,
       label: env.label,
       kind: env.kind,
@@ -1082,27 +1082,27 @@ const Dashboard: React.FC = () => {
       totalValue: env.totalValue,
       color: env.color,
     }));
-  }, [portfolioEnvelopes]);
+  }, [envelopes]);
 
   const selectedEnvelope = useMemo(() => {
-    if (selectedPortfolio === "all") return null;
-    return portfolioEnvelopes.find((p) => p.id === selectedPortfolio) || null;
-  }, [selectedPortfolio, portfolioEnvelopes]);
+    if (selectedEnvelopeId === "all") return null;
+    return envelopes.find((p) => p.id === selectedEnvelopeId) || null;
+  }, [selectedEnvelopeId, envelopes]);
 
   // Somme brute des enveloppes affichées : sert de dénominateur à la
   // répartition par compte. Le patrimoine net déduit les dettes et ferait
   // dépasser 100 % à la somme des parts.
   const grossAssetsTotal = useMemo(
     () =>
-      portfolioEnvelopes.reduce(
+      envelopes.reduce(
         (sum, env) => sum + Math.max(env.totalValue, 0),
         0,
       ),
-    [portfolioEnvelopes],
+    [envelopes],
   );
 
   const accountDistributionItems = useMemo(() => {
-    return portfolioEnvelopes
+    return envelopes
       .filter((env) => env.totalValue > 0)
       .map((env) => {
         const share =
@@ -1117,7 +1117,7 @@ const Dashboard: React.FC = () => {
           kind: env.kind,
         };
       });
-  }, [portfolioEnvelopes, grossAssetsTotal]);
+  }, [envelopes, grossAssetsTotal]);
 
   // Filtres utilisateur (recherche + type d'actif), appliqués à la vue globale et aux enveloppes
   const filterHoldings = useCallback(
@@ -1636,7 +1636,7 @@ const Dashboard: React.FC = () => {
               Portefeuilles Actifs
             </span>
             <span className="text-2xl font-bold text-[#c8a55e]">
-              {portfolioEnvelopes.length}
+              {envelopes.length}
             </span>
             <span className="text-[11px] text-[#555555] block mt-0.5">
               PEA, PEE, Banque, Crypto
@@ -1914,7 +1914,7 @@ const Dashboard: React.FC = () => {
 
                   <div className="h-64">
                     {(() => {
-                      const envGainData = portfolioEnvelopes
+                      const envGainData = envelopes
                         .filter((e) => e.kind === "investment" || e.pnl !== 0)
                         .map((e) => ({
                           name: e.label,
@@ -2103,7 +2103,7 @@ const Dashboard: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[rgba(255,255,255,0.04)]">
-                      {portfolioEnvelopes.map((env) => {
+                      {envelopes.map((env) => {
                         const share =
                           totalWealthAll > 0
                             ? (env.totalValue / totalWealthAll) * 100
@@ -2382,12 +2382,12 @@ const Dashboard: React.FC = () => {
                 <div className="border-b border-[rgba(255,255,255,0.06)]">
                   <nav className="-mb-px flex space-x-4 sm:space-x-8 overflow-x-auto scrollbar-none">
                     {navigationTabs.map((tab) => {
-                      const isActive = selectedPortfolio === tab.id;
+                      const isActive = selectedEnvelopeId === tab.id;
                       return (
                         <button
                           key={tab.id}
                           type="button"
-                          onClick={() => setSelectedPortfolio(tab.id)}
+                          onClick={() => setSelectedEnvelopeId(tab.id)}
                           className={`group inline-flex items-center gap-3 py-3.5 border-b-2 font-medium text-sm transition-all whitespace-nowrap ${
                             isActive
                               ? "border-[#c8a55e] text-[#c8a55e]"
@@ -3111,7 +3111,7 @@ const Dashboard: React.FC = () => {
                     );
                   })()}
 
-                {(selectedPortfolio === "bank" || (selectedEnvelope && selectedEnvelope.kind === "bank")) && (
+                {(selectedEnvelopeId === "bank" || (selectedEnvelope && selectedEnvelope.kind === "bank")) && (
                   <div id={`envelope-${selectedEnvelope?.id || "bank"}`} className="space-y-6 scroll-mt-24">
               {/* Header Hero Banque */}
               <div className="card">
@@ -3394,7 +3394,7 @@ const Dashboard: React.FC = () => {
                   </div>
                 )}
 
-                {(selectedPortfolio === "crypto" ||
+                {(selectedEnvelopeId === "crypto" ||
                   (selectedEnvelope && selectedEnvelope.kind === "crypto")) && (
                   <div
                     id={`envelope-${selectedEnvelope?.id || "crypto"}`}
