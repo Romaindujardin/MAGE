@@ -8,7 +8,7 @@ Cause : compilation native impossible.
 
 Solutions :
 
-- utilisez Node.js 18 ou 22 ;
+- utilisez Node.js 20 ou 22 (Node.js 22 est recommandé) ;
 - installez les outils de compilation ;
 - sur macOS : `xcode-select --install` ;
 - sur Debian/Ubuntu : `sudo apt install build-essential python3` ;

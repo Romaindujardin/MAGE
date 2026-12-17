@@ -157,10 +157,10 @@ Invariants :
 
 ## Tests
 
-Les tests démarrent un serveur isolé avec une base temporaire. Voir [Développement](../docs/development.md).
+Les tests serveur, CLI, contrat et sidecars démarrent un serveur isolé avec une base temporaire. Les tests frontend et e2e sont décrits dans [Développement](../docs/development.md).
 
 ```bash
-npm test
+npm run test:unit
 npx vitest run tests/mage-api.test.ts
 ```
 

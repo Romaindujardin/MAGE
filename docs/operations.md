@@ -147,7 +147,7 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
-En Kubernetes : `helm upgrade --install mage charts/mage -f values-production.yaml`. Les migrations de schéma sont appliquées automatiquement au démarrage de l'application.
+En Kubernetes : `helm upgrade --install mage charts/mage -f values-production.yaml`. Le chart publié sur GHCR OCI s'utilise avec `helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage --version <version> -f values-production.yaml`. Les migrations de schéma sont appliquées automatiquement au démarrage de l'application.
 
 ### Après mise à jour
 

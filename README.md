@@ -193,7 +193,7 @@ La technologie, les dossiers et les flux sont décrits dans [Architecture](docs/
 
 ### Prérequis
 
-- Node.js 18 ou version supérieure. Node.js 22 est recommandé et utilisé par l'image Docker.
+- Node.js 20 ou version supérieure. Node.js 22 est recommandé et utilisé par l'image Docker et la CI.
 - npm.
 - Python 3.11 ou version supérieure uniquement pour les sidecars bancaires.
 - Docker uniquement pour le déploiement conteneurisé.
@@ -313,7 +313,7 @@ npm run test:e2e               # 50 tests Playwright dans Chromium
 npm run test:all               # Vitest + Playwright
 npm run test:watch             # mode surveillance
 npm run test:coverage          # couverture backend et utilitaires
-npm run test:coverage:frontend # couverture composants, pages et contextes
+npm run test:coverage:frontend # couverture composants, contextes, pages, services et utilitaires
 npm run type-check             # vérification TypeScript de src/
 npm run type-check:tests       # vérification TypeScript stricte des tests
 npm run lint                   # analyse ESLint

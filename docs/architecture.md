@@ -41,14 +41,14 @@ En développement, Vite sert l'interface sur `https://localhost:5173` et redirig
 | Style | Tailwind CSS |
 | Graphiques | Recharts |
 | Icônes | lucide-react |
-| Routage | react-router-dom |
-| Tests | Vitest, Testing Library |
+| Routage | react-router-dom 7 |
+| Tests | Vitest, Testing Library, Playwright (e2e) |
 
 ### Serveur
 
 | Élément | Choix |
 | :--- | :--- |
-| Runtime | Node.js 18 ou supérieur, ESM |
+| Runtime | Node.js 20 ou supérieur (22 recommandé), ESM |
 | Framework | Express 5 |
 | Base | better-sqlite3 |
 | Authentification | cookie signé HMAC, scrypt |
@@ -77,24 +77,27 @@ L'application reste utilisable sans aucun service externe, avec des comptes et d
 
 ```text
 .
+├── .github/                Workflows CI/CD, CodeQL, publication et Dependabot
+├── branding/               Logos originaux et documentation de l'identité visuelle
+├── charts/mage/            Chart Helm
+├── deploy/                 Configuration Caddy et TLS
+├── docs/                   Documentation
+├── public/                 Icônes de production servies par Vite et Express
+├── scripts/                Sauvegarde, purge, préparation Docker et archives de release
+├── server/
+│   ├── connectors/         Enable Banking et types de fournisseurs
+│   ├── db/                 Schéma, migrations et accès SQLite
+│   ├── lib/                Session, validateurs, rate limit
+│   ├── routes/             Routeur API principal
+│   └── services/           Métier : sync, banques, marché, IA, CSV
 ├── src/                    Interface React
 │   ├── components/         Composants réutilisables et composants patrimoine
 │   ├── contexts/           Profil, devise, thème
-│   ├── hooks/              Hooks partagés
 │   ├── pages/              Pages routées
 │   ├── services/           Appels API
 │   ├── types/              Types TypeScript
 │   └── utils/              Calculs, contexte IA, stockage local
-├── server/
-│   ├── db/                 Schéma et accès SQLite
-│   ├── lib/                Session, validateurs, rate limit
-│   ├── providers/          Fournisseurs de cours
-│   ├── routes/             Routeur API principal
-│   └── services/           Métier : sync, banques, marché, IA, CSV
-├── scripts/                Sauvegarde, purge, préparation Docker
-├── tests/                  Tests unitaires et d'intégration
-├── docs/                   Documentation
-├── deploy/                 Configuration Caddy et TLS
+├── tests/                  Tests unitaires, API, frontend, e2e, CLI, contrat et sidecars
 ├── Dockerfile
 ├── docker-compose.yml
 └── server.js               Point d'entrée Express

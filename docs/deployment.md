@@ -253,14 +253,14 @@ docker compose --env-file .env.production --env-file .env.caddy --profile tls up
 
 ### Image préconstruite (GHCR)
 
-Les workflows GitHub Actions `ci.yml` et `docker-publish.yml` testent, construisent et publient une image multi-arch (`linux/amd64`, `linux/arm64`) sur GHCR. Pour l'utiliser sans build local :
+Le workflow `ci.yml` teste et construit l'application ; après le succès de `ci-ok`, il appelle le workflow réutilisable `docker-publish.yml` pour publier une image multi-arch (`linux/amd64`, `linux/arm64`) sur GHCR. Pour l'utiliser sans build local :
 
 ```bash
 docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
-Choisissez une version avec `MAGE_IMAGE_TAG=v1.0.0` dans `.env.production` ou l'environnement. Les migrations de schéma sont appliquées automatiquement au démarrage.
+Choisissez une version avec `MAGE_IMAGE_TAG=1.0.0` dans `.env.production` ou l'environnement (pour un tag `v1.0.0`, l'image est publiée sous `1.0.0`, sans le préfixe `v`). Les migrations de schéma sont appliquées automatiquement au démarrage.
 
 ### Kubernetes (Helm)
 
@@ -276,7 +276,7 @@ helm upgrade --install mage charts/mage \
   --set backup.enabled=true
 ```
 
-Ou directement depuis GHCR OCI, avec la version publiée :
+Ou directement depuis GHCR OCI, avec la version publiée. Pour le tag `v1.0.0`, le workflow publie le chart en version `1.0.0` (sans le préfixe `v`) et l'image avec le tag `1.0.0` :
 
 ```bash
 helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage \

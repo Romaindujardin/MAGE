@@ -75,6 +75,7 @@ docs/
     parametres.md             Profil et sécurité
 server/README.md              Carte du backend
 src/README.md                 Carte du frontend
+branding/README.md            Identité visuelle et logos originaux
 ```
 
 ## Conventions de lecture

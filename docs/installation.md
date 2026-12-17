@@ -4,13 +4,15 @@
 
 | Logiciel | Version | Usage |
 | :--- | :--- | :--- |
-| Node.js | 18 ou supérieure, 22 recommandée | Serveur et build |
+| Node.js | 20 ou supérieure, 22 recommandée | Serveur, build et tests |
 | npm | Fourni avec Node.js | Dépendances et scripts |
 | Python | 3.11 ou supérieure | Sidecars bancaires uniquement |
 | Docker | Version récente | Déploiement conteneurisé uniquement |
 | Navigateur | Chrome, Firefox, Safari ou Edge récent | Interface |
 
 Aucun compte cloud n'est nécessaire. Les clés API sont optionnelles.
+
+Pour les tests e2e uniquement, installez Chromium une fois avec `npx playwright install chromium`.
 
 ## Installation locale
 

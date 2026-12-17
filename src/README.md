@@ -189,11 +189,16 @@ Les secrets ne sont jamais stockés dans le navigateur.
 
 ## Tests
 
-Les tests d'interface et d'utilitaires sont dans `tests/`. La configuration Vitest utilise un environnement Node et un serveur isolé.
+Les tests frontend (composants, pages, contextes, services et utilitaires) sont dans `tests/frontend/` et tournent dans jsdom avec Vitest et Testing Library. Les parcours complets sont dans `tests/e2e/` avec Playwright et Chromium. Les tests serveur, CLI, contrat et sidecars restent sous `tests/`.
 
 ```bash
-npm test
+npm test                       # tests serveur, CLI, contrat, sidecars et frontend
+npm run test:unit              # serveur, CLI, contrat et sidecars
+npm run test:frontend          # React/Testing Library dans jsdom
+npm run test:e2e               # Playwright (installer Chromium une fois)
+npm run test:coverage:frontend # couverture frontend avec seuils
 npm run type-check
+npm run type-check:tests
 npm run build
 ```
 

@@ -23,6 +23,7 @@ Le projet est en ESM (`"type": "module"`). Utilisez `import`, pas `require`, dan
 | `npm run dev` | Interface Vite |
 | `npm run server` | Serveur Node en mode watch |
 | `npm start` | Serveur et interface |
+| `npm run start:prod` | Serveur seul en production |
 | `npm run build` | Build de production |
 | `npm run preview` | Prévisualisation du build |
 | `npm run type-check` | TypeScript sans émission sur `src/` |
@@ -33,9 +34,9 @@ Le projet est en ESM (`"type": "module"`). Utilisez `import`, pas `require`, dan
 | `npm run test:frontend` | Tests React/Testing Library dans jsdom |
 | `npm run test:e2e` | Tests Playwright dans Chromium |
 | `npm run test:all` | Vitest puis Playwright |
-| `npm run test:watch` | Tests en surveillance |
+| `npm run test:watch` | Tests unitaires en surveillance |
 | `npm run test:coverage` | Couverture backend et utilitaires |
-| `npm run test:coverage:frontend` | Couverture composants, pages et contextes |
+| `npm run test:coverage:frontend` | Couverture composants, contextes, pages, services et utilitaires |
 | `npm run db:init` | Initialisation SQLite |
 | `npm run db:migrate` | Applique les migrations versionnées |
 | `npm run db:backup` | Sauvegarde SQLite |
@@ -59,7 +60,6 @@ src/
 │   ├── SavingsProjectionPanel.tsx
 │   └── ...
 ├── contexts/             Profil, devise, thème
-├── hooks/                Hooks partagés
 ├── pages/                Dashboard, Patrimoine, Market, Budget, Strategy, Savings, AI, Settings
 ├── services/             mageApi, accès réseau
 ├── types/                Types TypeScript
@@ -73,7 +73,6 @@ server/
 ├── connectors/           Enable Banking, types de fournisseurs
 ├── db/                   Schéma SQLite, migrateur et migrations versionnées
 ├── lib/                  Session, TOTP, décimal, secrets, validateurs, rate limit, CSP
-├── providers/            Fournisseurs de cours
 ├── routes/               Routeur /api/mage + routeur MCP/OAuth2/OIDC
 ├── services/             Métier : repository, sessions, 2FA, audit, OAuth2, MCP, IA…
 └── ...
@@ -122,12 +121,12 @@ Les tests e2e Playwright (`playwright.config.ts`) construisent l'application, d�
 ```bash
 npx vitest run tests/tricount-settlement.test.ts
 npx vitest run -c vitest.frontend.config.ts tests/frontend/components/sidebar.test.tsx
-npx playwright test tests/e2e/auth.spec.ts
+npx playwright test tests/e2e/02-auth.spec.ts
 ```
 
 ### Écrire un test
 
-- Utilisez les helpers de `tests/helpers` lorsqu'ils existent.
+- Utilisez les helpers de `tests/helpers.ts` lorsqu'ils existent.
 - Créez un profil unique par test si nécessaire.
 - Nettoyez vos données ou utilisez un identifiant unique.
 - Ne dépendez pas de l'ordre des tests.
@@ -220,11 +219,12 @@ Un code d'erreur doit être :
 3. Ajoutez l'entrée de navigation dans `src/components/Sidebar.tsx`.
 4. Utilisez les composants de `src/components/patrimoine/shared.tsx`.
 5. Gérez les états chargement, erreur et vide.
-6. Vérifiez le rendu mobile.
+6. Ajoutez un test dans `tests/frontend/` et vérifiez le parcours dans `tests/e2e/`.
+7. Vérifiez le rendu mobile.
 
 ### Nouveau fournisseur de marché
 
-1. Ajoutez le fournisseur dans `server/providers/` ou `marketData.js`.
+1. Ajoutez le fournisseur dans `server/services/marketData.js` (ou le service de marché concerné).
 2. Normalisez le ticker et la devise.
 3. Mettez en cache avec une durée explicite.
 4. Gérez les erreurs réseau et les quotas.
