@@ -185,7 +185,7 @@ La couverture backend inclut `src/utils/**/*.ts` et `src/utils/database/database
 
 - Utilisez des requêtes préparées.
 - Ajoutez un index pour les colonnes filtrées.
-- Toute évolution de schéma passe par un fichier `server/db/migrations/NNN_nom.cjs` exportant `{ version, name, up(db) }` ; ne modifiez jamais une migration déjà appliquée (checksum contrôlé).
+- Toute évolution de schéma passe par un fichier `server/db/migrations/NNN_nom.cjs` exportant `{ version, name, up(db) }` ; ne modifiez jamais une migration déjà appliquée, même un commentaire (checksum SHA-256 du fichier entier contrôlé au démarrage).
 - Les migrations doivent être additives et idempotentes.
 - Ne supprimez pas une colonne existante.
 - Vérifiez les contraintes d'unicité avant d'insérer.
@@ -279,7 +279,7 @@ Le projet peut contenir des avertissements ESLint existants. Une nouvelle erreur
 
 Au moment de la rédaction :
 
-- 1 293 tests Vitest : 543 tests unitaires, API, CLI, contrat et sidecars dans 55 fichiers, et 750 tests frontend dans 55 fichiers ;
+- 1 294 tests Vitest : 544 tests unitaires, API, CLI, contrat et sidecars dans 55 fichiers, et 750 tests frontend dans 55 fichiers ;
 - 50 tests e2e Playwright dans 12 fichiers ;
 - couverture frontend : environ 83,3 % des lignes, 78,3 % des branches et 74,9 % des fonctions, avec des seuils CI à 80 % / 75 % / 70 % ;
 - typecheck de `src/` et des tests sans erreur ;

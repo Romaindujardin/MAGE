@@ -306,8 +306,8 @@ Cartes techniques :
 ## Tests et qualité
 
 ```bash
-npm test                       # 1 293 tests Vitest : unitaires, API, CLI, contrat, sidecars et frontend
-npm run test:unit              # 543 tests serveur, CLI, contrat HTTP et sidecars
+npm test                       # 1 294 tests Vitest : unitaires, API, CLI, contrat, sidecars et frontend
+npm run test:unit              # 544 tests serveur, CLI, contrat HTTP et sidecars
 npm run test:frontend          # 750 tests React/Testing Library dans jsdom
 npm run test:e2e               # 50 tests Playwright dans Chromium
 npm run test:all               # Vitest + Playwright

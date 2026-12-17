@@ -28,6 +28,7 @@ SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichier
 - Chaque migration exporte `{ version, name, up(db) }` et s'exécute dans une transaction.
 - La table `schema_migrations` enregistre `namespace`, `version`, `name`, `checksum` SHA-256 du fichier et `applied_at`.
 - Un second démarrage n'applique rien ; une migration déjà appliquée dont le contenu a changé est refusée (dérive de schéma) ; les versions en double ou non séquentielles sont refusées.
+- Une migration appliquée ne doit jamais être modifiée, même pour corriger un commentaire : le checksum SHA-256 porte sur le fichier entier et les bases existantes refuseraient de démarrer. Ajoutez une nouvelle migration à la place.
 - Les migrations sont lancées automatiquement par `initializeMageSchema(db)` au démarrage et par le test setup. En CLI :
 
 ```bash

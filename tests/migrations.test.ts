@@ -155,6 +155,28 @@ describe("migrateur de schéma", () => {
     }
   });
 
+  it("préserve les checksums des migrations déjà publiées", () => {
+    // Une migration appliquée ne doit jamais être modifiée, même dans un
+    // commentaire : le checksum porte sur le fichier entier et les bases
+    // existantes refuseraient de démarrer.
+    const dir = path.join(REPO_ROOT, "server", "db", "migrations");
+    const expectedChecksums: Record<string, string> = {
+      "001_auth_security.cjs":
+        "e1f87f81078d7a974afbb62180e5d2a0ea848897f4e5df9de3635ad973f89ff3",
+      "002_query_indexes.cjs":
+        "4ede584670b61b0e76f5475de30c3379ed52249125eb28f8d973b260f135ebd2",
+      "003_auth_lookup_indexes.cjs":
+        "2d23dee732ac94d124b15d0ccd56b0ecc73c57ae5f1413b924ade7139d05f7a0",
+    };
+    for (const [file, expected] of Object.entries(expectedChecksums)) {
+      const checksum = crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(path.join(dir, file)))
+        .digest("hex");
+      expect(checksum, file).toBe(expected);
+    }
+  });
+
   it("enregistre le checksum SHA-256 et la date d'application de chaque migration", () => {
     const db = new Database(":memory:");
     try {
