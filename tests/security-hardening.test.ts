@@ -19,6 +19,7 @@ import { TEST_SERVER, ensureTestSession } from "./shims";
 import { getAdvisorApiUrl } from "../src/utils/geminiAI";
 import { getUserSettings, saveUserSettings } from "../src/utils/userSettings";
 import { MageRepository } from "../server/services/mageRepository.js";
+import { resolveRequestUserId } from "../server/lib/session.js";
 import { publicSyncResult } from "../server/routes/mage.js";
 import { encryptJson } from "../server/lib/secrets.js";
 import {
@@ -73,6 +74,83 @@ describe("sessions serveur", () => {
 
     const health = await apiWithoutSession("/health");
     expect(health.status).toBe(200);
+  });
+
+  it("exige une session sur les variantes de casse /API et /Api", async () => {
+    const cookie = await ensureTestSession(userA);
+    const walletName = `WalletCasse_${suffix}`;
+
+    for (const prefix of ["/API", "/Api"]) {
+      const read = await fetch(
+        `${TEST_SERVER.baseUrl}${prefix}/database/wallets?user_id=${encodeURIComponent(userA)}`,
+        { headers: { Cookie: "" } },
+      );
+      expect(read.status, prefix).toBe(401);
+      expect((await read.json()).code).toBe("AUTH_REQUIRED");
+
+      const write = await fetch(
+        `${TEST_SERVER.baseUrl}${prefix}/database/wallets`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: "" },
+          body: JSON.stringify({
+            user_id: userA,
+            name: walletName,
+            address: `0x${prefix.slice(1).toLowerCase()}case`,
+            wallet_type: "metamask",
+            blockchains: JSON.stringify(["ethereum"]),
+            total_value: 1,
+            last_updated: new Date().toISOString(),
+            assets: [],
+            nfts: [],
+          }),
+        },
+      );
+      expect(write.status, prefix).toBe(401);
+      expect((await write.json()).code).toBe("AUTH_REQUIRED");
+
+      const me = await fetch(`${TEST_SERVER.baseUrl}${prefix}/mage/auth/me`, {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status, prefix).toBe(200);
+      expect(await me.json()).toEqual({ authenticated: true, username: userA });
+    }
+
+    const wallets = await apiAs(userA, "/database/wallets");
+    expect(wallets.status).toBe(200);
+    const list = (await wallets.json()) as Array<{ name: string }>;
+    expect(list.some((wallet) => wallet.name === walletName)).toBe(false);
+  });
+
+  it("retire /api/test des routes publiques, y compris en casse mixte", async () => {
+    await ensureTestSession(userA);
+    for (const pathname of ["/api/test", "/API/test", "/Api/test"]) {
+      const withoutSession = await apiWithoutSession(pathname);
+      expect(withoutSession.status, pathname).toBe(401);
+      expect((await withoutSession.json()).code).toBe("AUTH_REQUIRED");
+    }
+    const withSession = await fetch(`${TEST_SERVER.baseUrl}/API/test`, {
+      headers: { Cookie: await ensureTestSession(userA) },
+    });
+    expect(withSession.status).toBe(200);
+    expect((await withSession.json()).message).toContain("MAGE");
+  });
+
+  it("résout le profil en fail-closed sans session", () => {
+    expect(resolveRequestUserId({} as any, userA)).toBeNull();
+    expect(
+      resolveRequestUserId({
+        query: { user_id: userA },
+        body: { userId: userB },
+      } as any),
+    ).toBeNull();
+    expect(resolveRequestUserId({ sessionUser: userA } as any, userB)).toBeNull();
+    expect(
+      resolveRequestUserId({ sessionUser: "profil invalide" } as any, userA),
+    ).toBeNull();
+    expect(resolveRequestUserId({ sessionUser: userA } as any, userA)).toBe(userA);
+    expect(resolveRequestUserId({ sessionUser: userA } as any)).toBe(userA);
+    expect(resolveRequestUserId({ sessionUser: userA } as any, "")).toBe(userA);
   });
 
   it("refuse la création d'un profil sans code d'initialisation", async () => {

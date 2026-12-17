@@ -10,18 +10,6 @@ export class HttpError extends Error {
   }
 }
 
-export const sanitizeUserId = (value) => {
-  const candidate = String(value ?? "").trim();
-  if (!candidate) return "Romain";
-  return /^[A-Za-z0-9_-]{1,64}$/.test(candidate) ? candidate : null;
-};
-
-export const requireUserId = (value) => {
-  const userId = sanitizeUserId(value);
-  if (!userId) throw new HttpError(400, "user_id invalide");
-  return userId;
-};
-
 export const asString = (value, { max = 500, fallback = "" } = {}) => {
   if (value == null) return fallback;
   const str = String(value).trim();

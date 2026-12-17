@@ -44,7 +44,7 @@ Le serveur écoute par défaut sur `127.0.0.1:3001`.
 | `/api/health` | Santé |
 | `/healthz` | Sonde texte |
 | `/api/csp-report` | Rapports CSP |
-| `/api/test` | Test |
+| `/api/test` | Test (session requise) |
 | `/api/binance/account` | Solde Binance historique |
 | `/api/opensea/*` | NFTs historiques |
 | `/api/database/*` | Budget, épargne, réglages, CSV, wallets |

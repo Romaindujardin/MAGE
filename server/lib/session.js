@@ -222,20 +222,22 @@ export const rejectUserMismatch = (req, res, next) => {
 };
 
 /**
- * Résout l'utilisateur effectif d'une requête : la session prime toujours.
- * La valeur fournie par le client n'est acceptée que si elle est syntaxiquement
- * valide et identique à la session (le middleware ci-dessus renvoie déjà 403
+ * Résout l'utilisateur effectif d'une requête en mode fail-closed : sans
+ * session authentifiée, retourne toujours null, même si un user_id client
+ * valide est fourni. Avec une session, la valeur client doit être absente ou
+ * identique au profil de la session (le middleware ci-dessus renvoie déjà 403
  * en cas de divergence).
  */
 export const resolveRequestUserId = (req, value) => {
-  const raw = value ?? requestedUserId(req);
-  if (raw == null || String(raw).trim() === "") {
-    return req.sessionUser || null;
+  const sessionUser = req?.sessionUser;
+  if (typeof sessionUser !== "string" || !USERNAME_RE.test(sessionUser)) {
+    return null;
   }
+  const raw = value ?? requestedUserId(req);
+  if (raw == null || String(raw).trim() === "") return sessionUser;
   const candidate = String(raw).trim();
-  if (!USERNAME_RE.test(candidate)) return null;
-  if (req.sessionUser && candidate !== req.sessionUser) return null;
-  return req.sessionUser || candidate;
+  if (!USERNAME_RE.test(candidate) || candidate !== sessionUser) return null;
+  return sessionUser;
 };
 
 export const sessionCookieName = COOKIE_NAME;

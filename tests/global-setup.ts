@@ -35,7 +35,7 @@ const waitForServer = async (baseUrl: string, timeoutMs = 30000): Promise<void> 
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const res = await fetch(`${baseUrl}/api/test`);
+      const res = await fetch(`${baseUrl}/api/health`);
       if (res.ok) return;
     } catch {
       // pas encore prêt

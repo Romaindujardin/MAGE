@@ -13,6 +13,7 @@ import {
   getSessionUser,
   rejectUserMismatch,
   requireSession,
+  resolveRequestUserId,
 } from "./server/lib/session.js";
 import {
   resolveSetupAuth,
@@ -229,13 +230,18 @@ const PUBLIC_AUTH_PATHS = new Set([
   "/api/mage/auth/logout",
 ]);
 
+// Express route les chemins sans tenir compte de la casse : le contrôle de
+// session et la liste blanche doivent donc comparer le chemin normalisé.
+// `/api/test` n'est pas public et exige une session.
+const normalizedRequestPath = (req) => String(req.path || "").toLowerCase();
+
 const isPublicApiRequest = (req) => {
-  if (req.path === "/api/health" || req.path === "/api/test") return true;
-  if (req.path === "/api/csp-report") return true;
-  if (PUBLIC_AUTH_PATHS.has(req.path)) return true;
+  const pathname = normalizedRequestPath(req);
+  if (pathname === "/api/health" || pathname === "/api/csp-report") return true;
+  if (PUBLIC_AUTH_PATHS.has(pathname)) return true;
   if (
     req.method === "GET" &&
-    req.path === "/api/mage/connections/enable-banking/callback"
+    pathname === "/api/mage/connections/enable-banking/callback"
   ) {
     return true;
   }
@@ -261,7 +267,7 @@ app.use((req, res, next) => {
 
 app.use((req, res, next) => {
   if (req.method === "OPTIONS") return next();
-  if (!req.path.startsWith("/api/")) return next();
+  if (!normalizedRequestPath(req).startsWith("/api/")) return next();
   if (isPublicApiRequest(req)) return next();
   return requireSession(req, res, next);
 });
@@ -334,28 +340,6 @@ const resolveBackupPath = (filename) => {
   const filepath = path.resolve(DATA_DIR_RESOLVED, filename);
   if (!filepath.startsWith(DATA_DIR_RESOLVED + path.sep)) return null;
   return filepath;
-};
-
-// Un userId ne peut contenir que lettres, chiffres, "_" et "-" (utilisé dans
-// les noms de fichiers de secours et comme identifiant en base).
-const sanitizeUserId = (value) => {
-  const candidate = String(value ?? "").trim();
-  if (!candidate) return "Romain";
-  return /^[A-Za-z0-9_-]{1,64}$/.test(candidate) ? candidate : null;
-};
-
-// La session est la source de vérité. Le user_id client n'est accepté que
-// s'il est syntaxiquement valide et identique au profil authentifié.
-const resolveUserId = (req, value) => {
-  const raw =
-    value ?? req.body?.user_id ?? req.body?.userId ?? req.query?.user_id;
-  if (raw == null || String(raw).trim() === "") {
-    return req.sessionUser || null;
-  }
-  const requested = sanitizeUserId(raw);
-  if (!requested) return null;
-  if (req.sessionUser && requested !== req.sessionUser) return null;
-  return req.sessionUser || requested;
 };
 
 const writeDiskBackup = (filename, data) => {
@@ -656,7 +640,7 @@ app.get("/api/database/stats", (req, res) => {
 // GET /api/database/bank-csv - Lister les CSV uploadés
 app.get("/api/database/bank-csv", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const section = req.query.section || null;
@@ -672,7 +656,7 @@ app.get("/api/database/bank-csv", (req, res) => {
 // POST /api/database/bank-csv - Créer un upload CSV
 app.post("/api/database/bank-csv", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.body?.user_id ?? req.body?.userId);
+    const userId = resolveRequestUserId(req, req.body?.user_id ?? req.body?.userId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const id = dbManager.createBankCsvUpload({ ...req.body, user_id: userId });
@@ -687,7 +671,7 @@ app.post("/api/database/bank-csv", (req, res) => {
 app.get("/api/database/bank-csv/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const upload = dbManager.getBankCsvUploadById(id, userId);
@@ -703,7 +687,7 @@ app.get("/api/database/bank-csv/:id", (req, res) => {
 app.delete("/api/database/bank-csv/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const success = dbManager.deleteBankCsvUpload(id, userId);
@@ -719,7 +703,7 @@ app.delete("/api/database/bank-csv/:id", (req, res) => {
 app.put("/api/database/bank-csv/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(req, req.query.user_id || req.body.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id || req.body.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const { filename, content, size_bytes } = req.body || {};
@@ -743,7 +727,7 @@ app.put("/api/database/bank-csv/:id", (req, res) => {
 // GET /api/database/tricount/data - Récupérer toutes les données Tricount (dépenses, revenus, configs)
 app.get("/api/database/tricount/data", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     // Lecture strictement non destructive : une base vide ne doit jamais
@@ -764,7 +748,7 @@ app.get("/api/database/tricount/data", (req, res) => {
 app.post("/api/database/tricount/sync", (req, res) => {
   try {
     const { expenses, incomes, configs, userId: rawUserId } = req.body;
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     let expCount = 0;
@@ -818,7 +802,7 @@ app.post("/api/database/tricount/sync", (req, res) => {
 app.post("/api/database/tricount/expenses", (req, res) => {
   try {
     const { expense, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!expense) return res.status(400).json({ error: "Expense data required" });
@@ -847,7 +831,7 @@ app.post("/api/database/tricount/expenses", (req, res) => {
 app.delete("/api/database/tricount/expenses/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const success = dbManager.deleteTricountExpense(id, userId);
@@ -875,7 +859,7 @@ app.delete("/api/database/tricount/expenses/:id", (req, res) => {
 app.post("/api/database/tricount/incomes", (req, res) => {
   try {
     const { income, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!income) return res.status(400).json({ error: "Income data required" });
@@ -904,7 +888,7 @@ app.post("/api/database/tricount/incomes", (req, res) => {
 app.delete("/api/database/tricount/incomes/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const success = dbManager.deleteTricountIncome(id, userId);
@@ -932,7 +916,7 @@ app.delete("/api/database/tricount/incomes/:id", (req, res) => {
 app.post("/api/database/tricount/configs", (req, res) => {
   try {
     const { config, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!config) return res.status(400).json({ error: "Config data required" });
@@ -962,7 +946,7 @@ app.post("/api/database/tricount/configs", (req, res) => {
 // GET /api/database/savings/strategy - Récupérer la stratégie d'épargne
 app.get("/api/database/savings/strategy", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     let strategy = dbManager.getSavingsStrategy(userId);
@@ -987,7 +971,7 @@ app.get("/api/database/savings/strategy", (req, res) => {
 app.post("/api/database/savings/strategy", (req, res) => {
   try {
     const { strategy, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!strategy) return res.status(400).json({ error: "Strategy data required" });
@@ -1006,7 +990,7 @@ app.post("/api/database/savings/strategy", (req, res) => {
 // GET /api/database/savings/monthly - Récupérer les stratégies mensuelles
 app.get("/api/database/savings/monthly", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     let strategies = dbManager.getAllSavingsMonthlyStrategies(userId);
@@ -1031,7 +1015,7 @@ app.get("/api/database/savings/monthly", (req, res) => {
 app.post("/api/database/savings/monthly", (req, res) => {
   try {
     const { month, strategy, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!month || !strategy) return res.status(400).json({ error: "Month and strategy required" });
@@ -1052,7 +1036,7 @@ app.post("/api/database/savings/monthly", (req, res) => {
 app.post("/api/database/savings/monthly/batch", (req, res) => {
   try {
     const { strategies, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!strategies || typeof strategies !== "object") {
@@ -1075,7 +1059,7 @@ app.post("/api/database/savings/monthly/batch", (req, res) => {
 // GET /api/database/user-settings - Récupérer les paramètres utilisateur
 app.get("/api/database/user-settings", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     let settings = dbManager.getUserSettings(userId);
@@ -1102,7 +1086,7 @@ app.get("/api/database/user-settings", (req, res) => {
 app.post("/api/database/user-settings", (req, res) => {
   try {
     const { settings, userId: rawUserId } = req.body || {};
-    const userId = resolveUserId(req, rawUserId);
+    const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!settings) return res.status(400).json({ error: "Settings required" });
@@ -1125,7 +1109,7 @@ app.post("/api/database/user-settings", (req, res) => {
 // GET /api/database/wallets - Récupérer tous les wallets
 app.get("/api/database/wallets", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const wallets = dbManager.getAllWallets(userId);
@@ -1151,7 +1135,7 @@ app.get("/api/database/wallets", (req, res) => {
 // POST /api/database/wallets - Créer un wallet
 app.post("/api/database/wallets", (req, res) => {
   try {
-    const userId = resolveUserId(req, req.body?.user_id ?? req.body?.userId);
+    const userId = resolveRequestUserId(req, req.body?.user_id ?? req.body?.userId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const { assets, nfts, ...walletData } = req.body;
@@ -1192,7 +1176,7 @@ app.post("/api/database/wallets", (req, res) => {
 app.put("/api/database/wallets/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(
+    const userId = resolveRequestUserId(
       req,
       req.body?.user_id ?? req.body?.userId ?? req.query.user_id,
     );
@@ -1243,7 +1227,7 @@ app.put("/api/database/wallets/:id", (req, res) => {
 app.delete("/api/database/wallets/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const userId = resolveUserId(req, req.query.user_id);
+    const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     const existing = dbManager.getWalletById(id);
@@ -1274,7 +1258,7 @@ app.put("/api/database/wallets/:id/assets/:index/visibility", (req, res) => {
   try {
     const { id, index } = req.params;
     const { isHidden } = req.body;
-    const userId = resolveUserId(
+    const userId = resolveRequestUserId(
       req,
       req.body?.user_id ?? req.body?.userId ?? req.query.user_id,
     );
@@ -1312,7 +1296,7 @@ app.put("/api/database/wallets/:id/nfts/:index/visibility", (req, res) => {
   try {
     const { id, index } = req.params;
     const { isHidden } = req.body;
-    const userId = resolveUserId(
+    const userId = resolveRequestUserId(
       req,
       req.body?.user_id ?? req.body?.userId ?? req.query.user_id,
     );

@@ -131,20 +131,20 @@ const replyCryptoError = (res, error) => {
   return true;
 };
 
-const bodyUserId = (req) => {
-  const userId = resolveRequestUserId(
+const sessionUserId = (req, value) => {
+  requireSessionUserId(req);
+  const userId = resolveRequestUserId(req, value);
+  if (!userId) throw new HttpError(400, "user_id invalide");
+  return userId;
+};
+
+const bodyUserId = (req) =>
+  sessionUserId(
     req,
     req.body?.user_id ?? req.body?.userId ?? req.query.user_id,
   );
-  if (!userId) throw new HttpError(400, "user_id invalide");
-  return userId || requireSessionUserId(req);
-};
 
-const queryUserId = (req) => {
-  const userId = resolveRequestUserId(req, req.query.user_id);
-  if (!userId) throw new HttpError(400, "user_id invalide");
-  return userId || requireSessionUserId(req);
-};
+const queryUserId = (req) => sessionUserId(req, req.query.user_id);
 
 const buildPropertyAccountName = (property) =>
   property.name || property.address || "Bien immobilier";

@@ -43,7 +43,7 @@ const buildWalletPayload = () => ({
 });
 
 describe("santé du serveur", () => {
-  it("GET /api/test répond (et n'est plus un proxy Yahoo)", async () => {
+  it("GET /api/test répond avec une session (et n'est plus un proxy Yahoo)", async () => {
     const { status, body } = await apiJson<{ message: string; database: string }>(
       "/test",
     );
@@ -77,14 +77,14 @@ describe("sécurité", () => {
   });
 
   it("CORS : origine locale autorisée, origine externe refusée", async () => {
-    const allowed = await fetch(`${TEST_SERVER.baseUrl}/api/test`, {
+    const allowed = await fetch(`${TEST_SERVER.baseUrl}/api/health`, {
       headers: { Origin: "http://localhost:5173" },
     });
     expect(allowed.headers.get("access-control-allow-origin")).toBe(
       "http://localhost:5173",
     );
 
-    const denied = await fetch(`${TEST_SERVER.baseUrl}/api/test`, {
+    const denied = await fetch(`${TEST_SERVER.baseUrl}/api/health`, {
       headers: { Origin: "http://evil.example.com" },
     });
     expect(denied.status).toBe(200); // la requête aboutit mais sans entête CORS

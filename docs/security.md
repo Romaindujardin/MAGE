@@ -61,7 +61,7 @@ Pour désactiver Basic, il faut explicitement `REQUIRE_AUTH=false` et protéger 
 
 ## Autorisation
 
-Chaque route protégée exige une session valide. Le profil de la session est la source de vérité.
+Chaque route protégée exige une session valide. Le profil de la session est la source de vérité. Le contrôle de session s'applique sans tenir compte de la casse du chemin : `/API/...` et `/Api/...` sont protégés comme `/api/...`.
 
 - Un `user_id` fourni par le client doit correspondre à la session, sinon la réponse est `403 USER_MISMATCH`.
 - Les ressources sont filtrées par propriétaire en base.

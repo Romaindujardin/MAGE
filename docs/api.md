@@ -25,7 +25,6 @@ Routes publiques :
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Santé du serveur |
 | `GET` | `/healthz` | Sonde texte |
-| `GET` | `/api/test` | Test de disponibilité |
 | `POST` | `/api/csp-report` | Rapport CSP |
 | `GET` | `/api/mage/auth/status` | État d'un profil |
 | `POST` | `/api/mage/auth/setup` | Création de profil |
@@ -33,6 +32,8 @@ Routes publiques :
 | `GET` | `/api/mage/auth/me` | Session courante |
 | `POST` | `/api/mage/auth/logout` | Déconnexion |
 | `GET` | `/api/mage/connections/enable-banking/callback` | Retour OAuth |
+
+`/api/test` n'est pas public : il exige une session comme les autres routes protégées. Le contrôle de session ne tient pas compte de la casse du chemin (`/API/...` et `/Api/...` sont protégés comme `/api/...`).
 
 ## Format des erreurs
 

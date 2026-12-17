@@ -191,6 +191,13 @@ describe("E-2 — synchronisation crypto fail-closed", () => {
     const db = createMemoryDb();
     const app = express();
     app.use(express.json());
+    // Reproduit la session authentifiée posée par server.js : sans elle, la
+    // résolution du profil est fail-closed et la route répond 401.
+    app.use((req, res, next) => {
+      void res;
+      req.sessionUser = "CryptoCreateFailure";
+      next();
+    });
     app.use(
       "/api/mage",
       createMageRouter({ db }),
