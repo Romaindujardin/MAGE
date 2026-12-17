@@ -19,6 +19,68 @@ import {
   calculateHouseholdSummary,
 } from "./savingsStorage";
 import { API_BASE as ROOT_API_BASE } from "./apiBase";
+import {
+  allocateCents,
+  fromCents,
+  mulRatioCents,
+  percentOfCents,
+  roundDivide,
+  toCents,
+} from "./decimal";
+
+const safeToCents = (value: unknown): bigint => {
+  const numeric = typeof value === "number" ? value : Number(value ?? 0);
+  if (!Number.isFinite(numeric)) return 0n;
+  try {
+    return toCents(numeric);
+  } catch {
+    return 0n;
+  }
+};
+
+const sumExpenseCents = (items: Array<{ amount?: number }>): bigint =>
+  items.reduce((sum, item) => sum + safeToCents(item.amount), 0n);
+
+const plannedPocketCents = (
+  pocket: SavingsStrategy["pockets"][number],
+  referenceIncomeCents: bigint,
+): bigint => {
+  if (pocket.ownership === "dossier") {
+    const method = pocket.splitMethod || "custom";
+    if (method === "50_50" || method === "proportional") {
+      const val = Number(pocket.allocationValue) || 0;
+      if (pocket.allocationType === "percent") {
+        return percentOfCents(referenceIncomeCents, val);
+      }
+      if (val > 0) return toCents(val);
+    }
+    return (
+      safeToCents(Number(pocket.person1Amount) || 0) +
+      safeToCents(Number(pocket.person2Amount) || 0)
+    );
+  }
+  const val = Number(pocket.allocationValue) || 0;
+  if (pocket.allocationType === "percent") {
+    return percentOfCents(referenceIncomeCents, val);
+  }
+  return safeToCents(val);
+};
+
+const minCents = (left: bigint, right: bigint): bigint =>
+  left < right ? left : right;
+
+const splitByRatio = (
+  amountCents: bigint,
+  numerator: bigint,
+  denominator: bigint,
+): [bigint, bigint] => {
+  if (numerator <= 0n) return [0n, amountCents];
+  if (denominator <= 0n || numerator >= denominator) {
+    return [amountCents, 0n];
+  }
+  const first = mulRatioCents(amountCents, numerator, denominator);
+  return [first, amountCents - first];
+};
 
 export type {
   TricountExpense,
@@ -353,8 +415,15 @@ export const buildSettlementExpense = (
   input: TricountSettlementInput,
 ): TricountExpense | null => {
   const rawAmount = Number(input.amount);
-  const amount = Math.round(rawAmount * 100) / 100;
-  if (!Number.isFinite(amount) || amount <= 0) return null;
+  if (!Number.isFinite(rawAmount)) return null;
+  let amountCents: bigint;
+  try {
+    amountCents = toCents(rawAmount);
+  } catch {
+    return null;
+  }
+  if (amountCents <= 0n) return null;
+  const amount = fromCents(amountCents);
   if (input.debtor === input.creditor) return null;
 
   const month = (input.month || "").trim();
@@ -641,104 +710,106 @@ export const calculateTricountBalance = (
 ): TricountBalanceSummary => {
   const isSolo = householdConfig?.enabled === false;
 
-  let totalSpent = 0;
-  let totalP1Paid = 0;
-  let totalP2Paid = 0;
-  let p1ShouldPay = 0;
-  let p2ShouldPay = 0;
-  let p1PersonalSpent = 0;
-  let p2PersonalSpent = 0;
+  let totalSpentCents = 0n;
+  let totalP1PaidCents = 0n;
+  let totalP2PaidCents = 0n;
+  let p1ShouldPayCents = 0n;
+  let p2ShouldPayCents = 0n;
+  let p1PersonalSpentCents = 0n;
+  let p2PersonalSpentCents = 0n;
   let sharedExpensesCount = 0;
 
   if (isSolo) {
-    for (const exp of expenses) {
-      const amt = exp.amount || 0;
-      totalSpent += amt;
-      totalP1Paid += amt;
-      p1ShouldPay += amt;
-      p1PersonalSpent += amt;
-    }
-
+    totalSpentCents = sumExpenseCents(expenses);
     return {
-      totalSpent: Math.round(totalSpent * 100) / 100,
-      totalP1Paid: Math.round(totalP1Paid * 100) / 100,
+      totalSpent: fromCents(totalSpentCents),
+      totalP1Paid: fromCents(totalSpentCents),
       totalP2Paid: 0,
-      p1ShouldPay: Math.round(totalSpent * 100) / 100,
+      p1ShouldPay: fromCents(totalSpentCents),
       p2ShouldPay: 0,
       debtor: "none",
       creditor: "none",
       transferAmount: 0,
       sharedExpensesCount: 0,
-      p1PersonalSpent: Math.round(totalSpent * 100) / 100,
+      p1PersonalSpent: fromCents(totalSpentCents),
       p2PersonalSpent: 0,
     };
   }
 
-  const totalIncome = p1Income + p2Income || 1;
-  const p1Ratio = p1Income / totalIncome;
-  const p2Ratio = p2Income / totalIncome;
+  const p1IncomeCents = safeToCents(p1Income);
+  const p2IncomeCents = safeToCents(p2Income);
+  const totalIncomeCents =
+    p1IncomeCents + p2IncomeCents > 0n
+      ? p1IncomeCents + p2IncomeCents
+      : 1n;
 
   for (const exp of expenses) {
-    const amt = exp.amount || 0;
-    totalSpent += amt;
+    const amt = safeToCents(exp.amount);
+    totalSpentCents += amt;
 
     if (exp.payerPersonId === "person1") {
-      totalP1Paid += amt;
+      totalP1PaidCents += amt;
     } else {
-      totalP2Paid += amt;
+      totalP2PaidCents += amt;
     }
 
     if (exp.splitMethod === "100_person1") {
-      p1ShouldPay += amt;
-      p1PersonalSpent += amt;
+      p1ShouldPayCents += amt;
+      p1PersonalSpentCents += amt;
     } else if (exp.splitMethod === "100_person2") {
-      p2ShouldPay += amt;
-      p2PersonalSpent += amt;
+      p2ShouldPayCents += amt;
+      p2PersonalSpentCents += amt;
     } else if (exp.splitMethod === "proportional") {
       sharedExpensesCount++;
-      p1ShouldPay += amt * p1Ratio;
-      p2ShouldPay += amt * p2Ratio;
+      const [p1Share, p2Share] = splitByRatio(
+        amt,
+        p1IncomeCents,
+        totalIncomeCents,
+      );
+      p1ShouldPayCents += p1Share;
+      p2ShouldPayCents += p2Share;
     } else {
       // "50_50" par défaut pour les dépenses partagées
       sharedExpensesCount++;
-      p1ShouldPay += amt * 0.5;
-      p2ShouldPay += amt * 0.5;
+      const p1Share = roundDivide(amt, 2n);
+      p1ShouldPayCents += p1Share;
+      p2ShouldPayCents += amt - p1Share;
     }
   }
 
   // Équilibrage : Person 1 net = total payé - part due
-  const p1Net = totalP1Paid - p1ShouldPay;
+  const p1NetCents = totalP1PaidCents - p1ShouldPayCents;
 
   let debtor: "person1" | "person2" | "none" = "none";
   let creditor: "person1" | "person2" | "none" = "none";
-  let transferAmount = 0;
+  let transferAmountCents = 0n;
 
-  if (Math.abs(p1Net) > 0.005) {
-    if (p1Net > 0) {
+  if (p1NetCents !== 0n) {
+    if (p1NetCents > 0n) {
       // P1 a trop payé, P2 lui doit
       debtor = "person2";
       creditor = "person1";
-      transferAmount = Math.round(p1Net * 100) / 100;
+      transferAmountCents = p1NetCents;
     } else {
       // P2 a trop payé, P1 lui doit
       debtor = "person1";
       creditor = "person2";
-      transferAmount = Math.round(Math.abs(p1Net) * 100) / 100;
+      transferAmountCents = -p1NetCents;
     }
   }
 
   return {
-    totalSpent: Math.round(totalSpent * 100) / 100,
-    totalP1Paid: Math.round(totalP1Paid * 100) / 100,
-    totalP2Paid: Math.round(totalP2Paid * 100) / 100,
-    p1ShouldPay: Math.round(p1ShouldPay * 100) / 100,
-    p2ShouldPay: Math.round(p2ShouldPay * 100) / 100,
+    totalSpent: fromCents(totalSpentCents),
+    totalP1Paid: fromCents(totalP1PaidCents),
+    totalP2Paid: fromCents(totalP2PaidCents),
+    p1ShouldPay: fromCents(p1ShouldPayCents),
+    p2ShouldPay: fromCents(p2ShouldPayCents),
     debtor,
     creditor,
-    transferAmount,
+    transferAmount: fromCents(transferAmountCents),
     sharedExpensesCount,
-    p1PersonalSpent: Math.round(p1PersonalSpent * 100) / 100,
-    p2PersonalSpent: Math.round(p2PersonalSpent * 100) / 100,
+    p1PersonalSpent: fromCents(p1PersonalSpentCents),
+    p2PersonalSpent: fromCents(p2PersonalSpentCents),
   };
 };
 
@@ -751,44 +822,45 @@ export const calculateMonthlyBudgetSummary = (
   const monthlyIncomes = getIncomesForMonth(monthKey);
 
   const isSolo = strategy.household?.enabled === false;
-  let p1Income = 0;
-  let p2Income = 0;
+  let p1IncomeCents = 0n;
+  let p2IncomeCents = 0n;
 
   if (monthlyIncomes.length > 0) {
     if (isSolo) {
-      p1Income = monthlyIncomes.reduce((sum, i) => sum + (i.amount || 0), 0);
-      p2Income = 0;
+      p1IncomeCents = monthlyIncomes.reduce(
+        (sum, income) => sum + safeToCents(income.amount),
+        0n,
+      );
     } else {
-      const p1Direct = monthlyIncomes
+      const p1DirectCents = monthlyIncomes
         .filter((i) => (i.beneficiaryPersonId || "person1") === "person1")
-        .reduce((sum, i) => sum + (i.amount || 0), 0);
-      const p2Direct = monthlyIncomes
+        .reduce((sum, i) => sum + safeToCents(i.amount), 0n);
+      const p2DirectCents = monthlyIncomes
         .filter((i) => i.beneficiaryPersonId === "person2")
-        .reduce((sum, i) => sum + (i.amount || 0), 0);
-      const shared = monthlyIncomes
+        .reduce((sum, i) => sum + safeToCents(i.amount), 0n);
+      const sharedCents = monthlyIncomes
         .filter((i) => i.beneficiaryPersonId === "shared")
-        .reduce((sum, i) => sum + (i.amount || 0), 0);
-
-      p1Income = p1Direct + shared * 0.5;
-      p2Income = p2Direct + shared * 0.5;
+        .reduce((sum, i) => sum + safeToCents(i.amount), 0n);
+      const [p1SharedCents, p2SharedCents] = allocateCents(sharedCents, [1n, 1n]);
+      p1IncomeCents = p1DirectCents + p1SharedCents;
+      p2IncomeCents = p2DirectCents + p2SharedCents;
     }
-  } else {
-    // Si aucune opération de revenu n'est enregistrée pour ce mois-ci,
-    // les revenus réels perçus sont strictement de 0 €
-    p1Income = 0;
-    p2Income = 0;
   }
 
-  const totalIncome = Math.round((p1Income + p2Income) * 100) / 100;
+  const totalIncomeCents = p1IncomeCents + p2IncomeCents;
+  const p1Income = fromCents(p1IncomeCents);
+  const p2Income = fromCents(p2IncomeCents);
 
   // Référence de revenus pour les cibles théoriques de la stratégie (plannedAmount)
   const plannedStrategyIncome = getTotalMonthlyIncome(strategy.incomes || []);
-  const referenceIncomeForPlan =
-    plannedStrategyIncome > 0
-      ? plannedStrategyIncome
-      : totalIncome > 0
-        ? totalIncome
-        : 1;
+  const plannedStrategyIncomeCents = safeToCents(plannedStrategyIncome);
+  const referenceIncomeCents =
+    plannedStrategyIncomeCents > 0n
+      ? plannedStrategyIncomeCents
+              : totalIncomeCents > 0n
+          ? totalIncomeCents
+          : 100n;
+
 
   const balance = calculateTricountBalance(
     expenses,
@@ -805,19 +877,16 @@ export const calculateMonthlyBudgetSummary = (
   // capacité d'épargne du créancier, qui reçoit pourtant l'argent.
   const budgetExpenses = expenses.filter((e) => !isSettlementExpense(e));
 
-  const p1BudgetPaid =
-    Math.round(
-      budgetExpenses
-        .filter((e) => e.payerPersonId === "person1")
-        .reduce((sum, e) => sum + (e.amount || 0), 0) * 100,
-    ) / 100;
-  const p2BudgetPaid = isSolo
-    ? 0
-    : Math.round(
-        budgetExpenses
-          .filter((e) => e.payerPersonId === "person2")
-          .reduce((sum, e) => sum + (e.amount || 0), 0) * 100,
-      ) / 100;
+  const p1BudgetPaidCents = budgetExpenses
+    .filter((e) => e.payerPersonId === "person1")
+    .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
+  const p2BudgetPaidCents = isSolo
+    ? 0n
+    : budgetExpenses
+        .filter((e) => e.payerPersonId === "person2")
+        .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
+  const p1BudgetPaid = fromCents(p1BudgetPaidCents);
+  const p2BudgetPaid = fromCents(p2BudgetPaidCents);
 
   const livingExpensesList = budgetExpenses.filter((e) => {
     const pocket = strategy.pockets.find((p) => p.id === e.pocketId);
@@ -835,41 +904,39 @@ export const calculateMonthlyBudgetSummary = (
     return isPlacementPocket(pocket);
   });
 
-  const totalLivingExpenses = livingExpensesList.reduce(
-    (sum, e) => sum + (e.amount || 0),
-    0,
-  );
-  const totalPlacements = placementExpensesList.reduce(
-    (sum, e) => sum + (e.amount || 0),
-    0,
-  );
+  const totalLivingExpensesCents = sumExpenseCents(livingExpensesList);
+  const totalPlacementsCents = sumExpenseCents(placementExpensesList);
 
   // 2. Capacité d'épargne réelle dégagée (Revenus réels - Dépenses réelles de vie)
-  const realSavingsAmount =
-    Math.round((totalIncome - totalLivingExpenses) * 100) / 100;
+  const realSavingsAmountCents =
+    totalIncomeCents - totalLivingExpensesCents;
+  const realSavingsAmount = fromCents(realSavingsAmountCents);
   const realSavingsRate =
-    totalIncome > 0
-      ? Math.round((realSavingsAmount / totalIncome) * 1000) / 10
+    totalIncomeCents > 0n
+      ? Number(
+          roundDivide(realSavingsAmountCents * 1000n, totalIncomeCents),
+        ) / 10
       : 0;
 
   // 3. Reste non encore placé (Cash libre sur le compte courant)
-  const unplacedSavings =
-    Math.round((realSavingsAmount - totalPlacements) * 100) / 100;
+  const unplacedSavingsCents =
+    realSavingsAmountCents - totalPlacementsCents;
+  const unplacedSavings = fromCents(unplacedSavingsCents);
 
   // 4. Poches de dépenses de vie
   const expensePockets = strategy.pockets.filter((p) => !isPlacementPocket(p));
   const expenseComparisons: MonthlyPocketComparison[] = expensePockets.map(
     (pocket) => {
-      const planned = getPocketMonthlyAmount(pocket, referenceIncomeForPlan);
-      const spentInPocket = livingExpensesList
-        .filter((e) => e.pocketId === pocket.id)
-        .reduce((sum, e) => sum + (e.amount || 0), 0);
+      const plannedCents = plannedPocketCents(pocket, referenceIncomeCents);
+      const spentInPocketCents = sumExpenseCents(
+        livingExpensesList.filter((e) => e.pocketId === pocket.id),
+      );
 
-      const diff = planned - spentInPocket;
+      const diffCents = plannedCents - spentInPocketCents;
       const status: "under_budget" | "over_budget" | "exact" =
-        Math.abs(diff) < 0.5
+        (diffCents < 0n ? -diffCents : diffCents) < 50n
           ? "exact"
-          : diff > 0
+          : diffCents > 0n
             ? "under_budget"
             : "over_budget";
 
@@ -880,25 +947,25 @@ export const calculateMonthlyBudgetSummary = (
         pocketType: "expense",
         color: pocket.color,
         ownership: pocket.ownership,
-        plannedAmount: Math.round(planned * 100) / 100,
-        realSpent: Math.round(spentInPocket * 100) / 100,
-        difference: Math.round(diff * 100) / 100,
+        plannedAmount: fromCents(plannedCents),
+        realSpent: fromCents(spentInPocketCents),
+        difference: fromCents(diffCents),
         status,
       };
     },
   );
 
   // Dépenses de vie non classées
-  const unclassifiedLivingSpent = livingExpensesList
-    .filter(
+  const unclassifiedLivingSpentCents = sumExpenseCents(
+    livingExpensesList.filter(
       (e) =>
         !e.pocketId ||
         e.pocketId === "unallocated" ||
         !strategy.pockets.some((p) => p.id === e.pocketId),
-    )
-    .reduce((sum, e) => sum + (e.amount || 0), 0);
+    ),
+  );
 
-  if (unclassifiedLivingSpent > 0) {
+  if (unclassifiedLivingSpentCents > 0n) {
     expenseComparisons.push({
       pocketId: "unallocated",
       pocketName: "Autres dépenses / Non classé",
@@ -906,8 +973,8 @@ export const calculateMonthlyBudgetSummary = (
       pocketType: "expense",
       color: "#94a3b8",
       plannedAmount: 0,
-      realSpent: Math.round(unclassifiedLivingSpent * 100) / 100,
-      difference: Math.round(-unclassifiedLivingSpent * 100) / 100,
+      realSpent: fromCents(unclassifiedLivingSpentCents),
+      difference: fromCents(-unclassifiedLivingSpentCents),
       status: "over_budget",
     });
   }
@@ -919,102 +986,120 @@ export const calculateMonthlyBudgetSummary = (
   const plannedHousehold = calculateHouseholdSummary(strategy);
 
   // Quote-part des dépenses de vie réelles dues par chaque personne
-  let p1LivingDue = 0;
-  let p2LivingDue = 0;
+  let p1LivingDueCents = 0n;
+  let p2LivingDueCents = 0n;
 
-  const realIncomeSum = p1Income + p2Income;
-  const plannedP1Income = plannedHousehold.p1.monthlyIncome || 0;
-  const plannedP2Income = plannedHousehold.p2.monthlyIncome || 0;
-  const plannedSum = plannedP1Income + plannedP2Income;
-  const fallbackRatio = plannedSum > 0 ? plannedP1Income / plannedSum : 0.5;
-  const defaultP1Ratio =
-    realIncomeSum > 0 ? p1Income / realIncomeSum : fallbackRatio;
+  const plannedP1IncomeCents = safeToCents(
+    plannedHousehold.p1.monthlyIncome || 0,
+  );
+  const plannedP2IncomeCents = safeToCents(
+    plannedHousehold.p2.monthlyIncome || 0,
+  );
+  const plannedSumCents = plannedP1IncomeCents + plannedP2IncomeCents;
+  const fallbackRatio =
+    plannedSumCents > 0n
+      ? { numerator: plannedP1IncomeCents, denominator: plannedSumCents }
+      : { numerator: 1n, denominator: 2n };
+  const defaultRatio =
+    totalIncomeCents > 0n
+      ? { numerator: p1IncomeCents, denominator: totalIncomeCents }
+      : fallbackRatio;
 
   for (const exp of livingExpensesList) {
-    const amt = exp.amount || 0;
+    const amtCents = safeToCents(exp.amount);
     if (isSolo) {
-      p1LivingDue += amt;
+      p1LivingDueCents += amtCents;
     } else if (exp.splitMethod === "100_person1") {
-      p1LivingDue += amt;
+      p1LivingDueCents += amtCents;
     } else if (exp.splitMethod === "100_person2") {
-      p2LivingDue += amt;
+      p2LivingDueCents += amtCents;
     } else if (exp.splitMethod === "proportional") {
-      p1LivingDue += amt * defaultP1Ratio;
-      p2LivingDue += amt * (1 - defaultP1Ratio);
+      const [p1Share, p2Share] = splitByRatio(
+        amtCents,
+        defaultRatio.numerator,
+        defaultRatio.denominator,
+      );
+      p1LivingDueCents += p1Share;
+      p2LivingDueCents += p2Share;
     } else {
       // 50_50 par défaut pour les charges communes
-      p1LivingDue += amt * 0.5;
-      p2LivingDue += amt * 0.5;
+      const p1Share = roundDivide(amtCents, 2n);
+      p1LivingDueCents += p1Share;
+      p2LivingDueCents += amtCents - p1Share;
     }
   }
-  p1LivingDue = Math.round(p1LivingDue * 100) / 100;
-  p2LivingDue = Math.round(p2LivingDue * 100) / 100;
+  const p1LivingDue = fromCents(p1LivingDueCents);
+  const p2LivingDue = fromCents(p2LivingDueCents);
 
   // Capacité réelle d'épargne dégagée par personne (Revenus personnels - quote-part des dépenses réelles de vie)
-  const p1SavingsAmount = Math.round((p1Income - p1LivingDue) * 100) / 100;
-  const p2SavingsAmount = isSolo
-    ? 0
-    : Math.round((p2Income - p2LivingDue) * 100) / 100;
+  const p1SavingsAmountCents = p1IncomeCents - p1LivingDueCents;
+  const p2SavingsAmountCents = isSolo
+    ? 0n
+    : p2IncomeCents - p2LivingDueCents;
+  const p1SavingsAmount = fromCents(p1SavingsAmountCents);
+  const p2SavingsAmount = fromCents(p2SavingsAmountCents);
 
   // Capacité nette réelle disponible de chacun avant épargne / placements
-  const p1RealNet = Math.max(
-    0,
-    Math.round((p1Income - p1LivingDue) * 100) / 100,
-  );
-  const p2RealNet = isSolo
-    ? 0
-    : Math.max(0, Math.round((p2Income - p2LivingDue) * 100) / 100);
-  const totalRealNet = Math.round((p1RealNet + p2RealNet) * 100) / 100;
+  const p1RealNetCents =
+    p1SavingsAmountCents > 0n ? p1SavingsAmountCents : 0n;
+  const p2RealNetCents = isSolo
+    ? 0n
+    : p2SavingsAmountCents > 0n
+      ? p2SavingsAmountCents
+      : 0n;
+  const totalRealNetCents = p1RealNetCents + p2RealNetCents;
 
   const placementComparisons: MonthlyPocketComparison[] = placementPockets.map(
     (pocket) => {
       // Référence planifiée de la stratégie
       const planBreakdown = plannedHousehold.pocketBreakdowns[pocket.id];
-      const p1Planned = isSolo
-        ? (planBreakdown?.monthlyAmount ?? 0)
-        : (planBreakdown?.paidByP1 ?? 0);
-      const p2Planned = isSolo ? 0 : (planBreakdown?.paidByP2 ?? 0);
-      const plannedAmount = Math.round((p1Planned + p2Planned) * 100) / 100;
+      const p1PlannedCents = safeToCents(
+        isSolo ? planBreakdown?.monthlyAmount ?? 0 : planBreakdown?.paidByP1 ?? 0,
+      );
+      const p2PlannedCents = isSolo
+        ? 0n
+        : safeToCents(planBreakdown?.paidByP2 ?? 0);
+      const plannedAmountCents = p1PlannedCents + p2PlannedCents;
 
-      let p1Allocated = 0;
-      let p2Allocated = 0;
+      let p1AllocatedCents = 0n;
+      let p2AllocatedCents = 0n;
       let splitRuleLabel = "50/50";
 
       if (isSolo) {
         splitRuleLabel = "Solo";
         if (pocket.allocationType === "percent") {
           const pct = Number(pocket.allocationValue) || 0;
-          p1Allocated = Math.round(p1RealNet * (pct / 100) * 100) / 100;
+          p1AllocatedCents = percentOfCents(p1RealNetCents, pct);
         } else {
-          p1Allocated = Math.min(p1RealNet, p1Planned);
+          p1AllocatedCents = minCents(p1RealNetCents, p1PlannedCents);
         }
-        p2Allocated = 0;
+        p2AllocatedCents = 0n;
       } else {
         if (pocket.allocationType === "percent") {
           const pct = Number(pocket.allocationValue) || 0;
           splitRuleLabel = `${pct}% net`;
 
           if (pocket.ownership === "person1") {
-            p1Allocated = Math.round(p1RealNet * (pct / 100) * 100) / 100;
-            p2Allocated = 0;
+            p1AllocatedCents = percentOfCents(p1RealNetCents, pct);
+            p2AllocatedCents = 0n;
           } else if (pocket.ownership === "person2") {
-            p1Allocated = 0;
-            p2Allocated = Math.round(p2RealNet * (pct / 100) * 100) / 100;
+            p1AllocatedCents = 0n;
+            p2AllocatedCents = percentOfCents(p2RealNetCents, pct);
           } else {
             // shared ou dossier : chacun alloue son % sur son reste net disponible personnel
-            p1Allocated = Math.round(p1RealNet * (pct / 100) * 100) / 100;
-            p2Allocated = Math.round(p2RealNet * (pct / 100) * 100) / 100;
+            p1AllocatedCents = percentOfCents(p1RealNetCents, pct);
+            p2AllocatedCents = percentOfCents(p2RealNetCents, pct);
           }
         } else {
           // allocationType === "fixed"
           if (pocket.ownership === "person1") {
             splitRuleLabel = strategy.household?.person1?.name || "Personne 1";
-            p1Allocated = Math.min(p1RealNet, p1Planned);
-            p2Allocated = 0;
+            p1AllocatedCents = minCents(p1RealNetCents, p1PlannedCents);
+            p2AllocatedCents = 0n;
           } else if (pocket.ownership === "person2") {
             splitRuleLabel = strategy.household?.person2?.name || "Personne 2";
-            p1Allocated = 0;
-            p2Allocated = Math.min(p2RealNet, p2Planned);
+            p1AllocatedCents = 0n;
+            p2AllocatedCents = minCents(p2RealNetCents, p2PlannedCents);
           } else if (pocket.ownership === "dossier") {
             splitRuleLabel =
               pocket.splitMethod === "50_50"
@@ -1022,72 +1107,76 @@ export const calculateMonthlyBudgetSummary = (
                 : pocket.splitMethod === "proportional"
                   ? "Prorata"
                   : "Dossier";
-            p1Allocated = Math.min(p1RealNet, p1Planned);
-            p2Allocated = Math.min(p2RealNet, p2Planned);
+            p1AllocatedCents = minCents(p1RealNetCents, p1PlannedCents);
+            p2AllocatedCents = minCents(p2RealNetCents, p2PlannedCents);
           } else {
             // shared
             if (pocket.splitMethod === "50_50") {
               splitRuleLabel = "50/50";
-              const half = Math.round(plannedAmount * 0.5 * 100) / 100;
-              p1Allocated = Math.min(p1RealNet, half);
-              p2Allocated = Math.min(p2RealNet, half);
+              const half = roundDivide(plannedAmountCents, 2n);
+              p1AllocatedCents = minCents(p1RealNetCents, half);
+              p2AllocatedCents = minCents(
+                p2RealNetCents,
+                plannedAmountCents - half,
+              );
             } else {
               splitRuleLabel = "Prorata";
-              const r1 =
-                totalRealNet > 0 ? p1RealNet / totalRealNet : defaultP1Ratio;
-              p1Allocated = Math.min(
-                p1RealNet,
-                Math.round(plannedAmount * r1 * 100) / 100,
+              const ratio =
+                totalRealNetCents > 0n
+                  ? {
+                      numerator: p1RealNetCents,
+                      denominator: totalRealNetCents,
+                    }
+                  : defaultRatio;
+              const [p1Cap, p2Cap] = splitByRatio(
+                plannedAmountCents,
+                ratio.numerator,
+                ratio.denominator,
               );
-              p2Allocated = Math.min(
-                p2RealNet,
-                Math.round(plannedAmount * (1 - r1) * 100) / 100,
-              );
+              p1AllocatedCents = minCents(p1RealNetCents, p1Cap);
+              p2AllocatedCents = minCents(p2RealNetCents, p2Cap);
             }
           }
         }
       }
 
-      const allocatedFromReal =
-        Math.round((p1Allocated + p2Allocated) * 100) / 100;
+      const allocatedFromRealCents = p1AllocatedCents + p2AllocatedCents;
 
       // Déjà placé par personne dans cette poche
-      const p1Placed = placementExpensesList
+      const p1PlacedCents = placementExpensesList
         .filter(
           (e) =>
             e.pocketId === pocket.id &&
             (e.payerPersonId === "person1" || (!e.payerPersonId && isSolo)),
         )
-        .reduce((sum, e) => sum + (e.amount || 0), 0);
-      const p2Placed = isSolo
-        ? 0
+        .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
+      const p2PlacedCents = isSolo
+        ? 0n
         : placementExpensesList
             .filter(
               (e) => e.pocketId === pocket.id && e.payerPersonId === "person2",
             )
-            .reduce((sum, e) => sum + (e.amount || 0), 0);
+            .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
 
-      const p1PlacedRound = Math.round(p1Placed * 100) / 100;
-      const p2PlacedRound = Math.round(p2Placed * 100) / 100;
-      const placedInPocket =
-        Math.round((p1PlacedRound + p2PlacedRound) * 100) / 100;
+      const placedInPocketCents = p1PlacedCents + p2PlacedCents;
 
       // Reste à placer par personne
-      const p1Remaining = Math.max(
-        0,
-        Math.round((p1Allocated - p1PlacedRound) * 100) / 100,
-      );
-      const p2Remaining = isSolo
-        ? 0
-        : Math.max(0, Math.round((p2Allocated - p2PlacedRound) * 100) / 100);
-      const remainingToPlace =
-        Math.round((p1Remaining + p2Remaining) * 100) / 100;
+      const p1RemainingCents =
+        p1AllocatedCents > p1PlacedCents
+          ? p1AllocatedCents - p1PlacedCents
+          : 0n;
+      const p2RemainingCents = isSolo
+        ? 0n
+        : p2AllocatedCents > p2PlacedCents
+          ? p2AllocatedCents - p2PlacedCents
+          : 0n;
+      const remainingToPlaceCents = p1RemainingCents + p2RemainingCents;
 
-      const diff = Math.round((allocatedFromReal - placedInPocket) * 100) / 100;
+      const diffCents = allocatedFromRealCents - placedInPocketCents;
       const status: "under_budget" | "over_budget" | "exact" =
-        Math.abs(diff) < 0.5
+        (diffCents < 0n ? -diffCents : diffCents) < 50n
           ? "exact"
-          : diff > 0
+          : diffCents > 0n
             ? "under_budget"
             : "over_budget";
 
@@ -1098,36 +1187,36 @@ export const calculateMonthlyBudgetSummary = (
         pocketType: "placement",
         color: pocket.color,
         ownership: pocket.ownership,
-        plannedAmount,
-        allocatedFromReal,
-        realSpent: placedInPocket,
-        difference: diff,
-        remainingToPlace,
+        plannedAmount: fromCents(plannedAmountCents),
+        allocatedFromReal: fromCents(allocatedFromRealCents),
+        realSpent: fromCents(placedInPocketCents),
+        difference: fromCents(diffCents),
+        remainingToPlace: fromCents(remainingToPlaceCents),
         status,
-        p1Planned,
-        p2Planned,
-        p1Allocated,
-        p2Allocated,
-        p1Placed: p1PlacedRound,
-        p2Placed: p2PlacedRound,
-        p1Remaining,
-        p2Remaining,
+        p1Planned: fromCents(p1PlannedCents),
+        p2Planned: fromCents(p2PlannedCents),
+        p1Allocated: fromCents(p1AllocatedCents),
+        p2Allocated: fromCents(p2AllocatedCents),
+        p1Placed: fromCents(p1PlacedCents),
+        p2Placed: fromCents(p2PlacedCents),
+        p1Remaining: fromCents(p1RemainingCents),
+        p2Remaining: fromCents(p2RemainingCents),
         splitRuleLabel,
       };
     },
   );
 
-  const unclassifiedPlaced = placementExpensesList
-    .filter(
+  const unclassifiedPlacedCents = sumExpenseCents(
+    placementExpensesList.filter(
       (e) =>
         !e.pocketId ||
         e.pocketId === "unallocated" ||
         !strategy.pockets.some((p) => p.id === e.pocketId),
-    )
-    .reduce((sum, e) => sum + (e.amount || 0), 0);
+    ),
+  );
 
-  if (unclassifiedPlaced > 0) {
-    const p1UnclassPlaced = placementExpensesList
+  if (unclassifiedPlacedCents > 0n) {
+    const p1UnclassPlacedCents = placementExpensesList
       .filter(
         (e) =>
           (!e.pocketId ||
@@ -1135,9 +1224,9 @@ export const calculateMonthlyBudgetSummary = (
             !strategy.pockets.some((p) => p.id === e.pocketId)) &&
           (e.payerPersonId === "person1" || (!e.payerPersonId && isSolo)),
       )
-      .reduce((sum, e) => sum + (e.amount || 0), 0);
-    const p2UnclassPlaced = isSolo
-      ? 0
+      .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
+    const p2UnclassPlacedCents = isSolo
+      ? 0n
       : placementExpensesList
           .filter(
             (e) =>
@@ -1146,7 +1235,7 @@ export const calculateMonthlyBudgetSummary = (
                 !strategy.pockets.some((p) => p.id === e.pocketId)) &&
               e.payerPersonId === "person2",
           )
-          .reduce((sum, e) => sum + (e.amount || 0), 0);
+          .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
 
     placementComparisons.push({
       pocketId: "unallocated_placement",
@@ -1156,65 +1245,56 @@ export const calculateMonthlyBudgetSummary = (
       color: "#94a3b8",
       plannedAmount: 0,
       allocatedFromReal: 0,
-      realSpent: Math.round(unclassifiedPlaced * 100) / 100,
-      difference: Math.round(-unclassifiedPlaced * 100) / 100,
+      realSpent: fromCents(unclassifiedPlacedCents),
+      difference: fromCents(-unclassifiedPlacedCents),
       remainingToPlace: 0,
       status: "over_budget",
       p1Planned: 0,
       p2Planned: 0,
       p1Allocated: 0,
       p2Allocated: 0,
-      p1Placed: Math.round(p1UnclassPlaced * 100) / 100,
-      p2Placed: Math.round(p2UnclassPlaced * 100) / 100,
+      p1Placed: fromCents(p1UnclassPlacedCents),
+      p2Placed: fromCents(p2UnclassPlacedCents),
       p1Remaining: 0,
       p2Remaining: 0,
       splitRuleLabel: "Non classé",
     });
   }
 
-  const p1TotalAllocated =
-    Math.round(
-      placementComparisons.reduce((sum, c) => sum + (c.p1Allocated || 0), 0) *
-        100,
-    ) / 100;
-  const p2TotalAllocated =
-    Math.round(
-      placementComparisons.reduce((sum, c) => sum + (c.p2Allocated || 0), 0) *
-        100,
-    ) / 100;
-  const p1TotalPlaced =
-    Math.round(
-      placementComparisons.reduce((sum, c) => sum + (c.p1Placed || 0), 0) * 100,
-    ) / 100;
-  const p2TotalPlaced =
-    Math.round(
-      placementComparisons.reduce((sum, c) => sum + (c.p2Placed || 0), 0) * 100,
-    ) / 100;
-  const p1TotalRemaining =
-    Math.round(
-      placementComparisons.reduce((sum, c) => sum + (c.p1Remaining || 0), 0) *
-        100,
-    ) / 100;
-  const p2TotalRemaining =
-    Math.round(
-      placementComparisons.reduce((sum, c) => sum + (c.p2Remaining || 0), 0) *
-        100,
-    ) / 100;
+  const sumComparisonField = (
+    field:
+      | "p1Allocated"
+      | "p2Allocated"
+      | "p1Placed"
+      | "p2Placed"
+      | "p1Remaining"
+      | "p2Remaining",
+  ): bigint =>
+    placementComparisons.reduce(
+      (sum, comparison) => sum + safeToCents(comparison[field] || 0),
+      0n,
+    );
+  const p1TotalAllocatedCents = sumComparisonField("p1Allocated");
+  const p2TotalAllocatedCents = sumComparisonField("p2Allocated");
+  const p1TotalPlacedCents = sumComparisonField("p1Placed");
+  const p2TotalPlacedCents = sumComparisonField("p2Placed");
+  const p1TotalRemainingCents = sumComparisonField("p1Remaining");
+  const p2TotalRemainingCents = sumComparisonField("p2Remaining");
 
-  const p1UnplacedSavings =
-    Math.round((p1SavingsAmount - p1TotalPlaced) * 100) / 100;
-  const p2UnplacedSavings = isSolo
-    ? 0
-    : Math.round((p2SavingsAmount - p2TotalPlaced) * 100) / 100;
+  const p1UnplacedSavingsCents =
+    p1SavingsAmountCents - p1TotalPlacedCents;
+  const p2UnplacedSavingsCents = isSolo
+    ? 0n
+    : p2SavingsAmountCents - p2TotalPlacedCents;
 
   const pocketComparisons = [...expenseComparisons, ...placementComparisons];
 
   return {
     month: monthKey,
-    totalIncome: Math.round(totalIncome * 100) / 100,
-    p1Income: Math.round(p1Income * 100) / 100,
-    p2Income: Math.round(p2Income * 100) / 100,
-    totalExpenses: Math.round(totalLivingExpenses * 100) / 100,
+    totalIncome: fromCents(totalIncomeCents),
+    p1Income: fromCents(p1IncomeCents),
+    p2Income: fromCents(p2IncomeCents),
+    totalExpenses: fromCents(totalLivingExpensesCents),
     realSavingsAmount,
     realSavingsRate,
     p1SavingsAmount,
@@ -1223,22 +1303,22 @@ export const calculateMonthlyBudgetSummary = (
     p2BudgetPaid,
     p1LivingDue,
     p2LivingDue,
-    totalPlacements: Math.round(totalPlacements * 100) / 100,
+    totalPlacements: fromCents(totalPlacementsCents),
     unplacedSavings,
-    p1UnplacedSavings,
-    p2UnplacedSavings,
+    p1UnplacedSavings: fromCents(p1UnplacedSavingsCents),
+    p2UnplacedSavings: fromCents(p2UnplacedSavingsCents),
     targetSavingsRate: config.targetSavingsRate,
     balance,
     pocketComparisons,
     expenseComparisons,
     placementComparisons,
     incomesCount: monthlyIncomes.length,
-    p1TotalAllocated,
-    p2TotalAllocated,
-    p1TotalPlaced,
-    p2TotalPlaced,
-    p1TotalRemaining,
-    p2TotalRemaining,
+    p1TotalAllocated: fromCents(p1TotalAllocatedCents),
+    p2TotalAllocated: fromCents(p2TotalAllocatedCents),
+    p1TotalPlaced: fromCents(p1TotalPlacedCents),
+    p2TotalPlaced: fromCents(p2TotalPlacedCents),
+    p1TotalRemaining: fromCents(p1TotalRemainingCents),
+    p2TotalRemaining: fromCents(p2TotalRemainingCents),
   };
 };
 

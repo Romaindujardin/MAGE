@@ -8,7 +8,7 @@
 // laissant la logique métier historique (CSV, budget, épargne) intacte.
 // =============================================================================
 
-import { initializeAuthSchema } from "./authSchema.js";
+import { runMigrations } from "./migrator.js";
 
 const addColumnIfMissing = (db, table, column, definition) => {
   try {
@@ -315,8 +315,9 @@ export function initializeMageSchema(db) {
   addColumnIfMissing(db, "properties", "bathrooms", "INTEGER");
   addColumnIfMissing(db, "properties", "valuation_mode", "TEXT NOT NULL DEFAULT 'ESTIMATED'");
 
-  // Tables de sécurité (sessions, 2FA, audit, jetons) : additives elles aussi.
-  initializeAuthSchema(db);
+  // Migrations versionnées (tables de sécurité, index, évolutions futures).
+  // Le migrateur est idempotent : un second appel n'applique rien.
+  runMigrations(db);
 }
 
 export default initializeMageSchema;
