@@ -27,7 +27,18 @@ import {
 } from "../services/oidcService.js";
 import { establishSession } from "../services/sessionService.js";
 import { hasEnabledTotp } from "../services/twoFactorService.js";
+import { getCookieValue } from "../lib/session.js";
+import { fromCents, subCents, sumCents } from "../lib/decimal.js";
 import { MageRepository } from "../services/mageRepository.js";
+
+const OIDC_STATE_COOKIE = "mage_oidc_state";
+const OIDC_STATE_COOKIE_MAX_AGE = 10 * 60 * 1000;
+const oidcStateCookieOptions = (req) => ({
+  httpOnly: true,
+  sameSite: "lax",
+  secure: Boolean(req.secure) || process.env.NODE_ENV === "production",
+  path: "/api/oidc",
+});
 
 const escapeHtml = (value) =>
   String(value ?? "")
@@ -182,30 +193,34 @@ const buildTools = (db) => {
           : new Date().toISOString().slice(0, 7);
         const hasExpenses = tableExists(db, "tricount_expenses");
         const hasIncomes = tableExists(db, "tricount_incomes");
-        const expenses = hasExpenses
+        const expenseRows = hasExpenses
           ? db
               .prepare(
-                `SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
-                   FROM tricount_expenses WHERE user_id = ? AND month = ?`,
+                "SELECT amount FROM tricount_expenses WHERE user_id = ? AND month = ?",
               )
-              .get(username, month)
-          : { count: 0, total: 0 };
-        const incomes = hasIncomes
+              .all(username, month)
+          : [];
+        const incomeRows = hasIncomes
           ? db
               .prepare(
-                `SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
-                   FROM tricount_incomes WHERE user_id = ? AND month = ?`,
+                "SELECT amount FROM tricount_incomes WHERE user_id = ? AND month = ?",
               )
-              .get(username, month)
-          : { count: 0, total: 0 };
-        const expenseTotal = Math.round(Number(expenses.total || 0) * 100) / 100;
-        const incomeTotal = Math.round(Number(incomes.total || 0) * 100) / 100;
+              .all(username, month)
+          : [];
+        const expenseCents = sumCents(expenseRows.map((row) => row.amount ?? 0));
+        const incomeCents = sumCents(incomeRows.map((row) => row.amount ?? 0));
         return {
           month,
           currency: "EUR",
-          expenses: { count: Number(expenses.count) || 0, total: expenseTotal },
-          incomes: { count: Number(incomes.count) || 0, total: incomeTotal },
-          balance: Math.round((incomeTotal - expenseTotal) * 100) / 100,
+          expenses: {
+            count: expenseRows.length,
+            total: fromCents(expenseCents),
+          },
+          incomes: {
+            count: incomeRows.length,
+            total: fromCents(incomeCents),
+          },
+          balance: fromCents(subCents(incomeCents, expenseCents)),
         };
       },
     },
@@ -748,7 +763,11 @@ export function createMcpRouter({
   router.get("/api/oidc/login", oidcLimiter, async (req, res) => {
     const config = getOidcConfig();
     try {
-      const url = await oidcService.createLoginRedirect(config);
+      const { url, stateBinding } = await oidcService.createLoginRedirect(config);
+      res.cookie(OIDC_STATE_COOKIE, stateBinding, {
+        ...oidcStateCookieOptions(req),
+        maxAge: OIDC_STATE_COOKIE_MAX_AGE,
+      });
       res.redirect(302, url);
     } catch (error) {
       sendOidcError(req, res, config, error);
@@ -758,7 +777,14 @@ export function createMcpRouter({
   router.get("/api/oidc/callback", oidcLimiter, async (req, res) => {
     const config = getOidcConfig();
     try {
-      const result = await oidcService.completeCallback(db, config, req.query || {});
+      const stateBinding = getCookieValue(req, OIDC_STATE_COOKIE) || "";
+      res.clearCookie(OIDC_STATE_COOKIE, oidcStateCookieOptions(req));
+      const result = await oidcService.completeCallback(
+        db,
+        config,
+        req.query || {},
+        { stateBinding },
+      );
       // Ne jamais contourner le second facteur : un profil qui a activé la 2FA
       // doit passer par la connexion mot de passe + code TOTP.
       if (hasEnabledTotp(db, result.username)) {

@@ -181,11 +181,18 @@ describe("SSO OIDC", () => {
     const appPort = await listen(appServer);
     const appBase = `http://127.0.0.1:${appPort}`;
 
+    let stateCookie = "";
     const startLogin = async () => {
       const response = await fetch(`${appBase}/api/oidc/login`, {
         redirect: "manual",
       });
       expect(response.status).toBe(302);
+      const stateCookieHeader = getSetCookies(response).find((header) =>
+        header.startsWith("mage_oidc_state="),
+      );
+      expect(stateCookieHeader).toBeTruthy();
+      expect(stateCookieHeader).toMatch(/HttpOnly/i);
+      stateCookie = (stateCookieHeader || "").split(";")[0];
       const location = response.headers.get("location") || "";
       expect(location.startsWith(`${mockBase}/authorize`)).toBe(true);
       const url = new URL(location);
@@ -210,11 +217,21 @@ describe("SSO OIDC", () => {
       expect(status.status).toBe(200);
       expect(await status.json()).toEqual({ enabled: true });
 
+      // State valide mais sans le cookie de liaison au navigateur : refusé
+      // (protège contre le login CSRF / session swap OIDC).
+      const missingCookieState = await startLogin();
+      const missingCookie = await fetch(
+        `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(missingCookieState)}`,
+        { headers: { Accept: "application/json" } },
+      );
+      expect(missingCookie.status).toBe(400);
+      expect((await missingCookie.json()).error).toBe("invalid_state");
+
       // Mauvais état : refusé, le state légitime n'est pas consommé.
       const validState = await startLogin();
       const badState = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=inconnu`,
-        { headers: { Accept: "application/json" } },
+        { headers: { Accept: "application/json", Cookie: stateCookie } },
       );
       expect(badState.status).toBe(400);
       expect((await badState.json()).error).toBe("invalid_state");
@@ -223,7 +240,7 @@ describe("SSO OIDC", () => {
       nonceOverride = "mauvais-nonce";
       const nonceCallback = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(validState)}`,
-        { headers: { Accept: "application/json" } },
+        { headers: { Accept: "application/json", Cookie: stateCookie } },
       );
       expect(nonceCallback.status).toBe(400);
       expect((await nonceCallback.json()).error).toBe("invalid_nonce");
@@ -234,7 +251,7 @@ describe("SSO OIDC", () => {
       claimUsername = "ProfilOidcInconnu";
       const unknownProfile = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(unknownState)}`,
-        { headers: { Accept: "application/json" } },
+        { headers: { Accept: "application/json", Cookie: stateCookie } },
       );
       expect(unknownProfile.status).toBe(403);
       expect((await unknownProfile.json()).error).toBe("profile_not_found");
@@ -244,7 +261,7 @@ describe("SSO OIDC", () => {
       const successState = await startLogin();
       const callback = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(successState)}`,
-        { redirect: "manual" },
+        { redirect: "manual", headers: { Cookie: stateCookie } },
       );
       expect(callback.status).toBe(302);
       expect(callback.headers.get("location")).toBe("https://mage.test/");
@@ -289,7 +306,7 @@ describe("SSO OIDC", () => {
       const mfaState = await startLogin();
       const mfaCallback = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(mfaState)}`,
-        { redirect: "manual" },
+        { redirect: "manual", headers: { Cookie: stateCookie } },
       );
       expect(mfaCallback.status).toBe(302);
       expect(mfaCallback.headers.get("location")).toBe(

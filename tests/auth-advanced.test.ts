@@ -427,6 +427,80 @@ describe("Remember Me rotatif et détection de vol", () => {
       db.close();
     }
   });
+
+  it("révoque les autres sessions et jetons Remember Me à l'activation de la 2FA", async () => {
+    const username = `TwoFaRevoke_${suffix}`;
+    const password = `TwoFaRevoke-Password-${suffix}-123!`;
+    const created = await createAccount(username, password);
+    const ownerSession = findCookie(created, "mage_session");
+
+    const remoteLogin = await login(username, password, true);
+    expect(remoteLogin.status).toBe(200);
+    const remoteSession = findCookie(remoteLogin, "mage_session");
+    const remember = findCookie(remoteLogin, "mage_remember");
+    expect(remoteSession).toContain("mage_session=");
+    expect(remember).toContain("mage_remember=");
+
+    const setup = await call("/api/mage/auth/2fa/setup", "POST", {}, ownerSession);
+    expect(setup.status).toBe(200);
+    const setupBody = (await setup.json()) as { secret: string };
+    const enabled = await call(
+      "/api/mage/auth/2fa/enable",
+      "POST",
+      { code: totp(setupBody.secret) },
+      ownerSession,
+    );
+    expect(enabled.status).toBe(200);
+    const enabledBody = (await enabled.json()) as {
+      success: boolean;
+      recoveryCodes: string[];
+      revokedOtherSessions: number;
+      revokedRememberTokens: number;
+    };
+    expect(enabledBody.success).toBe(true);
+    expect(enabledBody.revokedOtherSessions).toBeGreaterThanOrEqual(1);
+    expect(enabledBody.revokedRememberTokens).toBeGreaterThanOrEqual(1);
+
+    // La session courante reste valide ; la session distante et le jeton
+    // Remember Me émis avant l'activation sont révoqués.
+    const ownerMe = await fetch(`${base}/api/mage/auth/me`, {
+      headers: { Cookie: ownerSession },
+    });
+    expect(await ownerMe.json()).toEqual({
+      authenticated: true,
+      username,
+    });
+    const remoteMe = await fetch(`${base}/api/mage/auth/me`, {
+      headers: { Cookie: remoteSession },
+    });
+    expect(await remoteMe.json()).toEqual({
+      authenticated: false,
+      username: null,
+    });
+    const rememberMe = await fetch(`${base}/api/mage/auth/me`, {
+      headers: { Cookie: remember },
+    });
+    expect(await rememberMe.json()).toEqual({
+      authenticated: false,
+      username: null,
+    });
+
+    // Même avec rememberMe demandé, la connexion MFA n'émet pas de cookie
+    // Remember Me : le second facteur ne doit pas être contournable.
+    const challenge = await login(username, password, true);
+    const challengeBody = (await challenge.json()) as { challenge: string };
+    const mfa = await call(
+      "/api/mage/auth/mfa/verify",
+      "POST",
+      {
+        challenge: challengeBody.challenge,
+        code: totp(setupBody.secret, { now: Date.now() + 30_000 }),
+        rememberMe: true,
+      },
+    );
+    expect(mfa.status).toBe(200);
+    expect(findCookie(mfa, "mage_remember")).toBe("");
+  });
 });
 
 describe("CSP bloquante, no-store et CSRF/CORS", () => {

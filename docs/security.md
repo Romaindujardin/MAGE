@@ -49,12 +49,12 @@ Le cookie n'est pas lisible par JavaScript. Il n'est pas envoyé lors d'un POST 
 - Cookie `mage_remember` (`HttpOnly`, `SameSite=Lax`, `Secure` en production), durée 30 jours.
 - Chaque jeton appartient à une famille (`remember_tokens`), est stocké haché et n'est utilisable qu'une seule fois : chaque restauration de session le fait tourner et en émet un nouveau.
 - Si un jeton déjà consommé est présenté à nouveau (vol ou copie), toute la famille est révoquée et l'événement est inscrit dans le journal d'audit. Les sessions issues de cette famille sont invalidées.
-- Le Remember Me ne remplace pas le second facteur : si le profil a activé la 2FA, le navigateur sans session valide doit refaire le défi MFA.
+- Le Remember Me ne remplace jamais le second facteur : aucun cookie Remember Me n'est émis lors d'une connexion MFA, et un jeton Remember Me existant est refusé et sa famille révoquée si le profil a activé la 2FA. L'activation de la 2FA révoque aussi les autres sessions et tous les jetons Remember Me.
 
 ### Second facteur TOTP
 
 - Provisionnement par `POST /api/mage/auth/2fa/setup` : secret TOTP aléatoire, URI `otpauth://`, chiffré en base (`user_totp`) avec AES-256-GCM.
-- Activation par code à 6 chiffres (`POST /api/mage/auth/2fa/enable`), avec fenêtre de tolérance courte, protection contre le rejeu du dernier pas de temps et génération de codes de secours à usage unique stockés hachés.
+- Activation par code à 6 chiffres (`POST /api/mage/auth/2fa/enable`), avec fenêtre de tolérance courte, protection contre le rejeu du dernier pas de temps et génération de codes de secours à usage unique stockés hachés. L'activation révoque les autres sessions et tous les jetons Remember Me ; la session courante reste valide.
 - Connexion en deux étapes : `POST /api/mage/auth/verify` renvoie `mfaRequired: true` et un jeton de défi signé de courte durée (5 minutes) ; `POST /api/mage/auth/mfa/verify` accepte un code TOTP ou un code de secours et émet la session.
 - Désactivation (`POST /api/mage/auth/2fa/disable`) : mot de passe actuel et code TOTP ou code de secours requis.
 - Les codes de secours sont consommés à l'usage et affichés une seule fois lors de l'activation.
@@ -64,7 +64,7 @@ Le cookie n'est pas lisible par JavaScript. Il n'est pas envoyé lors d'un POST 
 - Connexion via `GET /api/oidc/login` puis retour sur `GET /api/oidc/callback` (découverte `/.well-known/openid-configuration`, échange de code, vérification de signature JWKS, `iss`, `aud`, `exp`, `nonce`).
 - Le fournisseur est configuré par `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (optionnel), `OIDC_REDIRECT_URI`, `OIDC_SCOPES` et `OIDC_USERNAME_CLAIM`.
 - Aucun profil n'est créé automatiquement : le nom issu du claim doit correspondre à un profil MAGE existant. Une identité OIDC est liée à un seul profil.
-- L'état OIDC (state/nonce) est conservé en mémoire : ce mécanisme est prévu pour une instance unique. En cas de redémarrage pendant une connexion, il faut recommencer.
+- L'état OIDC (state/nonce) est conservé en mémoire et lié au navigateur par un cookie `mage_oidc_state` HttpOnly de courte durée, vérifié au callback : un callback valide obtenu par un attaquant ne peut pas être injecté dans le navigateur d'une victime (login CSRF). Ce mécanisme est prévu pour une instance unique ; en cas de redémarrage pendant une connexion, il faut recommencer.
 - Un profil qui a activé la 2FA ne peut pas se connecter par SSO seul : le callback refuse la session (`oidc_error=mfa_required`) et l'utilisateur doit se connecter par mot de passe puis code TOTP. Ce comportement « fail-closed » empêche un fournisseur OIDC de contourner le second facteur.
 
 ### Création de profil

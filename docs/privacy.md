@@ -23,7 +23,9 @@ L'application peut traiter les catégories de données suivantes :
   et l'identifiant Fortuneo, uniquement si vous les configurez.
 - **Données techniques** : journaux d'erreurs et informations nécessaires au
   fonctionnement de l'application, dont un cookie de session
-  `mage_session` (HttpOnly, SameSite=Lax, 7 jours).
+  `mage_session` (HttpOnly, SameSite=Lax, 12 h par défaut, révocable) et,
+  uniquement si vous le demandez hors 2FA, un cookie Remember Me
+  `mage_remember` (HttpOnly, SameSite=Lax, 30 jours, rotatif).
 
 Avec la connexion Enable Banking, les identifiants et mots de passe bancaires
 ne sont **jamais** collectés ni stockés par l'application : l'authentification

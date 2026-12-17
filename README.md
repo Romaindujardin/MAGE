@@ -237,7 +237,7 @@ cp .env.production.example .env.production
 cp .env.caddy.example .env.caddy
 # Renseignez APP_DOMAIN, BASIC_AUTH_USER, BASIC_AUTH_PASSWORD et AUTH_SETUP_TOKEN.
 npm run db:prepare-docker
-docker compose --profile tls up -d --build
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
 ```
 
 Pour utiliser l'image préconstruite publiée sur GHCR, sans build local :
@@ -305,7 +305,7 @@ Cartes techniques :
 ## Tests et qualité
 
 ```bash
-npm test              # 374 tests Vitest
+npm test              # 376 tests Vitest
 npm run test:watch    # mode surveillance
 npm run test:coverage # rapport de couverture
 npm run type-check    # vérification TypeScript

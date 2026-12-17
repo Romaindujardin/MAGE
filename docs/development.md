@@ -249,7 +249,7 @@ Le projet peut contenir des avertissements ESLint existants. Une nouvelle erreur
 
 Au moment de la rédaction :
 
-- 374 tests répartis dans 34 fichiers ;
+- 376 tests répartis dans 35 fichiers ;
 - typecheck sans erreur ;
 - build de production sans erreur ;
 - ESLint sans erreur, avec des avertissements existants.

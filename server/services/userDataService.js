@@ -7,6 +7,7 @@
 import fs from "fs";
 import path from "path";
 import Database from "better-sqlite3";
+import { rebuildAuditChain } from "./auditService.js";
 
 const TABLES_WITH_USER_ID = [
   "transactions",
@@ -217,6 +218,11 @@ const deleteUserRows = (db, userId, counts = {}) => {
     counts[table] = db
       .prepare(`DELETE FROM ${table} WHERE username = ?`)
       .run(userId).changes;
+  }
+  // Les lignes d'audit supprimées ne doivent pas laisser un trou dans la
+  // chaîne des autres profils : on re-chaîne les entrées restantes.
+  if (tableExists(db, "audit_log")) {
+    rebuildAuditChain(db);
   }
   return counts;
 };

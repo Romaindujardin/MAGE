@@ -265,6 +265,7 @@ export const createOidcService = ({
     const state = crypto.randomBytes(24).toString("base64url");
     const nonce = crypto.randomBytes(24).toString("base64url");
     const codeVerifier = crypto.randomBytes(32).toString("base64url");
+    const stateBinding = crypto.randomBytes(24).toString("base64url");
     const codeChallenge = crypto
       .createHash("sha256")
       .update(codeVerifier)
@@ -272,6 +273,10 @@ export const createOidcService = ({
     states.set(state, {
       nonce,
       codeVerifier,
+      bindingHash: crypto
+        .createHash("sha256")
+        .update(stateBinding)
+        .digest("hex"),
       expiresAt: now + STATE_TTL_MS,
     });
     const url = new URL(discovery.authorization_endpoint);
@@ -283,7 +288,7 @@ export const createOidcService = ({
     url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", codeChallenge);
     url.searchParams.set("code_challenge_method", "S256");
-    return url.toString();
+    return { url: url.toString(), stateBinding };
   };
 
   const consumeState = (state) => {
@@ -334,7 +339,12 @@ export const createOidcService = ({
     return tokenResponse;
   };
 
-  const completeCallback = async (db, config, query = {}) => {
+  const completeCallback = async (
+    db,
+    config,
+    query = {},
+    { stateBinding = "" } = {},
+  ) => {
     if (!config.enabled) {
       throw new OidcError("SSO OIDC non configuré", {
         status: 503,
@@ -348,6 +358,24 @@ export const createOidcService = ({
     }
     const stateEntry = consumeState(query.state);
     if (!stateEntry) {
+      throw new OidcError("État OIDC invalide ou expiré", {
+        code: "invalid_state",
+      });
+    }
+    // Le state doit être lié au navigateur qui a initié la connexion : un
+    // callback valide obtenu par un attaquant ne peut pas être injecté dans
+    // le navigateur d'une victime (login CSRF / session swap).
+    const providedHash = crypto
+      .createHash("sha256")
+      .update(String(stateBinding || ""))
+      .digest("hex");
+    const providedBuf = Buffer.from(providedHash, "hex");
+    const expectedBuf = Buffer.from(String(stateEntry.bindingHash || ""), "hex");
+    if (
+      !stateBinding ||
+      providedBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(providedBuf, expectedBuf)
+    ) {
       throw new OidcError("État OIDC invalide ou expiré", {
         code: "invalid_state",
       });

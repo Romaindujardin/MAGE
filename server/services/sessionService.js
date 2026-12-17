@@ -22,6 +22,7 @@ import {
 } from "../lib/session.js";
 import { getUserCredential } from "./authService.js";
 import { logAudit } from "./auditService.js";
+import { hasEnabledTotp } from "./twoFactorService.js";
 
 const REMEMBER_COOKIE_MAX_AGE = REMEMBER_TTL;
 
@@ -245,6 +246,24 @@ export const revokeRememberFamily = (db, familyId, { username = null } = {}) => 
   return result.changes;
 };
 
+export const revokeAllRememberTokens = (db, username) => {
+  const clean = String(username || "").trim();
+  if (!clean) return 0;
+  const now = nowIso();
+  let revoked = 0;
+  db.transaction(() => {
+    revoked = db
+      .prepare(
+        "UPDATE remember_tokens SET revoked_at = ? WHERE username = ? AND revoked_at IS NULL",
+      )
+      .run(now, clean).changes;
+    db.prepare(
+      "UPDATE auth_sessions SET remember_family_id = NULL WHERE username = ? AND remember_family_id IS NOT NULL",
+    ).run(clean);
+  })();
+  return revoked;
+};
+
 export const revokeAllSessions = (
   db,
   username,
@@ -435,6 +454,19 @@ export const consumeRememberToken = (db, rawValue, { req = null } = {}) => {
     revokeRememberFamily(db, row.family_id, { username: row.username });
     return { ok: false, reason: "session_version_mismatch" };
   }
+  // Un profil protégé par 2FA ne restaure jamais de session via Remember Me :
+  // la session complète exige le second facteur. Tout ancien jeton est révoqué.
+  if (hasEnabledTotp(db, row.username)) {
+    revokeRememberFamily(db, row.family_id, { username: row.username });
+    logAudit(db, {
+      req,
+      username: row.username,
+      action: "auth.remember_rejected",
+      status: "blocked",
+      metadata: { reason: "mfa_required", tokenId: row.id },
+    });
+    return { ok: false, reason: "mfa_required" };
+  }
   try {
     return rotateRememberToken(db, row, { req });
   } catch {
@@ -551,6 +583,7 @@ export default {
   validateAuthSession,
   revokeSession,
   revokeRememberFamily,
+  revokeAllRememberTokens,
   revokeAllSessions,
   revokeOtherSessions,
   listUserSessions,

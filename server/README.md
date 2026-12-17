@@ -101,7 +101,7 @@ Le contrat complet est dans [API](../docs/api.md).
 
 | Fichier | Rôle |
 | :--- | :--- |
-| `lib/session.js` | Cookie HMAC, 7 jours, version de session |
+| `lib/session.js` | Cookie HMAC, 12 h par défaut, sessions serveur et Remember Me rotatif |
 | `lib/secrets.js` | AES-256-GCM, clé fichier ou env |
 | `lib/validate.js` | `HttpError`, validateurs, arrondis, dates |
 | `lib/rateLimit.js` | Limiteur mémoire par clé |

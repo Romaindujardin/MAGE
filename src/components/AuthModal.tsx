@@ -141,6 +141,7 @@ export const AuthModal: React.FC = () => {
         if ("mfaRequired" in result && result.mfaRequired) {
           setMfaChallenge(result.challenge);
           setTotpCode("");
+          setRememberMe(false);
           setError(null);
           return;
         }

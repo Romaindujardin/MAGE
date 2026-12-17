@@ -54,6 +54,7 @@ import {
   establishSession,
   listUserSessions,
   logoutRequestSession,
+  revokeAllRememberTokens,
   revokeAllSessions,
   revokeOtherSessions,
   revokeRememberFamily,
@@ -581,7 +582,7 @@ export function createMageRouter({
     authIpLimiter,
     mfaLimiter,
     asyncHandler(async (req, res) => {
-      const { challenge, code, rememberMe = false } = req.body || {};
+      const { challenge, code } = req.body || {};
       const payload = verifyMfaChallengeToken(challenge);
       if (!payload) {
         auditEvent(req, null, "auth.mfa", "failure", {
@@ -613,15 +614,17 @@ export function createMageRouter({
           "MFA_INVALID",
         );
       }
+      // Le Remember Me n'est jamais émis pour un profil protégé par 2FA :
+      // restaurer une session sans second facteur contournerait l'exigence MFA.
       establishSession(db, req, res, {
         username: cleanUsername,
         sessionVersion: credential?.session_version,
-        rememberMe: rememberMe === true,
+        rememberMe: false,
       });
       auditEvent(req, cleanUsername, "auth.login", "success", {
         mfa: true,
         method: result.method,
-        rememberMe: rememberMe === true,
+        rememberMe: false,
       });
       res.json({
         success: true,
@@ -727,10 +730,21 @@ export function createMageRouter({
       const userId = requireSessionUserId(req);
       try {
         const result = enableTotp(db, userId, req.body?.code);
+        // L'activation du second facteur invalide tous les autres accès :
+        // sessions distantes et jetons Remember Me existants.
+        const revokedRememberTokens = revokeAllRememberTokens(db, userId);
+        const revokedOtherSessions = revokeOtherSessions(
+          db,
+          userId,
+          req.authSessionId || null,
+        );
+        clearRememberCookie(req, res);
         auditEvent(req, userId, "auth.2fa_enabled", "success", {
           recoveryCodes: result.recoveryCodes.length,
+          revokedOtherSessions,
+          revokedRememberTokens,
         });
-        res.json(result);
+        res.json({ ...result, revokedOtherSessions, revokedRememberTokens });
       } catch (err) {
         auditEvent(req, userId, "auth.2fa_enabled", "failure", {
           reason: err.message,

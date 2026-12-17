@@ -1,7 +1,7 @@
 // 001 — Tables de sécurité : sessions serveur, Remember Me rotatif, TOTP,
 // codes de secours, audit chaîné, jetons d'API, OAuth2 et identités OIDC.
-// Le SQL reprend le schéma additif de authSchema.js pour rester exécutable de
-// façon synchrone par le migrateur ; toutes les créations sont idempotentes.
+// Le SQL est exécutable de façon synchrone par le migrateur ; toutes les
+// créations sont idempotentes.
 
 module.exports = {
   version: 1,

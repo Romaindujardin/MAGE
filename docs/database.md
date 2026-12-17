@@ -283,10 +283,10 @@ Le script copie `mage.db` vers `data/mage.db` avec vérification d'intégrité. 
 ### Sauvegarder dans Docker
 
 ```bash
-docker compose exec -e BACKUP_DIR=/app/data/backups app node scripts/backup-database.js
+docker compose exec app node scripts/backup-database.js
 ```
 
-La variable `BACKUP_DIR` est indispensable : sans elle, le script écrit dans `/app/backups`, hors du volume persistant. La sauvegarde est alors écrite dans `/app/data/backups`, donc dans le volume `./data`.
+`BACKUP_DIR=/app/data/backups` est défini par Compose : la sauvegarde est écrite dans le volume persistant `./data` (et non dans `/app/backups`, hors volume).
 
 ### Restaurer dans Docker
 

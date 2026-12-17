@@ -345,6 +345,16 @@ const cspReportParser = express.json({
   ],
 });
 app.use("/api/csp-report", cspReportParser);
+// Les routes d'intégration OAuth2/MCP sont publiques (Bearer/PKCE) : borner
+// leur corps JSON à 64 Ko avant le parseur général de 10 Mo.
+for (const integrationPath of [
+  "/api/mcp",
+  "/api/oauth2/register",
+  "/api/oauth2/token",
+  "/api/oauth2/revoke",
+]) {
+  app.use(integrationPath, authBodyParser);
+}
 app.use(express.json({ limit: "10mb" }));
 app.use(rejectUserMismatch);
 

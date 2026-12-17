@@ -156,4 +156,52 @@ export function verifyAuditChain(db) {
   }
 }
 
-export default { logAudit, listAudit, verifyAuditChain, hashAuditEntry };
+/**
+ * Reconstruit la chaîne d'audit après une suppression autorisée de lignes
+ * (suppression d'un profil ou purge d'une sauvegarde) : les entrées restantes
+ * sont re-chaînées dans leur ordre d'origine afin que verifyAuditChain reste
+ * valide sans conserver les données supprimées.
+ */
+export function rebuildAuditChain(db) {
+  if (!db) return false;
+  try {
+    const rows = db
+      .prepare(
+        `SELECT rowid, username, action, status, metadata_json, created_at
+           FROM audit_log
+          ORDER BY rowid ASC`,
+      )
+      .all();
+    const update = db.prepare(
+      "UPDATE audit_log SET previous_hash = ?, entry_hash = ? WHERE rowid = ?",
+    );
+    let expectedPrevious = null;
+    const run = db.transaction(() => {
+      for (const row of rows) {
+        const entryHash = hashAuditEntry({
+          previousHash: expectedPrevious,
+          username: row.username,
+          action: row.action,
+          status: row.status,
+          createdAt: row.created_at,
+          metadataJson: row.metadata_json,
+        });
+        update.run(expectedPrevious, entryHash, row.rowid);
+        expectedPrevious = entryHash;
+      }
+    });
+    run();
+    return true;
+  } catch (error) {
+    console.warn(`[audit] reconstruction impossible : ${error.message}`);
+    return false;
+  }
+}
+
+export default {
+  logAudit,
+  listAudit,
+  verifyAuditChain,
+  rebuildAuditChain,
+  hashAuditEntry,
+};

@@ -153,6 +153,18 @@ describe("jetons d'API et MCP avec portées", () => {
     });
     expect(crossOriginMcp.status).toBe(401);
 
+    // Le corps JSON public est borné à 64 Ko avant le parseur général.
+    const oversizedMcp = await fetch(`${base}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://assistant.example",
+        Cookie: "",
+      },
+      body: JSON.stringify({ padding: "x".repeat(70 * 1024) }),
+    });
+    expect(oversizedMcp.status).toBe(413);
+
     const token = createdBody.token;
     const init = await callMcp(token, {
       jsonrpc: "2.0",
