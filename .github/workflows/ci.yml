@@ -3,10 +3,20 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  quality:
+    name: Qualité, tests et build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,15 +26,82 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run type-check
+      - run: npm run type-check:tests
       - run: npm run lint
-      - run: npm test
+      - name: Tests unitaires, API, CLI, contrat, sidecars et frontend
+        run: npm test
+      - name: Couverture frontend avec seuils
+        run: npm run test:coverage:frontend
       - run: npm run build
+      - name: Audit des dépendances de production
+        run: npm audit --omit=dev
       - name: Validate Compose files
         run: |
           docker compose -f docker-compose.yml config > /dev/null
           docker compose -f docker-compose.prod.yml config > /dev/null
 
+  e2e:
+    name: Tests e2e Playwright
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Installer Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Lancer les tests e2e
+        run: npm run test:e2e
+      - name: Publier le rapport Playwright en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: .test-tmp/e2e-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+  helm:
+    name: Chart Helm (lint, template, package)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lire la version du chart
+        id: chart
+        run: echo "version=$(awk '/^version:/ {print $2; exit}' charts/mage/Chart.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Lint du chart
+        run: helm lint charts/mage --strict
+      - name: Rendu des manifestes par défaut
+        run: |
+          helm template mage charts/mage \
+            --set secret.basicAuthPassword=ci-password \
+            --set secret.authSetupToken=ci-setup-token-0123456789abcdef \
+            > /tmp/mage-default.yaml
+          test -s /tmp/mage-default.yaml
+      - name: Rendu avec Ingress et sauvegarde planifiée
+        run: |
+          helm template mage charts/mage \
+            --set ingress.enabled=true \
+            --set ingress.hosts[0].host=mage.example.test \
+            --set backup.enabled=true \
+            --set secret.basicAuthPassword=ci-password \
+            --set secret.authSetupToken=ci-setup-token-0123456789abcdef \
+            > /tmp/mage-ingress.yaml
+          grep -q "kind: Ingress" /tmp/mage-ingress.yaml
+          grep -q "kind: CronJob" /tmp/mage-ingress.yaml
+      - name: Package du chart
+        run: |
+          mkdir -p /tmp/mage-chart
+          helm package charts/mage --destination /tmp/mage-chart
+          test -f "/tmp/mage-chart/mage-${{ steps.chart.outputs.version }}.tgz"
+
   docker:
+    name: Image Docker (build et smoke test)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,3 +113,46 @@ jobs:
           push: false
           load: true
           tags: mage:ci
+      - name: Smoke test du conteneur
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f mage-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name mage-ci \
+            -p 127.0.0.1:3001:3001 \
+            -e REQUIRE_AUTH=false \
+            -e AUTH_SETUP_TOKEN=ci-setup-token-0123456789abcdef0123456789abcdef \
+            -e MAGE_SECRET_KEY=ci-secret-key-0123456789abcdef0123456789abcdef \
+            -e MAGE_SESSION_SECRET=ci-session-secret-0123456789abcdef0123456789abcdef \
+            -e ADMIN_USERS=Romain \
+            mage:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/api/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/api/health
+          docker logs mage-ci
+
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [quality, e2e, helm, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier que tous les jobs ont réussi
+        run: |
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "Au moins un job CI a échoué ou a été annulé."
+            exit 1
+          fi
+          echo "Tous les jobs CI ont réussi."
+
+  publish:
+    name: Publication GHCR et Helm après CI
+    needs: ci-ok
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    uses: ./.github/workflows/docker-publish.yml
+    permissions:
+      contents: read
+      packages: write

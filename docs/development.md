@@ -25,11 +25,17 @@ Le projet est en ESM (`"type": "module"`). Utilisez `import`, pas `require`, dan
 | `npm start` | Serveur et interface |
 | `npm run build` | Build de production |
 | `npm run preview` | Prévisualisation du build |
-| `npm run type-check` | TypeScript sans émission |
+| `npm run type-check` | TypeScript sans émission sur `src/` |
+| `npm run type-check:tests` | TypeScript strict sur les tests et configurations |
 | `npm run lint` | ESLint |
-| `npm test` | Tests Vitest |
+| `npm test` | Tests Vitest unitaires, API, CLI, contrat, sidecars et frontend |
+| `npm run test:unit` | Tests serveur, CLI, contrat HTTP et sidecars |
+| `npm run test:frontend` | Tests React/Testing Library dans jsdom |
+| `npm run test:e2e` | Tests Playwright dans Chromium |
+| `npm run test:all` | Vitest puis Playwright |
 | `npm run test:watch` | Tests en surveillance |
-| `npm run test:coverage` | Couverture |
+| `npm run test:coverage` | Couverture backend et utilitaires |
+| `npm run test:coverage:frontend` | Couverture composants, pages et contextes |
 | `npm run db:init` | Initialisation SQLite |
 | `npm run db:migrate` | Applique les migrations versionnées |
 | `npm run db:backup` | Sauvegarde SQLite |
@@ -80,18 +86,24 @@ scripts/                  Migrations, sauvegardes, archives de release, Docker
 ```text
 tests/
 ├── global-setup.ts       Serveur isolé + base temporaire
-├── setup.ts              Nettoyage entre tests
+├── setup.ts              Nettoyage entre tests (environnement node)
 ├── *-unit.test.ts        Fonctions pures
 ├── *-api.test.ts         Routes HTTP
 ├── *-sidecar.test.ts     Sidecars et parsing
-└── *-regressions.test.ts Régressions
+├── *-regressions.test.ts Régressions
+├── ci-config.test.ts     Vérifications CI, CodeQL, Dependabot, GHCR/Helm
+├── frontend/             Tests React/Testing Library (jsdom)
+├── e2e/                  Spécifications Playwright (Chromium)
+├── cli/                  Scripts CLI d'exploitation en processus enfant
+├── contract/             Contrat HTTP et goldens JSON
+└── sidecar/              Contrats détaillés des sidecars bancaires
 ```
 
 ## Tests
 
 ### Fonctionnement
 
-Vitest démarre un serveur Express isolé :
+Vitest démarre un serveur Express isolé pour les tests serveur, CLI, contrat et sidecars :
 
 - port libre ;
 - base dans `.test-tmp/` ;
@@ -99,12 +111,18 @@ Vitest démarre un serveur Express isolé :
 - `AUTH_SETUP_TOKEN` de test ;
 - `ADMIN_USERS=Romain`.
 
-Les tests s'exécutent en séquence (`threads: false`) car ils partagent le serveur et la base. Les fichiers de test ne doivent pas supposer un ordre précis entre eux.
+Ces tests s'exécutent en séquence (`threads: false`) car ils partagent le serveur et la base. Les fichiers de test ne doivent pas supposer un ordre précis entre eux.
+
+Les tests frontend utilisent une configuration Vitest séparée (`vitest.frontend.config.ts`) avec jsdom, Testing Library, jest-dom et un setup dédié (`tests/frontend/setup.ts`). Ils peuvent tourner en parallèle et ne démarrent pas le serveur API : les appels réseau sont simulés.
+
+Les tests e2e Playwright (`playwright.config.ts`) construisent l'application, démarrent une instance isolée sur `127.0.0.1:4317` avec une base et des secrets temporaires sous `.test-tmp/e2e`, puis pilotent Chromium. Installez le navigateur une fois avec `npx playwright install chromium`.
 
 ### Lancer un fichier
 
 ```bash
 npx vitest run tests/tricount-settlement.test.ts
+npx vitest run -c vitest.frontend.config.ts tests/frontend/components/sidebar.test.tsx
+npx playwright test tests/e2e/auth.spec.ts
 ```
 
 ### Écrire un test
@@ -115,10 +133,19 @@ npx vitest run tests/tricount-settlement.test.ts
 - Ne dépendez pas de l'ordre des tests.
 - Ne touchez jamais `mage.db`.
 - Préférez les assertions sur les valeurs métier aux snapshots fragiles.
+- Pour le contrat HTTP, mettez à jour les goldens de `tests/contract/goldens/` uniquement après un changement d'API voulu et documenté.
+- Pour un test e2e, utilisez des sélecteurs accessibles (rôle, libellé, texte) et vérifiez la persistance après rechargement. Les constantes de port, d'hôte et de jeton sont centralisées dans `tests/e2e/constants.ts` et transmises au script de démarrage par `playwright.config.ts`.
 
 ### Couverture
 
-La couverture inclut `src/utils/**/*.ts` et `src/utils/database/database.js`. Le serveur tourne dans un processus séparé : il est couvert par les tests d'intégration mais pas mesuré par le rapport V8.
+La couverture backend inclut `src/utils/**/*.ts` et `src/utils/database/database.js`. Le serveur tourne dans un processus séparé : il est couvert par les tests d'intégration mais pas mesuré par le rapport V8. La couverture frontend cible `src/components`, `src/contexts`, `src/pages`, `src/services` et `src/utils` via `npm run test:coverage:frontend`. `coverage.all` est activé pour inclure les fichiers non importés, notamment les quatre onglets patrimoine. Seuils bloquants en CI : 80 % lignes/instructions, 75 % branches, 70 % fonctions (couverture observée : environ 83 % lignes, 78 % branches, 75 % fonctions).
+
+### CI/CD et qualité
+
+- `.github/workflows/ci.yml` : qualité (type-check de `src/` et des tests, lint, tests, couverture frontend avec seuils, build, audit de production, Compose), e2e Playwright, Helm (lint, template, package), image Docker avec smoke test, puis agrégat `ci-ok`. La publication GHCR/Helm est un job `publish` qui dépend de `ci-ok` et n'est exécuté que sur `main` ou un tag `v*`.
+- `.github/workflows/codeql.yml` : analyse CodeQL JavaScript/TypeScript avec `security-extended` sur push, pull request, planification et lancement manuel.
+- `.github/dependabot.yml` : mises à jour hebdomadaires npm, GitHub Actions, Docker et Docker Compose.
+- `.github/workflows/docker-publish.yml` : workflow réutilisable appelé après `ci-ok` ; il publie l'image multi-arch sur GHCR et, pour les tags `v*`, le chart Helm sur `oci://ghcr.io/romaindujardin/charts`.
 
 ## Conventions
 
@@ -238,8 +265,11 @@ Avant une livraison :
 
 ```bash
 npm run type-check
+npm run type-check:tests
 npm run lint
 npm test
+npm run test:coverage:frontend
+npm run test:e2e
 npm run build
 ```
 
@@ -249,8 +279,10 @@ Le projet peut contenir des avertissements ESLint existants. Une nouvelle erreur
 
 Au moment de la rédaction :
 
-- 376 tests répartis dans 35 fichiers ;
-- typecheck sans erreur ;
+- 1 293 tests Vitest : 543 tests unitaires, API, CLI, contrat et sidecars dans 55 fichiers, et 750 tests frontend dans 55 fichiers ;
+- 50 tests e2e Playwright dans 12 fichiers ;
+- couverture frontend : environ 83,3 % des lignes, 78,3 % des branches et 74,9 % des fonctions, avec des seuils CI à 80 % / 75 % / 70 % ;
+- typecheck de `src/` et des tests sans erreur ;
 - build de production sans erreur ;
 - ESLint sans erreur, avec des avertissements existants.
 

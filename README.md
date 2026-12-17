@@ -247,7 +247,7 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
-Caddy ne reçoit que `APP_DOMAIN`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Un chart Helm (`charts/mage`) est fourni pour Kubernetes.
+Caddy ne reçoit que `APP_DOMAIN`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Un chart Helm (`charts/mage`) est fourni pour Kubernetes ; il est publié sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`) à chaque tag de version `v*`.
 
 Le guide complet se trouve dans [Déploiement](docs/deployment.md).
 
@@ -306,15 +306,25 @@ Cartes techniques :
 ## Tests et qualité
 
 ```bash
-npm test              # 376 tests Vitest
-npm run test:watch    # mode surveillance
-npm run test:coverage # rapport de couverture
-npm run type-check    # vérification TypeScript
-npm run lint          # analyse ESLint
-npm run build         # build de production
+npm test                       # 1 293 tests Vitest : unitaires, API, CLI, contrat, sidecars et frontend
+npm run test:unit              # 543 tests serveur, CLI, contrat HTTP et sidecars
+npm run test:frontend          # 750 tests React/Testing Library dans jsdom
+npm run test:e2e               # 50 tests Playwright dans Chromium
+npm run test:all               # Vitest + Playwright
+npm run test:watch             # mode surveillance
+npm run test:coverage          # couverture backend et utilitaires
+npm run test:coverage:frontend # couverture composants, pages et contextes
+npm run type-check             # vérification TypeScript de src/
+npm run type-check:tests       # vérification TypeScript stricte des tests
+npm run lint                   # analyse ESLint
+npm run build                  # build de production
 ```
 
-Les tests utilisent une base SQLite temporaire et des faux CLI bancaires. Ils ne modifient pas votre base réelle.
+La suite couvre les fonctions métier, les routes HTTP avec goldens de contrat, les scripts CLI d'exploitation, les sidecars bancaires (16 fichiers de tests), les composants et pages React — y compris les quatre onglets patrimoine Connexions, Crypto, Prêts et Immobilier — et les parcours complets dans un vrai navigateur (authentification, 2FA, patrimoine, budget, épargne, paramètres et sécurité). Les tests e2e démarrent un serveur isolé sur `127.0.0.1:4317` avec une base temporaire ; installez Chromium une fois avec `npx playwright install chromium`. La couverture frontend est mesurée sur l'ensemble des composants, contextes, pages, services et utilitaires avec des seuils bloquants en CI (80 % lignes/instructions, 75 % branches, 70 % fonctions).
+
+Les tests utilisent une base SQLite temporaire et des faux CLI bancaires. Ils ne modifient pas votre base réelle et n'appellent aucun service bancaire réel.
+
+La CI GitHub Actions (`ci.yml`) enchaîne qualité (type-check de `src/` et des tests, lint, tests, couverture frontend avec seuils, build, audit des dépendances de production), tests e2e Playwright, lint/template/package Helm et smoke test de l'image Docker. CodeQL analyse le code JavaScript/TypeScript avec les requêtes de sécurité étendues et Dependabot surveille npm, GitHub Actions, Docker et Docker Compose. La publication (`docker-publish.yml`, workflow réutilisable) n'est lancée qu'après le succès de `ci-ok` : image multi-arch sur GHCR pour `main` et les tags, chart Helm sur GHCR OCI pour les tags `v*`.
 
 ## Limites connues
 

@@ -1,0 +1,21 @@
+{
+  "health": {
+    "ok": true,
+    "service": "mage",
+    "uptime": "{{uptime}}",
+    "static": false
+  },
+  "apiHeaders": {
+    "cache-control": "no-store",
+    "pragma": "no-cache",
+    "content-security-policy-report-only": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https:; report-uri /api/csp-report; report-to csp-endpoint",
+    "reporting-endpoints": "csp-endpoint=\"/api/csp-report\"",
+    "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "origin-agent-cluster": "?1"
+  }
+}

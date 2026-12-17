@@ -264,11 +264,24 @@ Choisissez une version avec `MAGE_IMAGE_TAG=v1.0.0` dans `.env.production` ou l'
 
 ### Kubernetes (Helm)
 
-Le chart `charts/mage` déploie l'image GHCR, un PVC `/app/data`, un Service, un Ingress optionnel, une NetworkPolicy, des sondes et un CronJob de sauvegarde optionnel :
+Le chart `charts/mage` déploie l'image GHCR, un PVC `/app/data`, un Service, un Ingress optionnel, une NetworkPolicy, des sondes et un CronJob de sauvegarde optionnel. À chaque tag `v*`, le job `publish` de `ci.yml` (après le succès de `ci-ok`) appelle le workflow réutilisable `docker-publish.yml` qui publie aussi le chart sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`). Depuis le dépôt :
 
 ```bash
 helm upgrade --install mage charts/mage \
   --set image.tag=latest \
+  --set secret.basicAuthPassword='un-mot-de-passe-long' \
+  --set secret.authSetupToken="$(openssl rand -hex 24)" \
+  --set ingress.enabled=true \
+  --set ingress.hosts[0].host=mage.tondomaine.fr \
+  --set backup.enabled=true
+```
+
+Ou directement depuis GHCR OCI, avec la version publiée :
+
+```bash
+helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage \
+  --version 1.0.0 \
+  --set image.tag=1.0.0 \
   --set secret.basicAuthPassword='un-mot-de-passe-long' \
   --set secret.authSetupToken="$(openssl rand -hex 24)" \
   --set ingress.enabled=true \

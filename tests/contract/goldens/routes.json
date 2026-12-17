@@ -1,0 +1,19 @@
+{
+  "authRequired": {
+    "error": "Authentification requise",
+    "code": "AUTH_REQUIRED"
+  },
+  "apiNotFound": {
+    "error": "API route not found"
+  },
+  "invalidUserId": {
+    "error": "user_id invalide"
+  },
+  "invalidJson": {
+    "error": "JSON invalide"
+  },
+  "payloadTooLarge": {
+    "error": "Corps de requête trop volumineux"
+  },
+  "emptyWallets": []
+}

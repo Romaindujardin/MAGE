@@ -133,11 +133,19 @@ describe("GitHub Actions", () => {
     }
   });
 
-  it("publie l'image multi-arch sur GHCR sans secret externe", () => {
+  it("publie l'image multi-arch sur GHCR sans secret externe après la CI", () => {
+    const ci = read(".github/workflows/ci.yml");
     const publish = read(".github/workflows/docker-publish.yml");
     for (const expected of [
-      "branches: [main]",
       'tags: ["v*"]',
+      "needs: ci-ok",
+      "uses: ./.github/workflows/docker-publish.yml",
+      "packages: write",
+    ]) {
+      expect(ci).toContain(expected);
+    }
+    for (const expected of [
+      "workflow_call:",
       "packages: write",
       "ghcr.io",
       "github.repository",

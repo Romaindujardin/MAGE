@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "allowJs": true,
+    "checkJs": false,
+    "types": ["node", "vitest/globals", "@testing-library/jest-dom", "vite/client"],
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/vite-env.d.ts",
+    "tests/frontend/**/*.ts",
+    "tests/frontend/**/*.tsx",
+    "tests/e2e/**/*.ts",
+    "tests/cli/**/*.ts",
+    "tests/contract/**/*.ts",
+    "tests/sidecar/**/*.ts",
+    "playwright.config.ts",
+    "vitest.frontend.config.ts"
+  ],
+  "references": []
+}
