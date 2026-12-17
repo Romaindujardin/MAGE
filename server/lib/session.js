@@ -1,9 +1,11 @@
 // Sessions serveur signées (HMAC-SHA256) pour l'authentification par profil.
 //
-// Le cookie est HttpOnly + SameSite=Lax : il n'est jamais lisible par le
-// JavaScript du navigateur et ne peut pas être envoyé par un POST cross-site.
-// Le jeton est volontairement stateless (pas de table de sessions) : la clé
-// de signature est stockée dans data/.mage-session-secret (0600) ou
+// Le cookie de session est HttpOnly + SameSite=Lax. Le jeton contient
+// l'identifiant de session (`sid`) : la présence de la session en base et son
+// état (révoquée, expirée) fait foi. Un cookie « Remember Me » séparé porte
+// un jeton rotatif à usage unique, stocké haché en base.
+//
+// La clé de signature est stockée dans data/.mage-session-secret (0600) ou
 // fournie via MAGE_SESSION_SECRET.
 
 import crypto from "crypto";
@@ -11,7 +13,13 @@ import fs from "fs";
 import path from "path";
 
 const COOKIE_NAME = "mage_session";
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const REMEMBER_COOKIE_NAME = "mage_remember";
+const SESSION_TTL_MS =
+  Number(process.env.SESSION_TTL_MS) > 0
+    ? Number(process.env.SESSION_TTL_MS)
+    : 12 * 60 * 60 * 1000;
+const REMEMBER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const USERNAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const KEY_FILE = path.join(process.cwd(), "data", ".mage-session-secret");
 
@@ -57,26 +65,12 @@ const base64url = (value) => Buffer.from(value).toString("base64url");
 const sign = (body) =>
   crypto.createHmac("sha256", loadKey()).update(body).digest("base64url");
 
-export const createSessionToken = (
-  username,
-  sessionVersion = 1,
-  ttlMs = SESSION_TTL_MS,
-) => {
-  const clean = String(username || "").trim();
-  if (!USERNAME_RE.test(clean)) throw new Error("Nom d'utilisateur invalide");
-  const now = Date.now();
-  const payload = {
-    v: 1,
-    u: clean,
-    sv: Math.max(1, Number(sessionVersion) || 1),
-    iat: now,
-    exp: now + Math.max(60_000, Number(ttlMs) || SESSION_TTL_MS),
-  };
+const createSignedToken = (payload) => {
   const body = base64url(JSON.stringify(payload));
   return `${body}.${sign(body)}`;
 };
 
-export const verifySessionToken = (token) => {
+const verifySignedToken = (token) => {
   if (typeof token !== "string") return null;
   const separator = token.lastIndexOf(".");
   if (separator <= 0) return null;
@@ -116,7 +110,57 @@ export const verifySessionToken = (token) => {
   }
 };
 
-const parseCookies = (header) => {
+export const createSessionToken = (
+  username,
+  sessionVersion = 1,
+  ttlMs = SESSION_TTL_MS,
+  sessionId = null,
+) => {
+  const clean = String(username || "").trim();
+  if (!USERNAME_RE.test(clean)) throw new Error("Nom d'utilisateur invalide");
+  if (!sessionId || typeof sessionId !== "string") {
+    throw new Error("Identifiant de session requis");
+  }
+  const now = Date.now();
+  const payload = {
+    v: 1,
+    typ: "session",
+    u: clean,
+    sv: Math.max(1, Number(sessionVersion) || 1),
+    sid: sessionId,
+    iat: now,
+    exp: now + Math.max(60_000, Number(ttlMs) || SESSION_TTL_MS),
+  };
+  return createSignedToken(payload);
+};
+
+export const verifySessionToken = (token) => {
+  const payload = verifySignedToken(token);
+  if (!payload || payload.typ !== "session") return null;
+  if (typeof payload.sid !== "string" || !payload.sid) return null;
+  return payload;
+};
+
+export const createMfaChallengeToken = (username, ttlMs = MFA_CHALLENGE_TTL_MS) => {
+  const clean = String(username || "").trim();
+  if (!USERNAME_RE.test(clean)) throw new Error("Nom d'utilisateur invalide");
+  const now = Date.now();
+  return createSignedToken({
+    v: 1,
+    typ: "mfa",
+    u: clean,
+    iat: now,
+    exp: now + Math.max(30_000, Number(ttlMs) || MFA_CHALLENGE_TTL_MS),
+  });
+};
+
+export const verifyMfaChallengeToken = (token) => {
+  const payload = verifySignedToken(token);
+  if (!payload || payload.typ !== "mfa") return null;
+  return payload;
+};
+
+export const parseCookies = (header) => {
   const cookies = {};
   for (const part of String(header || "").split(";")) {
     const index = part.indexOf("=");
@@ -132,42 +176,94 @@ const parseCookies = (header) => {
   return cookies;
 };
 
+export const getCookieValue = (req, name) =>
+  parseCookies(req?.headers?.cookie)[name] || null;
+
+export const getSessionPayload = (req) => {
+  try {
+    const token = getCookieValue(req, COOKIE_NAME);
+    return verifySessionToken(token);
+  } catch {
+    return null;
+  }
+};
+
 export const getSessionUser = (req) => {
   try {
-    const token = parseCookies(req?.headers?.cookie)[COOKIE_NAME];
-    const payload = verifySessionToken(token);
+    const payload = getSessionPayload(req);
     if (!payload?.u) return null;
     return {
       username: payload.u,
       sessionVersion: Math.max(1, Number(payload.sv) || 1),
+      sessionId: payload.sid,
     };
   } catch {
     return null;
   }
 };
 
-export const setSessionCookie = (req, res, username, sessionVersion = 1) => {
-  const token = createSessionToken(username, sessionVersion);
-  const secure =
-    process.env.NODE_ENV === "production" || Boolean(req?.secure);
+const isSecureRequest = (req) =>
+  process.env.NODE_ENV === "production" || Boolean(req?.secure);
+
+export const setSessionCookie = (
+  req,
+  res,
+  username,
+  sessionVersion = 1,
+  { sessionId = null, ttlMs = SESSION_TTL_MS } = {},
+) => {
+  const effectiveTtl = Math.max(60_000, Number(ttlMs) || SESSION_TTL_MS);
+  const token = createSessionToken(
+    username,
+    sessionVersion,
+    effectiveTtl,
+    sessionId,
+  );
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure,
-    maxAge: SESSION_TTL_MS,
+    secure: isSecureRequest(req),
+    maxAge: effectiveTtl,
     path: "/",
   });
 };
 
 export const clearSessionCookie = (req, res) => {
-  const secure =
-    process.env.NODE_ENV === "production" || Boolean(req?.secure);
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
     sameSite: "lax",
-    secure,
+    secure: isSecureRequest(req),
     path: "/",
   });
+};
+
+export const getRememberCookieValue = (req) =>
+  getCookieValue(req, REMEMBER_COOKIE_NAME);
+
+export const setRememberCookie = (req, res, value, expiresAt) => {
+  const expiresMs = new Date(expiresAt).getTime();
+  const maxAge = Math.max(0, expiresMs - Date.now());
+  res.cookie(REMEMBER_COOKIE_NAME, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(req),
+    maxAge,
+    path: "/",
+  });
+};
+
+export const clearRememberCookie = (req, res) => {
+  res.clearCookie(REMEMBER_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(req),
+    path: "/",
+  });
+};
+
+export const clearAuthCookies = (req, res) => {
+  clearSessionCookie(req, res);
+  clearRememberCookie(req, res);
 };
 
 export const requireSession = (req, res, next) => {
@@ -193,9 +289,7 @@ const requestedUserIds = (req) =>
     req.query?.userId,
     req.body?.user_id,
     req.body?.userId,
-  ].filter(
-    (value) => value != null && String(value).trim() !== "",
-  );
+  ].filter((value) => value != null && String(value).trim() !== "");
 
 const requestedUserId = (req) => requestedUserIds(req)[0];
 
@@ -241,3 +335,7 @@ export const resolveRequestUserId = (req, value) => {
 };
 
 export const sessionCookieName = COOKIE_NAME;
+export const rememberCookieName = REMEMBER_COOKIE_NAME;
+export const SESSION_TTL = SESSION_TTL_MS;
+export const REMEMBER_TTL = REMEMBER_TTL_MS;
+export const MFA_CHALLENGE_TTL = MFA_CHALLENGE_TTL_MS;

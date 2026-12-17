@@ -10,11 +10,11 @@ import { createMageRouter } from "./server/routes/mage.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import {
-  getSessionUser,
   rejectUserMismatch,
   requireSession,
   resolveRequestUserId,
 } from "./server/lib/session.js";
+import { resolveRequestAuth } from "./server/services/sessionService.js";
 import {
   resolveSetupAuth,
   SETUP_TOKEN_MIN_LENGTH,
@@ -25,7 +25,6 @@ import {
   migrateUserSettingsSecrets,
   sanitizeUserSettings,
 } from "./server/services/userSecretsService.js";
-import { getUserCredential } from "./server/services/authService.js";
 import {
   migrateLegacyBoursoCredentials,
   purgeBoursoPasswordSecrets,
@@ -61,7 +60,9 @@ if (
 app.disable("x-powered-by");
 
 // En-têtes de sécurité appliqués à toutes les réponses (API et statique).
-// La CSP est en Report-Only par défaut ; CSP_MODE=enforce pour bloquer.
+// La CSP est bloquante par défaut en production ; CSP_MODE=report-only permet
+// de revenir temporairement à la collecte seule. Les réponses /api sont
+// marquées no-store.
 app.use(createSecurityHeaders());
 
 // Middleware — CORS : origines locales + origine publique configurée.
@@ -82,6 +83,14 @@ app.use(
   cors({
     origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Setup-Token",
+      "X-CSRF-Token",
+    ],
+    maxAge: 600,
   }),
 );
 
@@ -198,15 +207,43 @@ if (authEnabled) {
   });
 }
 
-// Protection CSRF simple : les navigateurs envoient Origin sur les requêtes
-// mutantes. Une origine inconnue est refusée avant même de lire le corps.
+// Protection CSRF : les navigateurs envoient Origin, Referer et Sec-Fetch-Site
+// sur les requêtes mutantes. Une origine ou un référent inconnu est refusé
+// avant même de lire le corps ; un navigateur cross-site est refusé même sans
+// Origin. Les clients non navigateurs sans en-tête restent acceptés avec
+// SameSite=Lax et le cookie HttpOnly.
 app.use((req, res, next) => {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
     return next();
   }
+  if (req.headers["sec-fetch-site"] === "cross-site") {
+    return res.status(403).json({
+      error: "Origin not allowed",
+      code: "CSRF_BLOCKED",
+    });
+  }
   const origin = req.headers.origin;
   if (origin && !isAllowedOrigin(origin)) {
-    return res.status(403).json({ error: "Origin not allowed" });
+    return res.status(403).json({
+      error: "Origin not allowed",
+      code: "CSRF_BLOCKED",
+    });
+  }
+  if (!origin && req.headers.referer) {
+    try {
+      const refererOrigin = new URL(String(req.headers.referer)).origin;
+      if (!isAllowedOrigin(refererOrigin)) {
+        return res.status(403).json({
+          error: "Origin not allowed",
+          code: "CSRF_BLOCKED",
+        });
+      }
+    } catch {
+      return res.status(403).json({
+        error: "Origin not allowed",
+        code: "CSRF_BLOCKED",
+      });
+    }
   }
   return next();
 });
@@ -226,8 +263,18 @@ const PUBLIC_AUTH_PATHS = new Set([
   "/api/mage/auth/status",
   "/api/mage/auth/setup",
   "/api/mage/auth/verify",
+  "/api/mage/auth/mfa/verify",
   "/api/mage/auth/me",
   "/api/mage/auth/logout",
+  "/api/mage/auth/oidc/login",
+  "/api/mage/auth/oidc/callback",
+  "/api/mcp",
+  "/api/oauth2/token",
+  "/api/oauth2/revoke",
+  "/api/oauth2/register",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/openid-configuration",
 ]);
 
 // Express route les chemins sans tenir compte de la casse : le contrôle de
@@ -239,6 +286,7 @@ const isPublicApiRequest = (req) => {
   const pathname = normalizedRequestPath(req);
   if (pathname === "/api/health" || pathname === "/api/csp-report") return true;
   if (PUBLIC_AUTH_PATHS.has(pathname)) return true;
+  if (pathname.startsWith("/.well-known/")) return true;
   if (
     req.method === "GET" &&
     pathname === "/api/mage/connections/enable-banking/callback"
@@ -250,18 +298,11 @@ const isPublicApiRequest = (req) => {
 
 app.use((req, res, next) => {
   // Attache la session même sur les routes publiques (/auth/me, logout…).
-  // Un jeton signé n'est valide que tant que le profil possède encore des
-  // identifiants : la suppression du profil invalide donc immédiatement ses
-  // anciennes sessions.
-  const session = getSessionUser(req);
-  const credential = session
-    ? getUserCredential(dbManager.getDatabase(), session.username)
-    : null;
-  const sessionVersion = Number(credential?.session_version) || 1;
-  req.sessionUser =
-    credential && sessionVersion === session.sessionVersion
-      ? session.username
-      : null;
+  // La session serveur et la version d'identifiants font foi : une session
+  // révoquée, expirée ou un profil supprimé invalide immédiatement le cookie.
+  // Un cookie Remember Me valide recrée une session avec rotation ; un jeton
+  // déjà utilisé révoque toute la famille (détection de vol).
+  resolveRequestAuth(dbManager.getDatabase(), req, res);
   next();
 });
 

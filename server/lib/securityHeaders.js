@@ -1,11 +1,12 @@
 // En-têtes de sécurité HTTP communs à Express et au reverse proxy.
 //
-// La CSP est d'abord servie en `Report-Only` : elle ne bloque rien, mais les
-// violations sont collectées sur /api/csp-report. Une fois les rapports
-// analysés, CSP_MODE=enforce active le blocage.
+// La CSP est bloquante par défaut en production (`Content-Security-Policy`).
+// CSP_MODE=report-only permet de revenir temporairement à la collecte seule
+// sur /api/csp-report. En développement et en test, le mode reste Report-Only
+// pour laisser fonctionner le rechargement à chaud de Vite.
 //
-// Le frontend utilise un script inline minimal pour appliquer le thème avant
-// le premier rendu, d'où `'unsafe-inline'` pour les scripts. Les appels réseau
+// Le thème initial est chargé par `/theme-init.js` : aucun script inline n'est
+// nécessaire, donc `script-src` se limite à `'self'`. Les appels réseau
 // sortants (cours, RPC blockchain, taux) sont autorisés en HTTPS.
 
 export const CSP_REPORT_PATH = "/api/csp-report";
@@ -16,7 +17,7 @@ export const CSP_DIRECTIVES = {
   "object-src": ["'none'"],
   "frame-ancestors": ["'none'"],
   "form-action": ["'self'"],
-  "script-src": ["'self'", "'unsafe-inline'"],
+  "script-src": ["'self'"],
   "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
   "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
   "img-src": ["'self'", "data:", "blob:", "https:"],
@@ -30,10 +31,14 @@ export const buildContentSecurityPolicy = (directives = CSP_DIRECTIVES) =>
     .map(([name, values]) => `${name} ${values.join(" ")}`)
     .join("; ");
 
-export const resolveCspMode = (env = process.env) =>
-  String(env.CSP_MODE || "").toLowerCase() === "enforce"
-    ? "enforce"
-    : "report-only";
+export const resolveCspMode = (env = process.env) => {
+  const explicit = String(env.CSP_MODE || "").trim().toLowerCase();
+  if (explicit === "enforce") return "enforce";
+  if (explicit === "report-only" || explicit === "report_only") {
+    return "report-only";
+  }
+  return env.NODE_ENV === "production" ? "enforce" : "report-only";
+};
 
 export const PERMISSIONS_POLICY = [
   "accelerometer=()",
@@ -60,6 +65,10 @@ export const createSecurityHeaders = ({ env = process.env } = {}) => {
 
   return (req, res, next) => {
     res.setHeader(cspHeader, csp);
+    if (String(req.path || "").toLowerCase().startsWith("/api/")) {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Pragma", "no-cache");
+    }
     res.setHeader("Reporting-Endpoints", `csp-endpoint="${CSP_REPORT_PATH}"`);
     res.setHeader("Permissions-Policy", PERMISSIONS_POLICY);
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");

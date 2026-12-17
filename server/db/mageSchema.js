@@ -8,6 +8,8 @@
 // laissant la logique métier historique (CSV, budget, épargne) intacte.
 // =============================================================================
 
+import { initializeAuthSchema } from "./authSchema.js";
+
 const addColumnIfMissing = (db, table, column, definition) => {
   try {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
@@ -312,6 +314,9 @@ export function initializeMageSchema(db) {
   addColumnIfMissing(db, "loans", "term_months", "INTEGER");
   addColumnIfMissing(db, "properties", "bathrooms", "INTEGER");
   addColumnIfMissing(db, "properties", "valuation_mode", "TEXT NOT NULL DEFAULT 'ESTIMATED'");
+
+  // Tables de sécurité (sessions, 2FA, audit, jetons) : additives elles aussi.
+  initializeAuthSchema(db);
 }
 
 export default initializeMageSchema;

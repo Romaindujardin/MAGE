@@ -202,6 +202,22 @@ const deleteUserRows = (db, userId, counts = {}) => {
       .prepare("DELETE FROM user_credentials WHERE username = ?")
       .run(userId).changes;
   }
+  for (const table of [
+    "auth_sessions",
+    "remember_tokens",
+    "user_totp",
+    "user_recovery_codes",
+    "audit_log",
+    "api_tokens",
+    "oauth_authorization_codes",
+    "oauth_access_tokens",
+    "oidc_identities",
+  ]) {
+    if (!tableExists(db, table)) continue;
+    counts[table] = db
+      .prepare(`DELETE FROM ${table} WHERE username = ?`)
+      .run(userId).changes;
+  }
   return counts;
 };
 
@@ -213,6 +229,15 @@ const backupContainsUser = (db, userId) => {
     ...TABLES_WITH_USER_ID.map((table) => [table, "user_id"]),
     ...OPTIONAL_TABLES_WITH_USER_ID.map((table) => [table, "user_id"]),
     ["account_ownerships", "owner_name"],
+    ["auth_sessions", "username"],
+    ["remember_tokens", "username"],
+    ["user_totp", "username"],
+    ["user_recovery_codes", "username"],
+    ["audit_log", "username"],
+    ["api_tokens", "username"],
+    ["oauth_authorization_codes", "username"],
+    ["oauth_access_tokens", "username"],
+    ["oidc_identities", "username"],
   ];
   for (const [table, column] of checks) {
     if (!tableExists(db, table)) continue;

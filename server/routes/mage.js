@@ -44,10 +44,30 @@ import {
   todayIso,
 } from "../lib/validate.js";
 import {
-  clearSessionCookie,
+  clearAuthCookies,
+  clearRememberCookie,
+  createMfaChallengeToken,
   resolveRequestUserId,
-  setSessionCookie,
+  verifyMfaChallengeToken,
 } from "../lib/session.js";
+import {
+  establishSession,
+  listUserSessions,
+  logoutRequestSession,
+  revokeAllSessions,
+  revokeOtherSessions,
+  revokeRememberFamily,
+  revokeSession,
+} from "../services/sessionService.js";
+import {
+  disableTotp,
+  enableTotp,
+  getTotpStatus,
+  hasEnabledTotp,
+  startTotpSetup,
+  verifySecondFactor,
+} from "../services/twoFactorService.js";
+import { listAudit, logAudit } from "../services/auditService.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
 import { isAdminUser } from "../lib/admin.js";
 import {
@@ -381,6 +401,34 @@ export function createMageRouter({
     max: statusMax,
     keyPrefix: "auth-status",
   });
+  const mfaLimiter = createRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    max: 12,
+    keyPrefix: "auth-mfa",
+  });
+  const twoFactorLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 15,
+    keyPrefix: "auth-2fa",
+    keyGenerator: (req) =>
+      `${req.ip || req.socket?.remoteAddress || "unknown"}:${req.sessionUser || ""}`,
+  });
+  const sessionToolLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 60,
+    keyPrefix: "auth-sessions",
+    keyGenerator: (req) =>
+      `${req.ip || req.socket?.remoteAddress || "unknown"}:${req.sessionUser || ""}`,
+  });
+  const authAuditLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 60,
+    keyPrefix: "auth-audit",
+    keyGenerator: (req) =>
+      `${req.ip || req.socket?.remoteAddress || "unknown"}:${req.sessionUser || ""}`,
+  });
+  const auditEvent = (req, username, action, status = "success", metadata = null) =>
+    logAudit(db, { req, username, action, status, metadata });
 
   // Les identifiants bancaires transitent par ces routes : limite par IP et
   // profil pour ralentir les tentatives répétées sans gêner le polling MFA.
@@ -468,12 +516,12 @@ export function createMageRouter({
       try {
         const result = await setUserPasswordAsync(db, cleanUsername, password);
         const credential = getUserCredential(db, cleanUsername);
-        setSessionCookie(
-          req,
-          res,
-          cleanUsername,
-          credential?.session_version,
-        );
+        establishSession(db, req, res, {
+          username: cleanUsername,
+          sessionVersion: credential?.session_version,
+          rememberMe: req.body?.rememberMe === true,
+        });
+        auditEvent(req, cleanUsername, "auth.setup", "success");
         res.status(201).json(result);
       } catch (err) {
         throw new HttpError(400, err.message);
@@ -486,7 +534,7 @@ export function createMageRouter({
     authIpLimiter,
     authLimiter,
     asyncHandler(async (req, res) => {
-      const { username, password } = req.body || {};
+      const { username, password, rememberMe = false } = req.body || {};
       let cleanUsername;
       try {
         cleanUsername = validateUsername(username);
@@ -499,16 +547,87 @@ export function createMageRouter({
         typeof password === "string" ? password : "",
       );
       if (!isValid) {
+        auditEvent(req, cleanUsername, "auth.login", "failure", {
+          reason: "invalid_credentials",
+        });
         throw new HttpError(401, "Mot de passe incorrect");
       }
+      if (hasEnabledTotp(db, cleanUsername)) {
+        auditEvent(req, cleanUsername, "auth.login_password_ok", "success", {
+          mfaRequired: true,
+        });
+        res.json({
+          mfaRequired: true,
+          challenge: createMfaChallengeToken(cleanUsername),
+        });
+        return;
+      }
       const credential = getUserCredential(db, cleanUsername);
-      setSessionCookie(
-        req,
-        res,
-        cleanUsername,
-        credential?.session_version,
-      );
+      establishSession(db, req, res, {
+        username: cleanUsername,
+        sessionVersion: credential?.session_version,
+        rememberMe: rememberMe === true,
+      });
+      auditEvent(req, cleanUsername, "auth.login", "success", {
+        mfa: false,
+        rememberMe: rememberMe === true,
+      });
       res.json({ success: true, username: cleanUsername });
+    }),
+  );
+
+  router.post(
+    "/auth/mfa/verify",
+    authIpLimiter,
+    mfaLimiter,
+    asyncHandler(async (req, res) => {
+      const { challenge, code, rememberMe = false } = req.body || {};
+      const payload = verifyMfaChallengeToken(challenge);
+      if (!payload) {
+        auditEvent(req, null, "auth.mfa", "failure", {
+          reason: "invalid_challenge",
+        });
+        throw httpErrorWithCode(
+          401,
+          "Challenge de vérification invalide ou expiré",
+          "MFA_CHALLENGE_INVALID",
+        );
+      }
+      const cleanUsername = payload.u;
+      const credential = getUserCredential(db, cleanUsername);
+      if (!credential) {
+        throw httpErrorWithCode(
+          401,
+          "Challenge de vérification invalide ou expiré",
+          "MFA_CHALLENGE_INVALID",
+        );
+      }
+      const result = verifySecondFactor(db, cleanUsername, code);
+      if (!result.valid) {
+        auditEvent(req, cleanUsername, "auth.mfa", "failure", {
+          reason: result.reason,
+        });
+        throw httpErrorWithCode(
+          401,
+          "Code de vérification invalide",
+          "MFA_INVALID",
+        );
+      }
+      establishSession(db, req, res, {
+        username: cleanUsername,
+        sessionVersion: credential?.session_version,
+        rememberMe: rememberMe === true,
+      });
+      auditEvent(req, cleanUsername, "auth.login", "success", {
+        mfa: true,
+        method: result.method,
+        rememberMe: rememberMe === true,
+      });
+      res.json({
+        success: true,
+        username: cleanUsername,
+        method: result.method,
+      });
     }),
   );
 
@@ -525,7 +644,9 @@ export function createMageRouter({
   router.post(
     "/auth/logout",
     asyncHandler(async (req, res) => {
-      clearSessionCookie(req, res);
+      const username = req.sessionUser || null;
+      logoutRequestSession(db, req, res);
+      if (username) auditEvent(req, username, "auth.logout", "success");
       res.json({ success: true });
     }),
   );
@@ -552,12 +673,17 @@ export function createMageRouter({
           currentPassword,
           newPassword,
         );
-        setSessionCookie(
-          req,
-          res,
-          cleanUsername,
-          result.sessionVersion,
-        );
+        // Toutes les sessions et jetons Remember Me existants sont révoqués.
+        revokeAllSessions(db, cleanUsername);
+        const credential = getUserCredential(db, cleanUsername);
+        establishSession(db, req, res, {
+          username: cleanUsername,
+          sessionVersion: result.sessionVersion ?? credential?.session_version,
+          rememberMe: false,
+        });
+        // Le cookie Remember Me éventuel est invalidé après la nouvelle session.
+        clearRememberCookie(req, res);
+        auditEvent(req, cleanUsername, "auth.password_changed", "success");
         res.json(result);
       } catch (err) {
         const status = err.message?.toLowerCase().includes("incorrect")
@@ -565,6 +691,166 @@ export function createMageRouter({
           : 400;
         throw new HttpError(status, err.message);
       }
+    }),
+  );
+
+  // ─── Second facteur TOTP et codes de secours ──────────────────────────────
+
+  router.get(
+    "/auth/2fa/status",
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      res.json(getTotpStatus(db, userId));
+    }),
+  );
+
+  router.post(
+    "/auth/2fa/setup",
+    twoFactorLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      try {
+        const result = startTotpSetup(db, userId);
+        auditEvent(req, userId, "auth.2fa_setup_started", "success");
+        res.json(result);
+      } catch (err) {
+        const status = err.message?.includes("déjà activé") ? 409 : 400;
+        throw new HttpError(status, err.message);
+      }
+    }),
+  );
+
+  router.post(
+    "/auth/2fa/enable",
+    twoFactorLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      try {
+        const result = enableTotp(db, userId, req.body?.code);
+        auditEvent(req, userId, "auth.2fa_enabled", "success", {
+          recoveryCodes: result.recoveryCodes.length,
+        });
+        res.json(result);
+      } catch (err) {
+        auditEvent(req, userId, "auth.2fa_enabled", "failure", {
+          reason: err.message,
+        });
+        throw new HttpError(400, err.message);
+      }
+    }),
+  );
+
+  router.post(
+    "/auth/2fa/disable",
+    twoFactorLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      if (!getTotpStatus(db, userId).enabled) {
+        throw new HttpError(400, "Le second facteur n'est pas activé.");
+      }
+      const passwordOk = await verifyUserPasswordAsync(
+        db,
+        userId,
+        typeof req.body?.password === "string" ? req.body.password : "",
+      );
+      if (!passwordOk) {
+        auditEvent(req, userId, "auth.2fa_disabled", "failure", {
+          reason: "invalid_password",
+        });
+        throw new HttpError(401, "Mot de passe incorrect");
+      }
+      const factor = verifySecondFactor(db, userId, req.body?.code);
+      if (!factor.valid) {
+        auditEvent(req, userId, "auth.2fa_disabled", "failure", {
+          reason: factor.reason,
+        });
+        throw httpErrorWithCode(401, "Code de vérification invalide", "MFA_INVALID");
+      }
+      disableTotp(db, userId);
+      auditEvent(req, userId, "auth.2fa_disabled", "success", {
+        method: factor.method,
+      });
+      res.json({ success: true });
+    }),
+  );
+
+  // ─── Sessions connectées, révocation et journal d'audit ──────────────────
+
+  router.get(
+    "/auth/sessions",
+    sessionToolLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      res.json({
+        sessions: listUserSessions(db, userId, req.authSessionId || null),
+      });
+    }),
+  );
+
+  router.delete(
+    "/auth/sessions/:id",
+    sessionToolLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      const sessionId = String(req.params.id || "");
+      if (!/^[a-f0-9]{24,64}$/i.test(sessionId)) {
+        throw new HttpError(400, "Identifiant de session invalide");
+      }
+      const row = db
+        .prepare(
+          "SELECT id, username, remember_family_id FROM auth_sessions WHERE id = ?",
+        )
+        .get(sessionId);
+      if (!row || row.username !== userId) {
+        throw new HttpError(404, "Session introuvable");
+      }
+      const isCurrent = sessionId === req.authSessionId;
+      if (row.remember_family_id) {
+        revokeRememberFamily(db, row.remember_family_id, { username: userId });
+      }
+      revokeSession(db, { sessionId, username: userId });
+      if (isCurrent) clearAuthCookies(req, res);
+      auditEvent(req, userId, "auth.session_revoked", "success", {
+        sessionId,
+        current: isCurrent,
+      });
+      res.json({ success: true, current: isCurrent });
+    }),
+  );
+
+  router.post(
+    "/auth/sessions/revoke-others",
+    sessionToolLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      const revoked = revokeOtherSessions(db, userId, req.authSessionId || null);
+      auditEvent(req, userId, "auth.sessions_revoked_others", "success", {
+        revoked,
+      });
+      res.json({ success: true, revoked });
+    }),
+  );
+
+  router.post(
+    "/auth/sessions/revoke-all",
+    sessionToolLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      revokeAllSessions(db, userId, { bumpSessionVersion: true });
+      clearAuthCookies(req, res);
+      auditEvent(req, userId, "auth.sessions_revoked_all", "success");
+      res.json({ success: true });
+    }),
+  );
+
+  router.get(
+    "/auth/audit",
+    authAuditLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = requireSessionUserId(req);
+      res.json({
+        events: listAudit(db, userId, { limit: req.query.limit }),
+      });
     }),
   );
 
@@ -628,7 +914,7 @@ export function createMageRouter({
         throw new HttpError(403, "Accès interdit à ce profil");
       }
       const result = deleteUserData(db, username);
-      clearSessionCookie(req, res);
+      clearAuthCookies(req, res);
       res.json(result);
     }),
   );
