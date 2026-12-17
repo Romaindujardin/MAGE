@@ -270,7 +270,7 @@ const Market: React.FC = () => {
             </span>
           </div>
           <p className="text-sm text-[#8a8a8a] mt-1">
-            Décomposition sectorielle & géographique des ETF (méthode Picsou), transparence des sous-jacents et cotations mondiales.
+            Décomposition sectorielle & géographique des ETF (analyse look-through), transparence des sous-jacents et cotations mondiales.
           </p>
         </div>
 
@@ -328,11 +328,11 @@ const Market: React.FC = () => {
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════════ */}
-      {/* ONGLET 1 : RÉPARTITION ET LOOK-THROUGH ETF (MÉTHODE PICSOU)            */}
+      {/* ONGLET 1 : RÉPARTITION ET LOOK-THROUGH ETF                              */}
       {/* ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "etf-lookthrough" && (
         <div className="space-y-6">
-          {/* Bannière explicative Picsou */}
+          {/* Bannière explicative */}
           <div className="p-4 rounded-xl border border-[#c8a55e]/20 bg-[rgba(200,165,94,0.05)] flex items-start gap-3">
             <Sparkles className="h-5 w-5 text-[#c8a55e] flex-shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
@@ -340,7 +340,7 @@ const Market: React.FC = () => {
                 Analyse par transparence (Look-Through) des ETF et Fonds
               </span>
               <p className="text-[#8a8a8a] leading-relaxed">
-                Plutôt que de considérer vos ETF (MSCI World, S&P 500, Talence PME...) comme une simple ligne d'actifs, le moteur Picsou décompose chaque fonds en ses secteurs économiques et zones géographiques réels, et calcule votre exposition directe aux plus grandes entreprises mondiales.
+                Plutôt que de considérer vos ETF (MSCI World, S&P 500, Talence PME...) comme une simple ligne d'actifs, le moteur d'analyse décompose chaque fonds en ses secteurs économiques et zones géographiques réels, et calcule votre exposition directe aux plus grandes entreprises mondiales.
               </p>
             </div>
           </div>

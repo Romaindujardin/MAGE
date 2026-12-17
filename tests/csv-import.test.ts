@@ -9,7 +9,7 @@ import {
   parseDateValue,
 } from "../src/utils/csvParserOptimized";
 
-describe("Optimized CSV Parser (Picsou method)", () => {
+describe("Optimized CSV Parser", () => {
   it("détecte correctement un export français (point-virgule, virgule décimale, format DD/MM/YYYY)", () => {
     const csv = `Fonds;Code ISIN;Parts;Valeur liquidative;Valorisation
 Impact ISR Rendement;QS0009099876;15,50;45,20 €;700,60 €

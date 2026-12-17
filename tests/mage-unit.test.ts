@@ -683,7 +683,7 @@ describe("Marché — validation et résolution", () => {
   });
 });
 
-describe("Patrimoine — comptes et quotes-parts joints (méthode Picsou)", () => {
+describe("Patrimoine — comptes et quotes-parts joints", () => {
   it("un compte joint créé par Romain avec 50% Sophie est visible et consultable par Sophie", () => {
     const db = new Database(":memory:");
     initializeMageSchema(db);

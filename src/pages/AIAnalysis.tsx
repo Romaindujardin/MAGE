@@ -550,7 +550,7 @@ const AIAnalysis: React.FC = () => {
       icon: TrendingUp,
       title: "Look-Through ETF",
       description:
-        "Décomposition géographique et sectorielle réelle des ETF (méthode Picsou) et cours des indices mondiaux.",
+        "Décomposition géographique et sectorielle réelle des ETF (analyse look-through) et cours des indices mondiaux.",
       hint: preview?.market_lookthrough,
       active: selection.market_lookthrough,
       onToggle: () => toggleSelection("market_lookthrough"),

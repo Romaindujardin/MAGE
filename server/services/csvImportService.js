@@ -1,4 +1,4 @@
-// Service d'import CSV optimisé pour comptes et portefeuilles (style Picsou).
+// Service d'import CSV optimisé pour comptes et portefeuilles.
 // Permet d'importer des positions/titres (PEE Natixis, Assurance-vie Gresham, PEA...)
 // ou des transactions bancaires, en créant ou alimentant un compte.
 

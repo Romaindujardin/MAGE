@@ -69,7 +69,7 @@ export const ADVISOR_TOOL_DECLARATIONS: AdvisorToolDeclaration[] = [
   {
     name: "get_etf_lookthrough",
     description:
-      "Analyse la décomposition réelle sous-jacente d'un ETF (méthode Picsou) : répartition géographique (% pays), sectorielle (% secteurs économiques), top 10 des entreprises détenues, et frais annuels (TER).",
+      "Analyse la décomposition réelle sous-jacente d'un ETF (analyse look-through) : répartition géographique (% pays), sectorielle (% secteurs économiques), top 10 des entreprises détenues, et frais annuels (TER).",
     parameters: {
       type: "OBJECT",
       properties: {

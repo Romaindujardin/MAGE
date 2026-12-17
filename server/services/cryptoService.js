@@ -1,4 +1,4 @@
-// Service de gestion et synchronisation des cryptomonnaies (inspiré de Picsou).
+// Service de gestion et synchronisation des cryptomonnaies.
 // Supporte :
 //  - Binance (CEX) via HMAC-SHA256
 //  - EVM multi-chain fan-out via PublicNode RPCs gratuits
@@ -116,7 +116,7 @@ function padAddress(address) {
   return address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
 }
 
-// RPCs EVM sans clé API (PublicNode) avec jetons ERC-20 / BEP-20 vérifiés (méthode Picsou)
+// RPCs EVM sans clé API (PublicNode) avec jetons ERC-20 / BEP-20 vérifiés
 export const EVM_NETWORKS = [
   {
     name: "Ethereum",
@@ -230,7 +230,7 @@ let coinGeckoRateLimitedUntil = 0;
 
 /**
  * Récupère les cours en EUR pour une liste de symboles crypto.
- * Utilise CoinGecko en priorité (avec cooldown 429 comme Picsou), avec fallback sur Binance EUR.
+ * Utilise CoinGecko en priorité (avec cooldown 429), avec fallback sur Binance EUR.
  */
 export async function fetchCryptoQuotes(symbols = []) {
   const uniqueSymbols = Array.from(

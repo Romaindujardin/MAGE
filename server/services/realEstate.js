@@ -299,7 +299,7 @@ export const fetchReindexRatio = async ({ kind, sourceYear, now = new Date() }) 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 /**
- * Applique les corrections déclarées de Picsou (PropertyAdjustments).
+ * Applique les corrections déclarées (PropertyAdjustments).
  * Retourne la valeur corrigée + le détail de chaque ligne, pour l'UI.
  */
 export const applyPropertyAdjustments = (property, baseValue, pricePerSqm) => {

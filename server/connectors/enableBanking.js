@@ -81,7 +81,7 @@ export const createJwt = ({
   return `${signingInput}.${b64url(signature)}`;
 };
 
-/** Identifiant composite « Nom::Pays::psuType », comme dans Picsou. */
+/** Identifiant composite « Nom::Pays::psuType ». */
 export const buildInstitutionId = (name, country, psuType) =>
   `${name}::${country || ""}::${psuType || "personal"}`;
 
@@ -145,7 +145,7 @@ export const pickBalance = (balances) => {
   const list = Array.isArray(balances) ? balances.filter(Boolean) : [];
   if (list.length === 0) return null;
   // Priorité explicite (CLAV avant CLBD, etc.), indépendante de l'ordre du
-  // fournisseur : Picsou applique la même hiérarchie.
+  // fournisseur : cette hiérarchie est conservée.
   let selected = null;
   for (const type of PREFERRED_BALANCE_TYPES) {
     selected = list.find((balance) => String(balance.balance_type || "") === type);

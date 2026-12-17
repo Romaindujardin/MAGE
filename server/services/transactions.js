@@ -1,5 +1,5 @@
 // Normalisation et dédoublonnage des transactions.
-// Reprend les règles de Picsou : identifiant fournisseur quand il existe,
+// Règles d'import : identifiant fournisseur quand il existe,
 // sinon empreinte stable date + montant + libellé ; fenêtre de relecture de
 // 7 jours pour rattraper les écritures comptabilisées en retard.
 

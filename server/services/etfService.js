@@ -1,4 +1,4 @@
-// Service d'analyse approfondie et de look-through des ETF et fonds (méthode Picsou).
+// Service d'analyse approfondie et de look-through des ETF et fonds.
 // Calcule la décomposition sectorielle (% Tech, % Santé, % Finance...),
 // géographique (% États-Unis, % Europe, % Asie...), et l'exposition réelle aux entreprises sous-jacentes.
 

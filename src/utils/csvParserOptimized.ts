@@ -1,4 +1,4 @@
-// Parseur CSV ultra-optimisé inspiré de Picsou (détection automatique dialecte, décimales, dates et auto-mapping).
+// Parseur CSV ultra-optimisé (détection automatique dialecte, décimales, dates et auto-mapping).
 // Supporte les exports d'Épargne Salariale (Natixis, Amundi), de banques privées (Gresham), de courtiers (PEA, CTO) et de comptes bancaires.
 
 export interface CsvDialect {

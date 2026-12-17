@@ -868,7 +868,7 @@ export const buildSavingsRealContext = (
   };
 };
 
-// ===== Look-Through ETF & Marché (méthode Picsou) =====
+// ===== Look-Through ETF & Marché =====
 
 export interface MarketLookthroughResult {
   text: string;
@@ -891,7 +891,7 @@ export const buildMarketLookthroughContext = async (
 
   const parts: string[] = [];
   parts.push(
-    "### Décomposition Look-Through des ETF du portefeuille (méthode Picsou)",
+    "### Décomposition Look-Through des ETF du portefeuille",
   );
 
   if (breakdown && breakdown.assets && breakdown.assets.length > 0) {

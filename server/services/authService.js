@@ -1,5 +1,5 @@
 // Service d'authentification et de gestion sécurisée des mots de passe.
-// Inspiré des meilleures pratiques de sécurité de Picsou :
+// Bonnes pratiques de sécurité :
 // - Hashage scrypt avec sel aléatoire unique (16 octets)
 // - Égalisation du timing contre l'énumération d'utilisateurs (GHSA-ww5m-pxgq-8qq6)
 // - Comparaison timing-safe (crypto.timingSafeEqual)
