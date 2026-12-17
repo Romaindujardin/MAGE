@@ -790,6 +790,46 @@ export const importAccountCsv = (
 
 // ─── Authentification & Sécurité des profils ────────────────────────────────
 
+const rootRequest = async <T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> => {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      credentials: "include",
+      ...options,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (error) {
+    throw new MageApiError(
+      "Impossible de joindre le serveur.",
+      0,
+      "NETWORK_ERROR",
+      error,
+    );
+  }
+  const text = await response.text();
+  let payload: any = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    throw new MageApiError(
+      payload?.error || `Erreur serveur (HTTP ${response.status})`,
+      response.status,
+      payload?.code,
+      payload?.details,
+    );
+  }
+  return payload as T;
+};
+
 export const getAuthStatus = (username: string) =>
   request<{
     hasPassword: boolean;
@@ -802,18 +842,37 @@ export const setupPassword = (
   username: string,
   password: string,
   setupToken?: string,
+  rememberMe = false,
 ) =>
   request<{ success: boolean; username: string }>("/auth/setup", {
-    ...json({ username, password }),
+    ...json({ username, password, rememberMe }),
     ...(setupToken
       ? { headers: { "X-Setup-Token": setupToken } }
       : {}),
   });
 
-export const verifyPassword = (username: string, password: string) =>
-  request<{ success: boolean; username: string }>("/auth/verify", {
-    ...json({ username, password }),
+export type VerifyPasswordResult =
+  | { success: true; username: string }
+  | { mfaRequired: true; challenge: string };
+
+export const verifyPassword = (
+  username: string,
+  password: string,
+  rememberMe = false,
+) =>
+  request<VerifyPasswordResult>("/auth/verify", {
+    ...json({ username, password, rememberMe }),
   });
+
+export const verifyMfa = (
+  challenge: string,
+  code: string,
+  rememberMe = false,
+) =>
+  request<{ success: boolean; username: string; method: string }>(
+    "/auth/mfa/verify",
+    { ...json({ challenge, code, rememberMe }) },
+  );
 
 export const changePassword = (
   username: string,
@@ -829,6 +888,90 @@ export const getSession = () =>
 
 export const logoutSession = () =>
   request<{ success: boolean }>("/auth/logout", { method: "POST" });
+
+export const getOidcStatus = () =>
+  rootRequest<{ enabled: boolean }>("/oidc/status");
+
+export interface TotpStatus {
+  enabled: boolean;
+  pending: boolean;
+  recoveryCodesRemaining: number;
+}
+export const getTotpStatus = () => request<TotpStatus>("/auth/2fa/status");
+export const setupTotp = () =>
+  request<{ secret: string; otpauthUrl: string }>("/auth/2fa/setup", {
+    method: "POST",
+    body: "{}",
+  });
+export const enableTotp = (code: string) =>
+  request<{ success: boolean; recoveryCodes: string[] }>("/auth/2fa/enable", {
+    ...json({ code }),
+  });
+export const disableTotp = (password: string, code: string) =>
+  request<{ success: boolean }>("/auth/2fa/disable", {
+    ...json({ password, code }),
+  });
+
+export interface UserSession {
+  id: string;
+  current: boolean;
+  remember: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  ip: string | null;
+  userAgent: string | null;
+}
+export const getSessions = () =>
+  request<{ sessions: UserSession[] }>("/auth/sessions");
+export const revokeSession = (sessionId: string) =>
+  request<{ success: boolean; current: boolean }>(
+    `/auth/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
+  );
+export const revokeOtherSessions = () =>
+  request<{ success: boolean; revoked: number }>(
+    "/auth/sessions/revoke-others",
+    { method: "POST", body: "{}" },
+  );
+export const revokeAllSessions = () =>
+  request<{ success: boolean }>("/auth/sessions/revoke-all", {
+    method: "POST",
+    body: "{}",
+  });
+
+export interface AuditEvent {
+  id: string;
+  action: string;
+  status: string;
+  ip: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+export const getAuditLog = (limit = 100) =>
+  request<{ events: AuditEvent[] }>("/auth/audit", { query: { limit } });
+
+export interface ApiTokenInfo {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+}
+export const getApiTokens = () =>
+  rootRequest<{ tokens: ApiTokenInfo[]; scopes: string[] }>("/tokens");
+export const createApiToken = (name: string, scopes: string[]) =>
+  rootRequest<{ token: string; apiToken: ApiTokenInfo }>("/tokens", {
+    method: "POST",
+    body: JSON.stringify({ name, scopes }),
+  });
+export const revokeApiToken = (id: string) =>
+  rootRequest<{ success: boolean }>(`/tokens/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 
 export const deleteUserProfile = (username: string) =>
   request<{ success: boolean; username: string; diskFiles: number }>(

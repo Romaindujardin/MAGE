@@ -7,7 +7,7 @@
     } else {
       document.documentElement.classList.add("dark");
     }
-  } catch (error) {
+  } catch {
     // localStorage indisponible : garder le thème sombre par défaut.
   }
 })();

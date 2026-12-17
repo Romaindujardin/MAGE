@@ -30,6 +30,7 @@ import {
   type SecretStatus,
 } from "../services/mageApi";
 import { scorePassword } from "../utils/passwordStrength";
+import SecuritySettings from "../components/SecuritySettings";
 
 type StringSettingKeys = {
   [K in keyof UserSettings]-?: UserSettings[K] extends string ? K : never;
@@ -738,6 +739,8 @@ const Settings: React.FC = () => {
               </div>
             </form>
           </div>
+
+          <SecuritySettings />
 
           {/* Section IA et API Personnalisée */}
           <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Lock, Shield, Eye, EyeOff, Loader2, Check, AlertCircle, ArrowLeftRight } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
-import { verifyPassword, setupPassword } from "../services/mageApi";
+import { verifyPassword, setupPassword, verifyMfa, getOidcStatus } from "../services/mageApi";
+import { API_BASE } from "../utils/apiBase";
 import { scorePassword } from "../utils/passwordStrength";
 import { MageLogo, MageWordmark } from "./MageBrand";
 
@@ -22,25 +23,63 @@ export const AuthModal: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [setupToken, setSetupToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Focus automatique du champ mot de passe
+  const isOpen = Boolean(authMode) || isLocked;
+
   useEffect(() => {
     if (authMode || isLocked) {
       setPassword("");
       setConfirmPassword("");
       setSetupToken("");
+      setRememberMe(false);
+      setMfaChallenge(null);
+      setTotpCode("");
       setError(null);
       setTimeout(() => inputRef.current?.focus(), 80);
+      void getOidcStatus()
+        .then((status) => setOidcEnabled(Boolean(status.enabled)))
+        .catch(() => setOidcEnabled(false));
     }
   }, [authMode, isLocked, authTargetUser]);
 
+  // Affiche les erreurs renvoyées par le callback SSO OIDC (?oidc_error=...).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const oidcError = params.get("oidc_error");
+    if (!oidcError) return;
+    const messages: Record<string, string> = {
+      mfa_required:
+        "Ce profil a activé le second facteur. Connectez-vous avec votre mot de passe puis votre code TOTP.",
+      profile_not_found:
+        "Aucun profil MAGE ne correspond à cette identité OIDC.",
+      identity_mismatch:
+        "Cette identité OIDC est déjà liée à un autre profil.",
+      access_denied: "Connexion SSO refusée par le fournisseur.",
+      oidc_not_configured: "Le SSO OIDC n'est pas configuré sur ce serveur.",
+    };
+    setError(messages[oidcError] || "La connexion SSO a échoué. Veuillez réessayer.");
+    params.delete("oidc_error");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, []);
+
   const targetUser = authTargetUser || currentUser;
   const isSetup = authMode === "setup";
-  const isOpen = Boolean(authMode) || isLocked;
+  const mfaRequired = Boolean(mfaChallenge);
 
   if (!isOpen) return null;
 
@@ -54,7 +93,9 @@ export const AuthModal: React.FC = () => {
       passwordsMatch &&
       setupTokenReady &&
       !isSubmitting
-    : password.length > 0 && !isSubmitting;
+    : mfaRequired
+      ? totpCode.trim().length >= 6 && !isSubmitting
+      : password.length > 0 && !isSubmitting;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,15 +130,31 @@ export const AuthModal: React.FC = () => {
           targetUser,
           password,
           authSetup.tokenRequired ? setupToken.trim() : undefined,
+          rememberMe,
         );
         unlockUser(targetUser);
+      } else if (mfaRequired && mfaChallenge) {
+        await verifyMfa(mfaChallenge, totpCode.trim(), rememberMe);
+        unlockUser(targetUser);
       } else {
-        await verifyPassword(targetUser, password);
+        const result = await verifyPassword(targetUser, password, rememberMe);
+        if ("mfaRequired" in result && result.mfaRequired) {
+          setMfaChallenge(result.challenge);
+          setTotpCode("");
+          setError(null);
+          return;
+        }
         unlockUser(targetUser);
       }
     } catch (err: any) {
       console.error("Erreur d'authentification:", err);
-      if (err.status === 401 || err.message?.toLowerCase().includes("incorrect")) {
+      if (mfaRequired) {
+        setError(
+          err.status === 401
+            ? "Code de vérification invalide. Veuillez réessayer."
+            : err.message || "Une erreur est survenue lors de la vérification.",
+        );
+      } else if (err.status === 401 || err.message?.toLowerCase().includes("incorrect")) {
         setError("Mot de passe incorrect. Veuillez réessayer.");
       } else {
         setError(err.message || "Une erreur est survenue lors de l'authentification.");
@@ -167,9 +224,11 @@ export const AuthModal: React.FC = () => {
               ? authSetup.enabled
                 ? `Définissez un mot de passe pour le profil de ${targetUser}`
                 : "La création de profil est désactivée sur ce serveur."
-              : authTargetUser && authTargetUser !== currentUser
-                ? `Ce compte est protégé. Saisissez le mot de passe de ${targetUser} pour y accéder.`
-                : `Saisissez votre mot de passe pour accéder à ${targetUser}`}
+              : mfaRequired
+                ? `Saisissez le code à 6 chiffres de votre application d'authentification (ou un code de secours) pour ${targetUser}.`
+                : authTargetUser && authTargetUser !== currentUser
+                  ? `Ce compte est protégé. Saisissez le mot de passe de ${targetUser} pour y accéder.`
+                  : `Saisissez votre mot de passe pour accéder à ${targetUser}`}
           </p>
         </div>
 
@@ -213,6 +272,7 @@ export const AuthModal: React.FC = () => {
             </div>
           )}
 
+          {!mfaRequired && (
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#8a8a8a] mb-1.5">
               {isSetup ? "Nouveau mot de passe" : "Mot de passe"}
@@ -242,6 +302,37 @@ export const AuthModal: React.FC = () => {
               </button>
             </div>
           </div>
+          )}
+
+          {mfaRequired && !isSetup && (
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#8a8a8a] mb-1.5">
+                Code de vérification
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                placeholder="123456 ou code de secours"
+                required
+                autoFocus
+                className="w-full px-4 py-3 bg-[#1a1a1a] border border-[rgba(255,255,255,0.08)] focus:border-[#c8a55e] focus:outline-none rounded-xl text-[#f5f5f5] placeholder-[#555555] transition-all duration-200 tracking-widest"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setMfaChallenge(null);
+                  setTotpCode("");
+                  setError(null);
+                }}
+                className="mt-2 text-xs text-[#c8a55e] hover:text-[#e0bc72]"
+              >
+                Revenir au mot de passe
+              </button>
+            </div>
+          )}
 
           {/* Indicateur de force du mot de passe en mode setup */}
           {isSetup && password.length > 0 && (
@@ -294,6 +385,18 @@ export const AuthModal: React.FC = () => {
             </div>
           )}
 
+          {!isSetup && !mfaRequired && (
+            <label className="flex items-center gap-2 text-xs text-[#8a8a8a] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="h-4 w-4 accent-[#c8a55e]"
+              />
+              <span>Se souvenir de moi sur cet appareil (30 jours)</span>
+            </label>
+          )}
+
           {/* Boutons d'action */}
           <div className="pt-2 space-y-2">
             <button
@@ -310,15 +413,23 @@ export const AuthModal: React.FC = () => {
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{isSetup ? "Enregistrement..." : "Vérification..."}</span>
+                  <span>
+                    {isSetup
+                      ? "Enregistrement..."
+                      : mfaRequired
+                        ? "Vérification du code..."
+                        : "Vérification..."}
+                  </span>
                 </>
               ) : (
                 <span>
                   {isSetup
                     ? "Définir mon mot de passe"
-                    : authTargetUser && authTargetUser !== currentUser
-                      ? `Déverrouiller et accéder à ${targetUser}`
-                      : "Déverrouiller"}
+                    : mfaRequired
+                      ? "Valider le code"
+                      : authTargetUser && authTargetUser !== currentUser
+                        ? `Déverrouiller et accéder à ${targetUser}`
+                        : "Déverrouiller"}
                 </span>
               )}
             </button>
@@ -334,6 +445,17 @@ export const AuthModal: React.FC = () => {
             )}
           </div>
         </form>
+
+        {!isSetup && !mfaRequired && oidcEnabled && (
+          <div className="mt-4">
+            <a
+              href={`${API_BASE}/oidc/login`}
+              className="block w-full py-2.5 px-4 rounded-xl text-center text-xs font-medium text-[#c8a55e] hover:text-[#e0bc72] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] border border-[rgba(255,255,255,0.06)] transition-colors"
+            >
+              Se connecter avec le SSO de l'organisation
+            </a>
+          </div>
+        )}
 
         {/* Changer d'utilisateur si profil bloqué */}
         {otherUsers.length > 0 && (

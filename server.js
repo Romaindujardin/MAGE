@@ -7,6 +7,7 @@ import path from "path";
 import DatabaseManager from "./src/utils/database/database.js";
 import { initializeMageSchema } from "./server/db/mageSchema.js";
 import { createMageRouter } from "./server/routes/mage.js";
+import { createMcpRouter } from "./server/routes/mcp.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import {
@@ -216,6 +217,18 @@ app.use((req, res, next) => {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
     return next();
   }
+  // Les points d'entrée OAuth2/MCP utilisent un code PKCE ou un jeton Bearer,
+  // jamais le cookie de session : un client externe peut donc les appeler
+  // depuis une autre origine sans être bloqué par le contrôle CSRF.
+  const pathname = String(req.path || "").toLowerCase();
+  if (
+    pathname === "/api/mcp" ||
+    pathname === "/api/oauth2/token" ||
+    pathname === "/api/oauth2/revoke" ||
+    pathname === "/api/oauth2/register"
+  ) {
+    return next();
+  }
   if (req.headers["sec-fetch-site"] === "cross-site") {
     return res.status(403).json({
       error: "Origin not allowed",
@@ -268,6 +281,9 @@ const PUBLIC_AUTH_PATHS = new Set([
   "/api/mage/auth/logout",
   "/api/mage/auth/oidc/login",
   "/api/mage/auth/oidc/callback",
+  "/api/oidc/status",
+  "/api/oidc/login",
+  "/api/oidc/callback",
   "/api/mcp",
   "/api/oauth2/token",
   "/api/oauth2/revoke",
@@ -1377,6 +1393,16 @@ app.get("/api/fx/rates", (req, res) => {
 });
 
 // ===== PATRIMOINE CONNECTÉ (connecteurs, immobilier, prêts, marché) =====
+// Intégrations : jetons d'API avec portées, OAuth2 pour MCP, endpoint MCP
+// Streamable HTTP (lecture seule) et SSO OIDC.
+app.use(
+  createMcpRouter({
+    db: dbManager.getDatabase(),
+    env: process.env,
+    appUrl: APP_URL,
+  }),
+);
+
 app.use(
   "/api/mage",
   createMageRouter({
