@@ -12,12 +12,15 @@ En développement, l'interface appelle `https://localhost:5173/api` et Vite redi
 
 ## Authentification
 
-- Cookie `mage_session`, HttpOnly, SameSite=Lax, 7 jours.
+- Cookie `mage_session`, HttpOnly, SameSite=Lax, `Secure` en production, 12 h par défaut (`SESSION_TTL_MS`).
+- Chaque session est adossée à une ligne `auth_sessions` : elle peut être révoquée côté serveur avant son expiration.
+- Cookie `mage_remember` optionnel (30 jours) : jeton rotatif à usage unique, familles dans `remember_tokens`, détection de réutilisation et révocation de famille.
 - Les routes protégées renvoient `401 AUTH_REQUIRED` sans session valide.
 - HTTP Basic peut s'ajouter en production.
 - Le profil de la session est la source de vérité.
 - Un `user_id` client différent de la session renvoie `403 USER_MISMATCH`.
 - `user_id` est optionnel : sans valeur, la session est utilisée.
+- Les réponses API et d'authentification portent `Cache-Control: no-store`.
 
 Routes publiques :
 
@@ -28,10 +31,20 @@ Routes publiques :
 | `POST` | `/api/csp-report` | Rapport CSP |
 | `GET` | `/api/mage/auth/status` | État d'un profil |
 | `POST` | `/api/mage/auth/setup` | Création de profil |
-| `POST` | `/api/mage/auth/verify` | Connexion |
+| `POST` | `/api/mage/auth/verify` | Connexion (mot de passe, puis défi MFA éventuel) |
+| `POST` | `/api/mage/auth/mfa/verify` | Validation du code TOTP ou de secours |
 | `GET` | `/api/mage/auth/me` | Session courante |
-| `POST` | `/api/mage/auth/logout` | Déconnexion |
-| `GET` | `/api/mage/connections/enable-banking/callback` | Retour OAuth |
+| `POST` | `/api/mage/auth/logout` | Déconnexion et révocation |
+| `GET` | `/api/oidc/status` | SSO OIDC activé ou non |
+| `GET` | `/api/oidc/login` | Redirection vers le fournisseur OIDC |
+| `GET` | `/api/oidc/callback` | Retour OIDC et création de session |
+| `POST` | `/api/oauth2/register` | Enregistrement dynamique d'un client OAuth2 |
+| `POST` | `/api/oauth2/token` | Échange code + PKCE contre un jeton |
+| `POST` | `/api/oauth2/revoke` | Révocation d'un jeton OAuth2 |
+| `*` | `/api/mcp` | Serveur MCP, jeton Bearer obligatoire (`GET` renvoie `405`) |
+| `GET` | `/.well-known/oauth-authorization-server` | Métadonnées OAuth2 |
+| `GET` | `/.well-known/oauth-protected-resource` | Métadonnées de ressource protégée |
+| `GET` | `/api/mage/connections/enable-banking/callback` | Retour OAuth Enable Banking |
 
 `/api/test` n'est pas public : il exige une session comme les autres routes protégées. Le contrôle de session ne tient pas compte de la casse du chemin (`/API/...` et `/Api/...` sont protégés comme `/api/...`).
 
@@ -98,7 +111,18 @@ Codes : `SETUP_DISABLED`, `SETUP_TOKEN_REQUIRED`, `SETUP_TOKEN_INVALID`.
 
 ### `POST /api/mage/auth/verify`
 
-Corps : `username`, `password`. Réponse `{ "success": true, "username": "Romain" }` et cookie.
+Corps : `username`, `password`, `rememberMe` (booléen optionnel).
+
+- Sans 2FA : `{ "success": true, "username": "Romain" }` et cookie de session (plus cookie Remember Me si demandé).
+- Avec 2FA active : `{ "mfaRequired": true, "challenge": "<jeton signé de courte durée>" }`. Aucun cookie de session n'est émis avant le second facteur.
+
+### `POST /api/mage/auth/mfa/verify`
+
+Corps : `challenge`, `code` (TOTP à 6 chiffres ou code de secours), `rememberMe` (optionnel).
+
+Réponse : `{ "success": true, "username": "Romain", "method": "totp" | "recovery" }` et cookie de session.
+
+Codes d'erreur : `MFA_CHALLENGE_INVALID` (défi expiré ou invalide), `MFA_INVALID` (code incorrect ou déjà utilisé).
 
 ### `GET /api/mage/auth/me`
 
@@ -113,11 +137,30 @@ Réponse :
 
 ### `POST /api/mage/auth/logout`
 
-Efface le cookie. Réponse `{ "success": true }`.
+Révoque la session courante, efface les cookies de session et Remember Me. Réponse `{ "success": true }`.
 
 ### `POST /api/mage/auth/change-password`
 
-Corps : `username`, `currentPassword`, `newPassword`. Le profil doit correspondre à la session. Réponse avec la nouvelle version de session.
+Corps : `username`, `currentPassword`, `newPassword`. Le profil doit correspondre à la session. Toutes les sessions et tous les jetons Remember Me sont révoqués, puis une nouvelle session est émise. Réponse avec la nouvelle version de session.
+
+### Second facteur TOTP
+
+| Méthode | Route | Corps / réponse |
+| :--- | :--- | :--- |
+| `GET` | `/api/mage/auth/2fa/status` | `{ enabled, recoveryCodesRemaining }` |
+| `POST` | `/api/mage/auth/2fa/setup` | `{ secret, otpauthUrl }` ; refusé `409` si déjà activé |
+| `POST` | `/api/mage/auth/2fa/enable` | `{ code }` ; réponse `{ success, recoveryCodes }` (affichés une seule fois) |
+| `POST` | `/api/mage/auth/2fa/disable` | `{ password, code }` ; réponse `{ success: true }` |
+
+### Sessions connectées et audit
+
+| Méthode | Route | Rôle |
+| :--- | :--- | :--- |
+| `GET` | `/api/mage/auth/sessions` | Liste des sessions avec appareil, IP, activité, session courante |
+| `DELETE` | `/api/mage/auth/sessions/:id` | Révoque une session (et sa famille Remember Me) |
+| `POST` | `/api/mage/auth/sessions/revoke-others` | Révoque toutes les autres sessions |
+| `POST` | `/api/mage/auth/sessions/revoke-all` | Révoque toutes les sessions et efface les cookies |
+| `GET` | `/api/mage/auth/audit` | Journal d'audit du profil (`limit` optionnel) |
 
 ### `DELETE /api/mage/users/:username`
 
@@ -626,6 +669,34 @@ La réponse est transmise telle quelle depuis Gemini avec son statut HTTP. Limit
 
 Codes : `400` modèle ou charge invalide, `413` charge trop volumineuse, `504` délai Gemini dépassé.
 
+## Jetons d'API, OAuth2, MCP et OIDC
+
+### Jetons d'API personnels
+
+- `GET /api/tokens` : liste `{ tokens, scopes }` sans jamais renvoyer le secret.
+- `POST /api/tokens` : corps `{ name, scopes }` ; réponse avec le jeton en clair une seule fois. Limité à 20 créations par minute.
+- `DELETE /api/tokens/:id` : révocation immédiate.
+
+Portées de lecture disponibles : `read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`. Aucune écriture n'est exposée.
+
+### OAuth2 (pour clients MCP)
+
+Endpoints standard : `POST /api/oauth2/register` (enregistrement dynamique), `GET/POST /api/oauth2/authorize` (session et consentement requis), `POST /api/oauth2/token` (`grant_type=authorization_code` + `code_verifier`), `POST /api/oauth2/revoke`.
+
+Seul le flux Authorization Code avec PKCE `S256` est accepté. Les jetons d'accès durent 1 heure et ne sont pas rafraîchissables. La découverte est exposée sur `/.well-known/oauth-authorization-server` et `/.well-known/oauth-protected-resource`.
+
+### Serveur MCP
+
+`POST /api/mcp` attend un corps JSON-RPC 2.0 et un en-tête `Authorization: Bearer <jeton d'API ou jeton OAuth2>`. Méthodes : `initialize`, `ping`, `tools/list`, `tools/call`. Outils de lecture : `get_profile`, `get_net_worth`, `list_accounts`, `list_holdings`, `list_transactions`, `get_budget_summary`, `get_savings_summary`. Un outil hors portée renvoie une erreur JSON-RPC (`-32001`).
+
+### SSO OIDC
+
+- `GET /api/oidc/status` → `{ enabled: boolean }`.
+- `GET /api/oidc/login` → redirection 302 vers le fournisseur (découverte, state, nonce, PKCE).
+- `GET /api/oidc/callback` → vérifie la réponse, lie l'identité au profil existant et crée une session, puis redirige vers `APP_URL`. En cas d'erreur, redirige vers `APP_URL?oidc_error=<code>` (ou renvoie du JSON si `Accept: application/json`).
+
+Codes OIDC : `oidc_not_configured`, `oidc_unreachable`, `oidc_bad_response`, `oidc_discovery_invalid`, `oidc_jwks_invalid`, `invalid_state`, `invalid_nonce`, `invalid_id_token`, `invalid_username_claim`, `identity_mismatch`, `profile_not_found`, `mfa_required`.
+
 ## Stockage historique
 
 Ces routes restent utilisées par les pages Budget, Épargne et Paramètres. Elles sont conservées pour compatibilité.
@@ -723,8 +794,19 @@ Ces routes restent utilisées par les pages Budget, Épargne et Paramètres. Ell
 | :--- | :--- |
 | Authentification par profil | 12 / 5 min |
 | Authentification par IP | 200 / 15 min |
+| Validation MFA de connexion | 12 / 5 min |
+| 2FA (setup/enable/disable) | 15 / min |
+| Sessions | 60 / min |
+| Journal d'audit | 60 / min |
 | Statut d'authentification | 60 / min |
 | Secrets | 30 / min |
+| Jetons d'API (création) | 20 / min |
+| Jetons d'API (gestion) | 120 / min |
+| OAuth2 (register) | 30 / 5 min |
+| OAuth2 (authorize/token/revoke) | 120 / min |
+| OIDC | 60 / min |
+| MCP par IP | 300 / min |
+| MCP par jeton | 120 / min |
 | Sidecar identifiants | 12 / 5 min |
 | Sidecar MFA/OTP | 30 / min |
 | Marché | 120 / min |

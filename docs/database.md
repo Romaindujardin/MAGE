@@ -15,12 +15,27 @@ SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichier
 ## Principes
 
 - Les identifiants sont des UUID ou des chaînes préfixées (`property:`, `loan:`).
-- Les montants sont des `REAL` arrondis au centime par le code métier.
+- Les montants historiques sont stockés en `REAL` et convertis au centime aux frontières ; les calculs Tricount utilisent une arithmétique décimale exacte en centimes entiers `BigInt` (`src/utils/decimal.ts`, `server/lib/decimal.js`).
 - Les dates métier sont des chaînes ISO `AAAA-MM-JJ`.
 - Les horodatages techniques sont des chaînes ISO 8601.
 - Les booléens sont des entiers `0` ou `1`.
 - Les structures variables sont stockées en JSON texte : `metadata_json`, `raw_json`, `method_detail`.
-- Les migrations sont additives : `CREATE TABLE IF NOT EXISTS` et `ALTER TABLE ADD COLUMN`.
+- Les migrations sont versionnées, additives et idempotentes via `server/db/migrator.js` et la table `schema_migrations` (voir plus bas).
+
+## Migrations versionnées
+
+- Dossier : `server/db/migrations/*.cjs`, triés par numéro de version.
+- Chaque migration exporte `{ version, name, up(db) }` et s'exécute dans une transaction.
+- La table `schema_migrations` enregistre `namespace`, `version`, `name`, `checksum` SHA-256 du fichier et `applied_at`.
+- Un second démarrage n'applique rien ; une migration déjà appliquée dont le contenu a changé est refusée (dérive de schéma) ; les versions en double ou non séquentielles sont refusées.
+- Les migrations sont lancées automatiquement par `initializeMageSchema(db)` au démarrage et par le test setup. En CLI :
+
+```bash
+npm run db:migrate
+DATABASE_PATH=/app/data/mage.db npm run db:migrate
+```
+
+Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité).
 
 ## Tables
 
@@ -31,6 +46,17 @@ SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichier
 | `user_credentials` | Mot de passe scrypt et version de session | `username` |
 | `user_secrets` | Secrets chiffrés par profil | `(user_id, key_name)` |
 | `integration_settings` | Configuration globale Enable Banking | `provider` |
+| `auth_sessions` | Sessions serveur révocables | `id` |
+| `remember_tokens` | Familles de jetons Remember Me rotatifs | `id`, `family_id` |
+| `user_totp` | Secrets TOTP chiffrés | `username` |
+| `user_recovery_codes` | Codes de secours TOTP hachés | `id` |
+| `audit_log` | Journal d'audit chaîné | `id` |
+| `api_tokens` | Jetons d'API personnels hachés | `id` |
+| `oauth_clients` | Clients OAuth2 enregistrés | `client_id` |
+| `oauth_authorization_codes` | Codes OAuth2 à usage unique | `code_hash` |
+| `oauth_access_tokens` | Jetons d'accès OAuth2 hachés | `token_hash` |
+| `oidc_identities` | Liaisons identité OIDC / profil | `(issuer, subject)` |
+| `schema_migrations` | Versions de schéma appliquées | `(namespace, version)` |
 
 Il n'existe pas de table dédiée aux profils. La liste des profils affichés vient du navigateur ; l'existence d'un mot de passe vient de `user_credentials`.
 
@@ -324,10 +350,27 @@ Une erreur `database is locked` indique généralement :
 
 Arrêtez les autres processus et réessayez. Ne supprimez pas `-wal` ou `-shm` à chaud.
 
+## Archive de release chiffrée
+
+En complément des sauvegardes SQLite brutes, `scripts/release-archive.js` produit une archive `.magebak` :
+
+- manifeste JSON (version, date, informations base) authentifié avec l'en-tête (AAD) ;
+- base SQLite cohérente (backup SQLite) compressée en gzip ;
+- archive complète chiffrée en AES-256-GCM, clé dérivée par scrypt (sel aléatoire, N=16384, r=8, p=1) ;
+- vérification d'intégrité par tag GCM, taille et empreinte SHA-256 de la base inscrite dans le manifeste.
+
+```bash
+MAGE_BACKUP_KEY='phrase-secrete-longue' npm run release:create
+MAGE_BACKUP_KEY='phrase-secrete-longue' npm run release:verify -- backups/mage-release-AAAA-MM-JJ.magebak
+MAGE_BACKUP_KEY='phrase-secrete-longue' npm run release:restore -- backups/mage-release-AAAA-MM-JJ.magebak
+```
+
+Une mauvaise clé, une archive altérée ou un manifeste incohérent est refusé. La clé peut aussi être lue dans `MAGE_BACKUP_KEY_FILE`. Conservez-la hors du serveur.
+
 ## Limites
 
 - SQLite convient à un usage personnel, pas à des centaines d'écritures concurrentes.
 - Les sauvegardes ne contiennent pas la clé de chiffrement.
 - Les copies faites hors application ne bénéficient pas de la purge de profil.
-- Les migrations ne sont pas versionnées par un outil dédié.
+- Les colonnes historiques de montants restent en `REAL` ; seuls les calculs Tricount sont passés en arithmétique entière exacte.
 - Un fichier corrompu ne se répare pas toujours automatiquement.

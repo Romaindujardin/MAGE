@@ -38,9 +38,11 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `SERVE_STATIC` | `true` si `NODE_ENV=production` | Sert le build Vite depuis `dist/`. |
 | `TRUST_PROXY` | `1` en production | Active la confiance aux en-têtes `X-Forwarded-*` du reverse proxy. |
 | `CORS_ORIGINS` | vide | Origines supplémentaires autorisées, séparées par des virgules. |
-| `CSP_MODE` | `report-only` | `enforce` bloque les violations CSP au lieu de seulement les signaler. |
+| `CSP_MODE` | `enforce` en production, `report-only` sinon | `enforce` bloque les violations CSP ; `report-only` les signale seulement sur `/api/csp-report`. |
 | `DATABASE_PATH` | `./mage.db` | Fichier SQLite. En Docker : `/app/data/mage.db`. |
-| `BACKUP_DIR` | `./backups` | Dossier des sauvegardes. |
+| `BACKUP_DIR` | `./backups` | Dossier des sauvegardes SQLite et des archives `.magebak`. En Docker : `/app/data/backups`. |
+| `MAGE_BACKUP_KEY` | vide | Phrase secrète de chiffrement des archives de release `.magebak`. |
+| `MAGE_BACKUP_KEY_FILE` | vide | Fichier contenant la clé de sauvegarde (alternative à `MAGE_BACKUP_KEY`). |
 | `BACKUP_RETENTION_DAYS` | `30` | Durée de conservation des sauvegardes. `0` purge toutes les sauvegardes. |
 | `SOURCE_DATABASE_PATH` | `./mage.db` | Source de `npm run db:prepare-docker`. |
 | `DOCKER_DATABASE_PATH` | `./data/mage.db` | Destination de `npm run db:prepare-docker`. |
@@ -55,7 +57,23 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `REQUIRE_AUTH` | `true` en production | Exige HTTP Basic. Peut être mis à `false` uniquement si un proxy authentifie déjà l'accès. |
 | `ADMIN_USERS` | premier profil | Liste de profils autorisés à modifier la configuration Enable Banking globale. |
 | `MAGE_SESSION_SECRET` | fichier local | Secret HMAC des cookies de session. Une valeur explicite remplace le fichier. |
-| `MAGE_SECRET_KEY` | fichier local | Clé AES-256-GCM du coffre de secrets. Une valeur explicite remplace le fichier. |
+| `MAGE_SECRET_KEY` | fichier local | Clé AES-256-GCM du coffre de secrets et des secrets TOTP. Une valeur explicite remplace le fichier. |
+| `SESSION_TTL_MS` | `43200000` (12 h) | Durée de vie d'une session serveur. |
+
+Le cookie « Remember Me » a une durée fixe de 30 jours, avec rotation et détection de réutilisation. Le secret des jetons Remember Me est dérivé du secret de session.
+
+## SSO OIDC
+
+| Variable | Défaut | Description |
+| :--- | :--- | :--- |
+| `OIDC_ISSUER` | vide | URL d'émetteur OIDC (découverte `/.well-known/openid-configuration`). Vide = SSO désactivé. |
+| `OIDC_CLIENT_ID` | vide | Identifiant du client OIDC. |
+| `OIDC_CLIENT_SECRET` | vide | Secret client OIDC (optionnel pour les clients publics avec PKCE). |
+| `OIDC_REDIRECT_URI` | `${APP_URL}/api/oidc/callback` | URL de retour à déclarer dans le fournisseur. |
+| `OIDC_SCOPES` | `openid profile email` | Portées demandées. |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` | Claim contenant le nom du profil MAGE. |
+
+Le profil doit déjà exister dans MAGE : aucun provisionnement automatique n'est fait. Si le profil a activé la 2FA, le SSO seul est refusé (`mfa_required`) ; utilisez mot de passe + code TOTP.
 
 ### Générer les secrets
 
@@ -136,7 +154,7 @@ Cette variable est lue par Vite au moment du build, pas au démarrage du serveur
 
 ## Variables Docker
 
-Le fichier `docker-compose.yml` fixe déjà :
+Le fichier `docker-compose.yml` (et `docker-compose.prod.yml` pour l'image GHCR) fixe déjà :
 
 ```text
 NODE_ENV=production
@@ -144,8 +162,11 @@ HOST=0.0.0.0
 PORT=3001
 SERVE_STATIC=true
 DATABASE_PATH=/app/data/mage.db
+BACKUP_DIR=/app/data/backups
 REQUIRE_AUTH=true
 ```
+
+Les services sont durcis : lecture seule, `no-new-privileges`, capacités supprimées, limites CPU/mémoire/PID, port publié sur `127.0.0.1` uniquement. Caddy ne reçoit que `APP_DOMAIN` (fichier `.env.caddy`), jamais `.env.production`.
 
 Le conteneur refuse de démarrer si :
 

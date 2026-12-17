@@ -60,9 +60,12 @@ REQUIRE_AUTH=true
 AUTH_SETUP_TOKEN=
 # Administrateurs de la configuration Enable Banking (liste CSV).
 ADMIN_USERS=Romain
-# CSP : report-only par défaut, enforce après analyse des rapports.
-CSP_MODE=report-only
+BACKUP_DIR=/app/data/backups
+# CSP bloquante par défaut en production ; report-only seulement en dépannage.
+# CSP_MODE=report-only
 ```
+
+Caddy reçoit `APP_DOMAIN` par un fichier séparé `.env.caddy` (copié depuis `.env.caddy.example`), jamais par `.env.production` : les secrets applicatifs ne sont pas exposés au proxy.
 
 Renseigner `AUTH_SETUP_TOKEN` avec un jeton aléatoire (le laisser vide
 désactive la création de profil). Pour le mot de passe et le jeton
@@ -89,10 +92,11 @@ créé en premier devient administrateur ; les autres profils reçoivent
 `canManage=false` et l'API refuse leurs mutations avec `403`.
 
 `CSP_MODE` contrôle l'en-tête Content-Security-Policy émis par Express :
-`report-only` (défaut) collecte les violations sur `/api/csp-report`, tandis
-que `enforce` bloque les ressources non autorisées. Caddy ne duplique pas cet
-en-tête pour que le mode choisi s'applique réellement ; il conserve les autres
-en-têtes de sécurité.
+en production, `enforce` est la valeur par défaut et bloque les ressources non
+autorisées ; `report-only` permet de revenir temporairement à la collecte sur
+`/api/csp-report`. En développement et en test, le mode reste `report-only`
+pour Vite. Caddy ne duplique pas cet en-tête pour que le mode choisi s'applique
+réellement ; il conserve les autres en-têtes de sécurité.
 
 Le nom de domaine doit être le même partout : `APP_DOMAIN`, `APP_URL` et l'URL
 de retour Enable Banking.
@@ -208,12 +212,14 @@ pourra pas publier le port.
 
 ```bash
 mkdir -p data secrets
+cp .env.caddy.example .env.caddy
+chmod 600 .env.production .env.caddy
 # Le conteneur tourne avec l'utilisateur node (UID 1000).
 # Sur un serveur Linux, s'assurer qu'il peut écrire dans data/ :
 sudo chown -R 1000:1000 data secrets
 chmod 600 secrets/enablebanking.pem 2>/dev/null || true
 
-docker compose --profile tls up -d --build
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
 docker compose logs -f app
 ```
 
@@ -242,8 +248,35 @@ identique, caractère pour caractère, à `ENABLE_BANKING_REDIRECT_URI`.
 
 ```bash
 git pull
-docker compose --profile tls up -d --build
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
 ```
+
+### Image préconstruite (GHCR)
+
+Les workflows GitHub Actions `ci.yml` et `docker-publish.yml` testent, construisent et publient une image multi-arch (`linux/amd64`, `linux/arm64`) sur GHCR. Pour l'utiliser sans build local :
+
+```bash
+docker compose --env-file .env.production --env-file .env.caddy \
+  -f docker-compose.prod.yml --profile tls up -d
+```
+
+Choisissez une version avec `MAGE_IMAGE_TAG=v1.0.0` dans `.env.production` ou l'environnement. Les migrations de schéma sont appliquées automatiquement au démarrage.
+
+### Kubernetes (Helm)
+
+Le chart `charts/mage` déploie l'image GHCR, un PVC `/app/data`, un Service, un Ingress optionnel, une NetworkPolicy, des sondes et un CronJob de sauvegarde optionnel :
+
+```bash
+helm upgrade --install mage charts/mage \
+  --set image.tag=latest \
+  --set secret.basicAuthPassword='un-mot-de-passe-long' \
+  --set secret.authSetupToken="$(openssl rand -hex 24)" \
+  --set ingress.enabled=true \
+  --set ingress.hosts[0].host=mage.tondomaine.fr \
+  --set backup.enabled=true
+```
+
+Le pod tourne en non-root (UID 1000), système de fichiers en lecture seule, toutes capacités supprimées, avec limites CPU/mémoire. Utilisez `secret.existingSecret` pour fournir les secrets par un Secret Kubernetes existant, et `config.extraEnv` pour OIDC ou d'autres variables non sensibles.
 
 ## Sans domaine : Tailscale Funnel
 
@@ -295,10 +328,15 @@ profil `tls`.
 
 Chaque profil « Romain / Sophie » possède désormais son propre mot de passe
 (8 caractères minimum). Le serveur délivre un cookie de session HttpOnly,
-SameSite=Lax, valable 7 jours, et refuse toute route `/api` protégée sans
-session ou avec un `user_id` différent du profil authentifié (les routes de
-connexion, `/api/health` et le callback OAuth restent publics ;
-`/api/mage/health` exige une session). Les clés API et les
+SameSite=Lax, `Secure` en production, valable 12 h par défaut et adossé à une
+session serveur révocable. Le cookie « Remember Me » dure 30 jours, tourne à
+chaque usage et révoque toute la famille en cas de rejeu suspect. Les routes
+`/api` protégées refusent toute requête sans session valide ou avec un
+`user_id` différent du profil authentifié (les routes de connexion,
+`/api/health`, les callbacks OAuth et les points d'entrée OAuth2/MCP/OIDC
+publics restent accessibles ; `/api/mage/health` exige une session).
+La 2FA TOTP, la révocation de sessions, les jetons d'API à portées, le serveur
+MCP, OAuth2 et le SSO OIDC se gèrent dans les paramètres de sécurité. Les clés API et les
 identifiant client BoursoBank, le numéro client BNP et l'identifiant Fortuneo
 sont chiffrés côté serveur, rattachés au profil, ne sont plus stockés dans le
 navigateur et ne sont jamais renvoyés en clair par l'API. Le mot de passe
@@ -331,8 +369,8 @@ Sauvegarde cohérente à chaud (API backup SQLite) :
 
 ```bash
 npm run db:backup
-# ou, en Docker (sauvegarde persistée dans le volume data) :
-docker compose exec -e BACKUP_DIR=/app/data/backups app node scripts/backup-database.js
+# ou, en Docker (BACKUP_DIR=/app/data/backups est déjà défini dans Compose) :
+docker compose exec app node scripts/backup-database.js
 
 # Purge selon la politique de rétention (30 jours par défaut) :
 npm run db:prune-backups
@@ -342,6 +380,18 @@ npm run db:prune-backups -- --days 7 --dry-run
 `BACKUP_RETENTION_DAYS` permet de modifier la rétention. La purge est aussi
 exécutée après chaque sauvegarde réussie, et supprime les fichiers annexes
 `-wal`/`-shm` des sauvegardes retirées.
+
+Archive de release chiffrée (AES-256-GCM + scrypt, vérifiable et restaurable) :
+
+```bash
+export MAGE_BACKUP_KEY='phrase-secrete-longue'   # ou MAGE_BACKUP_KEY_FILE
+npm run release:create
+npm run release:verify -- backups/mage-release-AAAA-MM-JJ.magebak
+# arrêter le serveur puis :
+npm run release:restore -- backups/mage-release-AAAA-MM-JJ.magebak
+```
+
+En Docker : `docker compose exec -e MAGE_BACKUP_KEY=... app node scripts/release-archive.js create`. Conservez la clé hors du serveur ; sans elle l'archive est irrécupérable.
 
 Lors de la suppression d'un profil, le serveur applique immédiatement la même
 suppression logique aux sauvegardes accessibles dans `BACKUP_DIR`, puis

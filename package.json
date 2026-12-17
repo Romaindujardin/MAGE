@@ -16,10 +16,14 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "db:init": "node src/utils/database/init.js",
+    "db:migrate": "node scripts/migrate-database.js",
     "db:backup": "node scripts/backup-database.js",
     "db:prune-backups": "node scripts/prune-backups.js",
     "db:prepare-docker": "node scripts/prepare-docker-data.js",
-    "db:restore": "node restore-database.js"
+    "db:restore": "node restore-database.js",
+    "release:create": "node scripts/release-archive.js create",
+    "release:verify": "node scripts/release-archive.js verify",
+    "release:restore": "node scripts/release-archive.js restore"
   },
   "dependencies": {
     "better-sqlite3": "^9.4.3",

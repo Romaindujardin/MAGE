@@ -57,7 +57,7 @@ L'application est conçue pour un usage personnel ou un foyer de deux personnes.
 | Stratégie | `/strategy` | Revenus, charges, poches d'épargne, objectifs et projection par mois. |
 | Épargne | `/savings` | Suivi des versements réels, capital placé, graphiques et projection. |
 | Conseiller IA | `/ai-analysis` | Question financière avec contexte sélectionnable, outils de marché et historique de conversation. |
-| Paramètres | `/settings/:username` | Couleur du profil, clés API, mot de passe et verrouillage de session. |
+| Paramètres | `/settings/:username` | Couleur du profil, clés API, mot de passe, 2FA, sessions, jetons MCP, audit et verrouillage de session. |
 
 Les anciennes routes `/investments`, `/banking` et `/marche` redirigent vers les pages actuelles.
 
@@ -133,6 +133,17 @@ Voir [Marché, ETF et crypto](docs/features/marche-crypto.md).
 
 Voir [Assistant IA](docs/features/assistant-ia.md).
 
+### Sécurité et accès
+
+- **Second facteur TOTP** : configuration par application d'authentification, codes à 6 chiffres, protection contre le rejeu et codes de secours à usage unique hachés.
+- **Remember Me rotatif** : jeton de 30 jours avec famille de jetons, rotation à chaque usage et détection de vol qui révoque toute la famille.
+- **Sessions serveur révocables** : cookie signé adossé à une session en base, liste des appareils, révocation d'une session, des autres ou de toutes, expiration au bout de 12 h par défaut, révocation automatique au changement de mot de passe et à la déconnexion.
+- **SSO OIDC** : connexion via un fournisseur OpenID Connect (découverte, PKCE, nonce, vérification des signatures) pour un profil MAGE déjà existant.
+- **OAuth2 et jetons d'API** : serveur d'autorisation avec code + PKCE S256 pour les clients MCP, jetons personnels hachés en base, portées en lecture seule (`read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`).
+- **Serveur MCP** : point d'accès JSON-RPC `/api/mcp` exposant des outils de lecture filtrés par portées, utilisable par un assistant compatible MCP.
+- **Journal d'audit** : événements de connexion, 2FA, sessions, jetons, OAuth2, OIDC et actions sensibles, chaînés par empreinte pour détecter une altération.
+- **Durcissement HTTP** : CSP bloquante par défaut en production, `Cache-Control: no-store` sur l'API et l'authentification, contrôle CSRF `Origin`/`Referer`/`Sec-Fetch-Site`, CORS explicite, limiteurs de débit par route et par IP, en-têtes de sécurité.
+
 ### Synthèse
 
 - Patrimoine net et performance sur 1 jour, 7 jours, 1 mois, 1 an, depuis le début de l'année ou depuis le début du suivi.
@@ -153,12 +164,14 @@ Navigateur
         | HTTPS, cookie de session HttpOnly
         v
 Serveur Express (port 3001)
-  Routes /api/mage  -> patrimoine, banques, marché, immobilier, prêts
+  Routes /api/mage  -> patrimoine, banques, marché, immobilier, prêts, 2FA, sessions, audit
   Routes /api/database   -> historique, transactions, budget, épargne, CSV, réglages
+  Routes /api/tokens, /api/mcp, /api/oauth2, /api/oidc -> accès MCP, OAuth2 et SSO
         |
-        +--> SQLite (mage.db)
-        +--> Coffre AES-256-GCM (user_secrets)
-        +--> Fichiers locaux (data/, backups/)
+        +--> SQLite (mage.db) + migrations versionnées (schema_migrations)
+        +--> Sessions, Remember Me rotatif, TOTP et audit chaîné
+        +--> Coffre AES-256-GCM (user_secrets, secrets TOTP)
+        +--> Fichiers locaux (data/, backups/, archives .magebak chiffrées)
         +--> Services externes optionnels
 ```
 
@@ -221,10 +234,20 @@ En production, Express sert le dossier `dist/` et l'API sur la même origine.
 
 ```bash
 cp .env.production.example .env.production
-# Renseignez BASIC_AUTH_USER, BASIC_AUTH_PASSWORD et AUTH_SETUP_TOKEN.
+cp .env.caddy.example .env.caddy
+# Renseignez APP_DOMAIN, BASIC_AUTH_USER, BASIC_AUTH_PASSWORD et AUTH_SETUP_TOKEN.
 npm run db:prepare-docker
 docker compose --profile tls up -d --build
 ```
+
+Pour utiliser l'image préconstruite publiée sur GHCR, sans build local :
+
+```bash
+docker compose --env-file .env.production --env-file .env.caddy \
+  -f docker-compose.prod.yml --profile tls up -d
+```
+
+Caddy ne reçoit que `APP_DOMAIN`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Un chart Helm (`charts/mage`) est fourni pour Kubernetes.
 
 Le guide complet se trouve dans [Déploiement](docs/deployment.md).
 
@@ -245,8 +268,12 @@ Les variables d'environnement et les réglages sont détaillés dans [Configurat
 - Les secrets sont chiffrés avec AES-256-GCM dans la table `user_secrets`.
 - La clé de chiffrement est `data/.mage-secret` et la clé de session est `data/.mage-session-secret`, toutes deux en mode `0600`.
 - Les mots de passe des profils sont hachés avec scrypt et un sel unique.
-- Les sessions utilisent un cookie `mage_session` HttpOnly, SameSite=Lax, valable 7 jours.
-- Les sauvegardes SQLite se créent avec `npm run db:backup` et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut.
+- Les sessions utilisent un cookie `mage_session` HttpOnly, SameSite=Lax, `Secure` en production, valable 12 h par défaut et révocable côté serveur. Le cookie « Remember Me » dure 30 jours, tourne à chaque usage et révoque toute la famille en cas de rejeu suspect.
+- Le second facteur TOTP est disponible par profil, avec codes de secours hachés ; les secrets TOTP sont chiffrés avec AES-256-GCM.
+- Le schéma SQLite est versionné par migrations (`server/db/migrations`, table `schema_migrations`, commande `npm run db:migrate`).
+- Les calculs Tricount utilisent une arithmétique décimale exacte en centimes entiers (`BigInt`) sans flottants.
+- Les sauvegardes SQLite se créent avec `npm run db:backup` dans `BACKUP_DIR` (y compris `/app/data/backups` en Docker) et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut.
+- Les archives de release `.magebak` sont chiffrées (AES-256-GCM + scrypt), vérifiables et restaurables avec `npm run release:create`, `release:verify` et `release:restore`.
 - La suppression d'un profil efface ses données, ses secrets et ses sauvegardes accessibles.
 
 Les détails sont dans [Sécurité](docs/security.md) et [Base de données](docs/database.md).
@@ -278,7 +305,7 @@ Cartes techniques :
 ## Tests et qualité
 
 ```bash
-npm test              # 333 tests Vitest
+npm test              # 374 tests Vitest
 npm run test:watch    # mode surveillance
 npm run test:coverage # rapport de couverture
 npm run type-check    # vérification TypeScript
@@ -297,7 +324,10 @@ Les tests utilisent une base SQLite temporaire et des faux CLI bancaires. Ils ne
 - Les sidecars sont des CLI Python locaux. Ils ne fonctionnent pas dans l'image Docker par défaut.
 - Les estimations immobilières sont indicatives. Les départements 57, 67, 68 et 976 ne sont pas couverts par DVF.
 - Les cours de marché, les taux de change et les réponses de l'IA peuvent être indisponibles ou inexacts.
-- L'application n'implémente pas de second facteur applicatif. Utilisez un mot de passe long, HTTPS et, si l'application est exposée, une protection réseau ou un reverse proxy authentifiant.
+- Le SSO OIDC conserve son état de connexion en mémoire : il est prévu pour une instance unique, pas pour un cluster multi-réplicas sans session collante. Il ne crée pas de profil automatiquement : le profil MAGE doit exister. Pour un profil avec 2FA active, le SSO seul est refusé (`mfa_required`) afin de ne pas contourner le second facteur.
+- Les jetons OAuth2 MCP sont des jetons d'accès d'une heure sans jeton de rafraîchissement ; les jetons d'API personnels sont révocables à tout moment.
+- Les montants historiques restent stockés dans des colonnes SQLite `REAL` et convertis au centime aux frontières. Les calculs Tricount utilisent désormais des centimes entiers exacts ; les autres modules patrimoine n'ont pas encore été convertis en colonnes entières.
+- Aucun client desktop natif n'est fourni : l'application s'utilise dans le navigateur, via Docker Compose ou le chart Helm.
 
 ## Licence
 

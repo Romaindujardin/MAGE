@@ -31,10 +31,14 @@ Le projet est en ESM (`"type": "module"`). Utilisez `import`, pas `require`, dan
 | `npm run test:watch` | Tests en surveillance |
 | `npm run test:coverage` | Couverture |
 | `npm run db:init` | Initialisation SQLite |
-| `npm run db:backup` | Sauvegarde |
+| `npm run db:migrate` | Applique les migrations versionnées |
+| `npm run db:backup` | Sauvegarde SQLite |
 | `npm run db:prune-backups` | Purge |
-| `npm run db:restore` | Restauration |
+| `npm run db:restore` | Restauration SQLite |
 | `npm run db:prepare-docker` | Copie vers `data/` |
+| `npm run release:create` | Archive de release `.magebak` chiffrée |
+| `npm run release:verify -- <fichier>` | Vérification d'une archive |
+| `npm run release:restore -- <fichier>` | Restauration vérifiée d'une archive |
 
 ## Organisation
 
@@ -61,13 +65,14 @@ src/
 ```text
 server/
 ├── connectors/           Enable Banking, types de fournisseurs
-├── db/                   Schéma SQLite additif
-├── lib/                  Session, secrets, validateurs, rate limit, CSP
+├── db/                   Schéma SQLite, migrateur et migrations versionnées
+├── lib/                  Session, TOTP, décimal, secrets, validateurs, rate limit, CSP
 ├── providers/            Fournisseurs de cours
-├── routes/               Routeur /api/mage
-├── services/             Métier : repository, sync, sidecars, marché, IA, CSV
+├── routes/               Routeur /api/mage + routeur MCP/OAuth2/OIDC
+├── services/             Métier : repository, sessions, 2FA, audit, OAuth2, MCP, IA…
 └── ...
 server.js                 Application Express et routes historiques
+scripts/                  Migrations, sauvegardes, archives de release, Docker
 ```
 
 ### Tests
@@ -146,7 +151,7 @@ La couverture inclut `src/utils/**/*.ts` et `src/utils/database/database.js`. Le
 - Utilisez `HttpError` et `asyncHandler`.
 - Ne renvoyez jamais un secret.
 - Vérifiez le profil de la session.
-- Utilisez `round2` pour les montants.
+- Pour les nouveaux calculs monétaires, utilisez l'arithmétique décimale exacte (`server/lib/decimal.js` ou `src/utils/decimal.ts`, centimes entiers/BigInt) plutôt que des flottants ; `round2` reste accepté aux frontières d'affichage.
 - Journalisez sans données sensibles.
 - Une route d'écriture doit être idempotente ou contrôler les doublons.
 
@@ -154,9 +159,11 @@ La couverture inclut `src/utils/**/*.ts` et `src/utils/database/database.js`. Le
 
 - Utilisez des requêtes préparées.
 - Ajoutez un index pour les colonnes filtrées.
+- Toute évolution de schéma passe par un fichier `server/db/migrations/NNN_nom.cjs` exportant `{ version, name, up(db) }` ; ne modifiez jamais une migration déjà appliquée (checksum contrôlé).
 - Les migrations doivent être additives et idempotentes.
 - Ne supprimez pas une colonne existante.
 - Vérifiez les contraintes d'unicité avant d'insérer.
+- Testez avec `tests/migrations.test.ts` et `npm run db:migrate`.
 
 ### Erreurs
 
@@ -242,7 +249,7 @@ Le projet peut contenir des avertissements ESLint existants. Une nouvelle erreur
 
 Au moment de la rédaction :
 
-- 333 tests répartis dans 26 fichiers ;
+- 374 tests répartis dans 34 fichiers ;
 - typecheck sans erreur ;
 - build de production sans erreur ;
 - ESLint sans erreur, avec des avertissements existants.

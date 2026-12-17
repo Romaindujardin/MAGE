@@ -90,6 +90,22 @@ rsync -av backups/ backup-host:/sauvegardes/mage/
 
 Chiffrez la destination. La base contient des secrets chiffrés et des données financières.
 
+### Archive de release chiffrée
+
+Les archives `.magebak` ajoutent un manifeste, une compression et un chiffrement AES-256-GCM avec clé dérivée par scrypt :
+
+```bash
+export MAGE_BACKUP_KEY='phrase-secrete-longue'   # ou MAGE_BACKUP_KEY_FILE=/chemin/cle
+npm run release:create -- --output backups/mage-release-2026-12-17.magebak
+npm run release:verify -- backups/mage-release-2026-12-17.magebak
+npm run release:restore -- backups/mage-release-2026-12-17.magebak
+```
+
+- `create` utilise `DATABASE_PATH` et écrit par défaut dans `BACKUP_DIR` (en Docker : `/app/data/backups`).
+- `verify` contrôle le manifeste, l'en-tête, le tag GCM, la taille et le SHA-256 de la base sans écrire la base.
+- `restore` vérifie l'archive, crée une sauvegarde de sécurité de la base actuelle et refuse d'écraser la base sans `--force`.
+- Conservez `MAGE_BACKUP_KEY` hors du serveur : sans elle, l'archive est irrécupérable.
+
 ### Test de restauration
 
 1. Copiez la base dans un environnement de test.
@@ -118,10 +134,20 @@ Redémarrez ensuite le serveur.
 ### Docker
 
 ```bash
-docker compose exec -e BACKUP_DIR=/app/data/backups app node scripts/backup-database.js
+docker compose exec app node scripts/backup-database.js
+docker compose exec app node scripts/migrate-database.js
 git pull
-docker compose --profile tls up -d --build
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
 ```
+
+Avec l'image préconstruite GHCR :
+
+```bash
+docker compose --env-file .env.production --env-file .env.caddy \
+  -f docker-compose.prod.yml --profile tls up -d
+```
+
+En Kubernetes : `helm upgrade --install mage charts/mage -f values-production.yaml`. Les migrations de schéma sont appliquées automatiquement au démarrage de l'application.
 
 ### Après mise à jour
 
@@ -243,11 +269,13 @@ chmod 600 mage.db data/.mage-secret data/.mage-session-secret
 - Ne partagez pas `.env.production`.
 - Ne versionnez pas `data/`, `backups/` ou `secrets/`.
 
-### Clés
+### Clés et accès
 
 - Une clé API compromise doit être révoquée chez le fournisseur.
 - Une clé bancaire doit être changée chez la banque.
-- Une session suspecte doit être invalidée en changeant le mot de passe.
+- Une session suspecte se révoque dans `Paramètres > Sessions connectées` (session unitaire, autres sessions ou toutes). Un vol de jeton Remember Me révoque automatiquement toute la famille.
+- En cas de compromission d'un profil : changer le mot de passe (toutes les sessions et jetons Remember Me sont révoqués), révoquer les jetons d'API dans `Paramètres > Jetons d'API et accès MCP`, désactiver puis réactiver la 2FA si nécessaire.
+- Le journal d'audit (`Paramètres > Journal d'audit`, `GET /api/mage/auth/audit`) permet de vérifier les connexions, révocations, créations de jetons et événements OIDC/OAuth2.
 - Une clé de chiffrement compromise impose de ressaisir tous les secrets.
 
 ## Incidents
@@ -291,12 +319,13 @@ Les données structurées restent lisibles. Les secrets ne le sont plus.
 ### Fuite de données
 
 1. Déconnectez l'instance.
-2. Révoquez les clés API.
-3. Changez les mots de passe des profils.
-4. Changez les mots de passe bancaires si nécessaire.
-5. Conservez les logs.
-6. Prévenez les personnes concernées.
-7. Analysez la cause avant de remettre en ligne.
+2. Révoquez les clés API et les jetons d'API/MCP.
+3. Changez les mots de passe des profils (révocation de toutes les sessions et jetons Remember Me).
+4. Révoquez les sessions restantes dans les paramètres de sécurité.
+5. Changez les mots de passe bancaires si nécessaire.
+6. Conservez les logs et le journal d'audit.
+7. Prévenez les personnes concernées.
+8. Analysez la cause avant de remettre en ligne.
 
 ## Supervision simple
 
@@ -353,10 +382,16 @@ Adaptez la rétention aux obligations qui vous concernent. L'application n'impos
 - [ ] `APP_URL` correct.
 - [ ] URL de callback Enable Banking correcte.
 - [ ] Port 3001 non exposé.
+- [ ] Conteneurs en lecture seule, non-root, limites CPU/mémoire/PID actives.
+- [ ] Caddy ne reçoit que `APP_DOMAIN` (`.env.caddy`), jamais `.env.production`.
+- [ ] `BACKUP_DIR=/app/data/backups` dans le volume persistant.
 - [ ] Sauvegarde initiale créée.
 - [ ] Restauration testée.
-- [ ] Clé AES sauvegardée séparément.
-- [ ] `CSP_MODE` choisi.
-- [ ] Logs consultés.
+- [ ] Archive `.magebak` créée, vérifiée et restaurée sur une copie.
+- [ ] `MAGE_BACKUP_KEY` conservée hors du serveur.
+- [ ] Clé AES (`data/.mage-secret` ou `MAGE_SECRET_KEY`) sauvegardée séparément.
+- [ ] `CSP_MODE` laissé à `enforce` en production (ou report-only justifié).
+- [ ] 2FA activée sur les profils exposés ; codes de secours conservés hors ligne.
+- [ ] Journal d'audit et logs consultés.
 - [ ] Healthcheck actif.
 - [ ] Accès distant limité.

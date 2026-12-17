@@ -34,14 +34,38 @@ Le hachage et la comparaison sont exécutés de manière asynchrone pour ne pas 
 
 ### Sessions
 
-- Cookie `mage_session`.
-- Jeton signé HMAC-SHA256, sans table de sessions.
-- Contenu : version, nom du profil, version de session, date d'émission, expiration.
-- Durée de vie : 7 jours.
+- Cookie `mage_session` : jeton signé HMAC-SHA256 contenant l'identifiant de session (`sid`), le profil, la version de session, l'émission et l'expiration.
+- Chaque session est enregistrée dans `auth_sessions`. Une session révoquée, expirée ou supprimée est refusée immédiatement, même si le cookie est encore valide.
+- Durée de vie : 12 h par défaut (`SESSION_TTL_MS`).
 - `HttpOnly`, `SameSite=Lax`, `Secure` en production.
-- La version de session change lors d'une réinitialisation de mot de passe ou d'une suppression de profil : les anciens jetons sont rejetés.
+- La liste des sessions est disponible dans `Paramètres > Sessions connectées` : appareil, IP, dernière activité, révocation unitaire, révocation des autres sessions ou de toutes les sessions.
+- Un changement de mot de passe révoque toutes les sessions et tous les jetons Remember Me, puis émet une nouvelle session. La suppression d'un profil supprime ses sessions.
+- La déconnexion révoque la session courante et efface les cookies de session et Remember Me.
 
 Le cookie n'est pas lisible par JavaScript. Il n'est pas envoyé lors d'un POST cross-site grâce à `SameSite=Lax`, et l'origine est vérifiée en plus.
+
+### Remember Me rotatif et détection de vol
+
+- Cookie `mage_remember` (`HttpOnly`, `SameSite=Lax`, `Secure` en production), durée 30 jours.
+- Chaque jeton appartient à une famille (`remember_tokens`), est stocké haché et n'est utilisable qu'une seule fois : chaque restauration de session le fait tourner et en émet un nouveau.
+- Si un jeton déjà consommé est présenté à nouveau (vol ou copie), toute la famille est révoquée et l'événement est inscrit dans le journal d'audit. Les sessions issues de cette famille sont invalidées.
+- Le Remember Me ne remplace pas le second facteur : si le profil a activé la 2FA, le navigateur sans session valide doit refaire le défi MFA.
+
+### Second facteur TOTP
+
+- Provisionnement par `POST /api/mage/auth/2fa/setup` : secret TOTP aléatoire, URI `otpauth://`, chiffré en base (`user_totp`) avec AES-256-GCM.
+- Activation par code à 6 chiffres (`POST /api/mage/auth/2fa/enable`), avec fenêtre de tolérance courte, protection contre le rejeu du dernier pas de temps et génération de codes de secours à usage unique stockés hachés.
+- Connexion en deux étapes : `POST /api/mage/auth/verify` renvoie `mfaRequired: true` et un jeton de défi signé de courte durée (5 minutes) ; `POST /api/mage/auth/mfa/verify` accepte un code TOTP ou un code de secours et émet la session.
+- Désactivation (`POST /api/mage/auth/2fa/disable`) : mot de passe actuel et code TOTP ou code de secours requis.
+- Les codes de secours sont consommés à l'usage et affichés une seule fois lors de l'activation.
+
+### SSO OIDC
+
+- Connexion via `GET /api/oidc/login` puis retour sur `GET /api/oidc/callback` (découverte `/.well-known/openid-configuration`, échange de code, vérification de signature JWKS, `iss`, `aud`, `exp`, `nonce`).
+- Le fournisseur est configuré par `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (optionnel), `OIDC_REDIRECT_URI`, `OIDC_SCOPES` et `OIDC_USERNAME_CLAIM`.
+- Aucun profil n'est créé automatiquement : le nom issu du claim doit correspondre à un profil MAGE existant. Une identité OIDC est liée à un seul profil.
+- L'état OIDC (state/nonce) est conservé en mémoire : ce mécanisme est prévu pour une instance unique. En cas de redémarrage pendant une connexion, il faut recommencer.
+- Un profil qui a activé la 2FA ne peut pas se connecter par SSO seul : le callback refuse la session (`oidc_error=mfa_required`) et l'utilisateur doit se connecter par mot de passe puis code TOTP. Ce comportement « fail-closed » empêche un fournisseur OIDC de contourner le second facteur.
 
 ### Création de profil
 
@@ -97,6 +121,16 @@ Le fichier de clé est en mode `0600`. Le dossier `data/` est en mode `0700`.
 
 Les identifiants client BoursoBank, BNP et Fortuneo peuvent être mémorisés durablement dans le coffre. Les mots de passe bancaires et les codes secrets ne sont jamais enregistrés : ils sont demandés à chaque synchronisation.
 
+## OAuth2, jetons d'API et MCP
+
+- Les jetons d'API personnels (`GET/POST/DELETE /api/tokens`) sont générés avec un préfixe lisible, stockés hachés (`api_tokens`), limités à des portées de lecture et révocables immédiatement. Le secret n'est affiché qu'à la création.
+- Le serveur OAuth2 expose la découverte `/.well-known/oauth-authorization-server`, l'enregistrement dynamique des clients (`POST /api/oauth2/register`), l'autorisation (`GET/POST /api/oauth2/authorize`, session et consentement requis), l'échange de code (`POST /api/oauth2/token`) et la révocation (`POST /api/oauth2/revoke`).
+- Seul le flux `authorization_code` avec PKCE `S256` est accepté. Les jetons d'accès durent 1 heure et il n'y a pas de jeton de rafraîchissement : le client redemande une autorisation.
+- Les clients OAuth2 et les jetons sont stockés hachés (`oauth_clients`, `oauth_access_tokens`). Les codes sont à usage unique et de courte durée.
+- Portées disponibles : `read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`. Aucune portée d'écriture n'existe.
+- Le serveur MCP `/api/mcp` accepte uniquement un jeton Bearer (jeton d'API ou jeton OAuth2), expose `tools/list` et `tools/call` en JSON-RPC 2.0, et filtre les outils selon les portées du jeton. Une portée insuffisante renvoie une erreur JSON-RPC.
+- Les routes `/api/tokens`, `/api/mcp`, `/api/oauth2/token`, `/api/oauth2/revoke` et `/api/oauth2/register` n'utilisent pas le cookie de session : le contrôle CSRF par origine ne s'y applique pas, mais l'authentification Bearer ou PKCE reste obligatoire.
+
 ### Ce que l'API renvoie
 
 L'API ne renvoie jamais un secret en clair. Elle expose :
@@ -122,7 +156,8 @@ Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouve
 
 | En-tête | Valeur |
 | :--- | :--- |
-| `Content-Security-Policy` | Report-Only par défaut, enforce avec `CSP_MODE=enforce` |
+| `Content-Security-Policy` | Bloquante par défaut en production (`enforce`), `report-only` en développement/test ou avec `CSP_MODE=report-only` |
+| `Cache-Control` | `no-store` sur les réponses API et d'authentification |
 | `X-Content-Type-Options` | `nosniff` |
 | `X-Frame-Options` | `DENY` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
@@ -132,15 +167,20 @@ Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouve
 | `Strict-Transport-Security` | Activé en production |
 | `Origin-Agent-Cluster` | `?1` |
 
-La CSP autorise les scripts inline nécessaires au thème initial et les connexions HTTPS sortantes. Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps.
+La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème initial est chargé depuis `/theme-init.js`, sans script inline. Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps. En cas de problème urgent, `CSP_MODE=report-only` permet de revenir temporairement à la collecte.
 
-### CSRF
+### CSRF et CORS
 
-- `SameSite=Lax` sur le cookie.
-- Vérification de `Origin` sur toutes les méthodes mutantes.
-- Les origines locales et `APP_URL` sont autorisées.
-- `CORS_ORIGINS` ajoute des origines explicites.
+- `SameSite=Lax` sur les cookies de session et Remember Me.
+- Vérification de `Origin` et `Referer` sur toutes les méthodes mutantes.
+- Un en-tête `Sec-Fetch-Site: cross-site` est refusé même sans `Origin`.
+- Les origines locales et `APP_URL` sont autorisées ; `CORS_ORIGINS` ajoute des origines explicites, avec méthodes et en-têtes autorisés explicites.
 - Une origine inconnue reçoit `403 Origin not allowed` avant la lecture du corps.
+- Les points d'entrée OAuth2/MCP sans cookie (token, revoke, register, MCP) sont exemptés du contrôle CSRF car ils exigent PKCE ou Bearer.
+
+### Journal d'audit
+
+Les événements sensibles (connexion, échec de connexion, 2FA, Remember Me, création/rotation/vol de jeton, révocation de session, changement de mot de passe, jetons d'API, OAuth2, OIDC) sont inscrits dans `audit_log` avec profil, action, statut, IP, user-agent et détails non secrets. Chaque entrée est chaînée par empreinte SHA-256 à la précédente (`previous_hash`/`entry_hash`) pour rendre une altération ou une suppression détectable (`verifyAuditChain`). Le journal est consultable dans `Paramètres > Journal d'audit` et via `GET /api/mage/auth/audit`.
 
 ### Limites de débit
 
@@ -148,7 +188,18 @@ La CSP autorise les scripts inline nécessaires au thème initial et les connexi
 | :--- | :--- |
 | Connexion par profil | 12 tentatives par 5 minutes |
 | Connexion par IP | 200 tentatives par 15 minutes |
+| Validation MFA de connexion | 12 par 5 minutes |
+| Configuration / 2FA | 15 par minute |
+| Gestion des sessions | 60 par minute |
+| Journal d'audit | 60 par minute |
 | Statut d'authentification | 60 par minute |
+| Création de jeton d'API | 20 par minute |
+| Gestion des jetons d'API | 120 par minute |
+| Enregistrement OAuth2 | 30 par 5 minutes |
+| OAuth2 (autorisation/token/revoke) | 120 par minute |
+| OIDC | 60 par minute |
+| MCP par IP | 300 par minute |
+| MCP par jeton | 120 par minute |
 | Identifiants sidecar | 12 par 5 minutes |
 | Validation MFA sidecar | 30 par minute |
 | Écriture de secrets | 30 par minute |
@@ -237,8 +288,8 @@ Au moment de la rédaction, deux vulnérabilités concernent `react-router` et `
 
 ## Limites de sécurité connues
 
-- Pas de second facteur applicatif.
-- Pas de chiffrement de la base complète : seuls les secrets sont chiffrés.
+- Pas de chiffrement de la base complète : seuls les secrets et secrets TOTP sont chiffrés.
+- L'état OIDC est en mémoire (instance unique) ; les jetons OAuth2 n'ont pas de rafraîchissement.
 - Les sidecars exécutent des CLI externes avec les droits du serveur.
 - Un accès administrateur à la machine permet de lire la base et la clé.
 - Les réponses de l'IA peuvent contenir des erreurs et ne sont pas un conseil financier.
