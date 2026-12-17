@@ -301,6 +301,7 @@ Cartes techniques :
 
 - [Serveur](server/README.md) : routes, services, connecteurs et modèle de données.
 - [Interface](src/README.md) : pages, composants, contextes et utilitaires.
+- [Identité visuelle](branding/README.md) : logos originaux du petit mage et icônes de production.
 
 ## Tests et qualité
 
