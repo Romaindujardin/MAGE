@@ -1,0 +1,161 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/romaindujardin/mage
+  # Vide = appVersion du chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 3001
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: mage.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  annotations: {}
+
+config:
+  host: 0.0.0.0
+  port: 3001
+  serveStatic: true
+  databasePath: /app/data/mage.db
+  backupDir: /app/data/backups
+  backupRetentionDays: 30
+  trustProxy: true
+  requireAuth: true
+  cspMode: enforce
+  # Liste séparée par des virgules ; vide = premier profil créé.
+  adminUsers: ""
+  # Variables supplémentaires non sensibles.
+  extraEnv: []
+    # - name: OIDC_ISSUER
+    #   value: https://id.example.com
+
+# Nom d'un Secret Kubernetes existant (doit contenir BASIC_AUTH_USER,
+# BASIC_AUTH_PASSWORD, AUTH_SETUP_TOKEN, etc.). Prioritaire sur secret.create.
+existingSecret: ""
+
+secret:
+  create: true
+  basicAuthUser: mage
+  basicAuthPassword: ""
+  authSetupToken: ""
+  adminUsers: ""
+  # Optionnels mais recommandés en production :
+  mageSecretKey: ""
+  mageSessionSecret: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  failureThreshold: 30
+  periodSeconds: 5
+
+networkPolicy:
+  enabled: true
+  # Namespaces autorisés à joindre l'application (contrôleur Ingress).
+  ingressNamespaces:
+    - ingress-nginx
+  allowDns: true
+  allowHttpsEgress: true
+
+# Sauvegarde planifiée SQLite dans le même volume /app/data.
+# Requiert persistence.enabled=true.
+backup:
+  enabled: false
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+extraVolumes: []
+extraVolumeMounts: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

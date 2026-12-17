@@ -1,0 +1,21 @@
+MAGE est déployé dans le namespace {{ .Release.Namespace }}.
+
+1. Renseignez les secrets (BASIC_AUTH_PASSWORD, AUTH_SETUP_TOKEN, etc.) :
+   - soit via values.yaml (secret.basicAuthPassword, secret.authSetupToken) ;
+   - soit via un Secret existant avec existingSecret: <nom>.
+
+2. Accédez à l'application :
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   https://{{ .host }}
+{{- end }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mage.fullname" . }} 3001:{{ .Values.service.port }}
+   Puis ouvrez http://127.0.0.1:3001
+{{- end }}
+
+3. Les données (base SQLite, clés, sauvegardes) sont dans le volume persistant
+   {{ include "mage.pvcName" . }} monté sur /app/data.
+{{- if not .Values.backup.enabled }}
+   Activez backup.enabled=true pour créer une sauvegarde planifiée.
+{{- end }}

@@ -1,5 +1,6 @@
 node_modules
 .git
+.github
 .gitignore
 dist
 coverage
@@ -11,7 +12,12 @@ mage.db-wal
 mage.db-shm
 secrets
 tests
-coverage
+.test-tmp
+audit
+branding
+charts
+deploy
+docs
 *.log
 .env
 .env.*

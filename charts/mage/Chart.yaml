@@ -1,0 +1,11 @@
+apiVersion: v2
+name: mage
+description: MAGE — application auto-hébergée de patrimoine, budget et épargne
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+home: https://github.com/Romaindujardin/MAGE
+sources:
+  - https://github.com/Romaindujardin/MAGE
+maintainers:
+  - name: Romain Dujardin

@@ -22,14 +22,22 @@ RUN npm prune --omit=dev
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 
+LABEL org.opencontainers.image.title="MAGE" \
+      org.opencontainers.image.description="MAGE — application auto-hébergée de patrimoine, budget et épargne" \
+      org.opencontainers.image.source="https://github.com/Romaindujardin/MAGE" \
+      org.opencontainers.image.licenses="Apache-2.0 WITH Commons-Clause" \
+      org.opencontainers.image.base.name="docker.io/library/node:22-bookworm-slim"
+
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3001
 ENV SERVE_STATIC=true
 ENV DATABASE_PATH=/app/data/mage.db
+ENV BACKUP_DIR=/app/data/backups
 
+# tini comme init (PID 1) pour propager SIGTERM et récolter les processus enfants.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates tini \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/package.json /app/package-lock.json ./
@@ -41,11 +49,12 @@ COPY --from=build /app/server ./server
 COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/src/utils/database ./src/utils/database
 
-RUN mkdir -p /app/data && chown -R node:node /app
+RUN mkdir -p /app/data/backups && chown -R node:node /app
 USER node
 
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
+ENTRYPOINT ["tini", "--"]
 CMD ["node", "server.js"]

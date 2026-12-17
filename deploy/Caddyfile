@@ -1,4 +1,5 @@
-# Domaine public défini dans .env.production (sans https://).
+# Domaine public fourni par APP_DOMAIN (sans https://), via l'interpolation
+# Compose ou .env.caddy.example. Aucun secret applicatif n'est transmis à Caddy.
 # Caddy obtient et renouvelle automatiquement le certificat Let's Encrypt.
 #
 # Prérequis : le DNS de APP_DOMAIN doit pointer vers ce serveur, et les ports
@@ -7,10 +8,10 @@
 	encode zstd gzip
 	reverse_proxy app:3001
 
-	# La CSP est gérée uniquement par Express (Report-Only par défaut, ou
-	# enforce avec CSP_MODE=enforce). Caddy ne la duplique pas : une double
-	# politique empêcherait le mode enforce de s'appliquer correctement au
-	# niveau du proxy. Les autres en-têtes restent une défense en profondeur.
+	# La CSP est gérée uniquement par Express (CSP_MODE). Caddy ne la duplique
+	# pas : une double politique empêcherait le mode enforce de s'appliquer
+	# correctement au niveau du proxy. Les autres en-têtes restent une défense
+	# en profondeur.
 	header {
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY

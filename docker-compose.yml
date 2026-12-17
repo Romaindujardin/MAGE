@@ -1,24 +1,47 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
-    build: .
-    image: mage:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${MAGE_IMAGE:-mage:latest}
     restart: unless-stopped
     env_file:
-      - .env.production
+      - path: .env.production
+        required: false
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3001
       SERVE_STATIC: "true"
       DATABASE_PATH: /app/data/mage.db
+      BACKUP_DIR: /app/data/backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      TRUST_PROXY: "1"
       # Authentification HTTP Basic obligatoire par défaut. Un reverse proxy
       # authentifiant doit être explicitement déclaré via un override si vous
       # désactivez cette protection (REQUIRE_AUTH=false).
       REQUIRE_AUTH: "true"
       # AUTH_SETUP_TOKEN est lu depuis .env.production (env_file ci-dessus).
       # Sans ce jeton, la création de profil est désactivée en production.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+    stop_grace_period: 30s
     volumes:
-      # Base SQLite, clé de chiffrement locale et sauvegardes JSON.
+      # Base SQLite, clé de chiffrement locale, sauvegardes SQLite/JSON.
       - ./data:/app/data
       # Clé PEM Enable Banking (optionnelle si configurée via l'interface).
       - ./secrets:/app/secrets:ro
@@ -38,6 +61,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    logging: *default-logging
 
   caddy:
     image: caddy:2.10-alpine
@@ -46,15 +70,30 @@ services:
     depends_on:
       app:
         condition: service_healthy
-    env_file:
-      - .env.production
+    # Caddy ne reçoit que le domaine public : aucun secret applicatif
+    # n'est transmis à ce conteneur.
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-mage.localhost}
     ports:
       - "80:80"
       - "443:443"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 128
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging: *default-logging
 
 volumes:
   caddy_data:
