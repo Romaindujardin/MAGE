@@ -279,6 +279,9 @@ export class SyncService {
       for (const sessionAccount of accounts) {
         try {
           const data = await this.connector.fetchAccountData(sessionAccount.uid);
+          const hasBalance =
+            typeof data.balance === "number" && Number.isFinite(data.balance);
+          const nowIso = new Date().toISOString();
           const account = this.repository.upsertSyncedAccount(userId, {
             provider: PROVIDERS.ENABLE_BANKING,
             externalId: data.externalId,
@@ -286,27 +289,41 @@ export class SyncService {
             name: data.name,
             type: data.type,
             currency: data.currency,
-            balance: data.balance,
+            // balance undefined : updateAccount ignore le champ et conserve
+            // le solde précédent (création : 0).
+            balance: hasBalance ? data.balance : undefined,
             availableBalance: data.availableBalance,
             iban: data.iban,
-            lastSyncAt: new Date().toISOString(),
+            lastSyncAt: nowIso,
             metadata: {
               sessionAccountUid: sessionAccount.uid,
               identificationHash: data.identificationHash,
               product: data.product,
               connectionLabel: connection.label,
               aspspName: connection.aspspName,
+              balanceStale: !hasBalance,
+              ...(hasBalance ? {} : { balanceStaleAt: nowIso }),
             },
           });
           accountsSynced += 1;
-          this.repository.saveSnapshot(
-            userId,
-            account.id,
-            today,
-            data.balance,
-            data.currency,
-            "enable-banking",
-          );
+          if (hasBalance) {
+            this.repository.saveSnapshot(
+              userId,
+              account.id,
+              today,
+              data.balance,
+              data.currency,
+              "enable-banking",
+            );
+          } else {
+            // Un solde absent est une anomalie de synchronisation, pas un zéro.
+            errors.push({
+              account: data.name || dataLabel(sessionAccount),
+              error:
+                "Solde indisponible : le solde précédent est conservé.",
+              code: "BALANCE_MISSING",
+            });
+          }
 
           const latest = this.repository.getLatestTransactionDate(account.id);
           const dateFrom = computeWindowStart(latest, new Date());

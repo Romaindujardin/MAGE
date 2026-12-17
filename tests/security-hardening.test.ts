@@ -901,10 +901,42 @@ describe("suppression complète du profil", () => {
     );
     expect(settings.status).toBe(200);
 
-    const deletion = await apiAs(
+    // Sans mot de passe : refusé, le profil et ses données restent intacts.
+    const withoutPassword = await apiAs(
       userDelete,
       `/mage/users/${encodeURIComponent(userDelete)}`,
       { method: "DELETE" },
+    );
+    expect(withoutPassword.status).toBe(400);
+    expect((await withoutPassword.json()).code).toBe("PASSWORD_REQUIRED");
+
+    // Mauvais mot de passe : refusé et audité en échec.
+    const wrongPassword = await apiAs(
+      userDelete,
+      `/mage/users/${encodeURIComponent(userDelete)}`,
+      jsonInit("DELETE", { password: "Mauvais-MotDePasse-123!" }),
+    );
+    expect(wrongPassword.status).toBe(401);
+    expect((await wrongPassword.json()).code).toBe("INVALID_PASSWORD");
+    const failedAuditDb = openTestDb();
+    try {
+      const failedAudit = failedAuditDb
+        .prepare(
+          "SELECT COUNT(*) AS count FROM audit_log WHERE username = ? AND action = ? AND status = 'failure'",
+        )
+        .get(userDelete, "auth.profile_delete") as { count: number };
+      expect(failedAudit.count).toBeGreaterThanOrEqual(1);
+    } finally {
+      failedAuditDb.close();
+    }
+
+    // Bon mot de passe : suppression complète.
+    const deletion = await apiAs(
+      userDelete,
+      `/mage/users/${encodeURIComponent(userDelete)}`,
+      jsonInit("DELETE", {
+        password: `Test-${userDelete}-Password-123!`,
+      }),
     );
     expect(deletion.status).toBe(200);
     expect((await deletion.json()).success).toBe(true);
@@ -948,6 +980,12 @@ describe("suppression complète du profil", () => {
         .prepare("SELECT COUNT(*) AS count FROM accounts WHERE id = ?")
         .get(sharedAccountId) as { count: number };
       expect(shared.count).toBe(1);
+      const deletionAudit = db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM audit_log WHERE username = ? AND action = ? AND status = 'success'",
+        )
+        .get(userDelete, "auth.profile_deleted") as { count: number };
+      expect(deletionAudit.count).toBe(1);
     } finally {
       db.close();
     }

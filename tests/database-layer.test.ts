@@ -227,6 +227,9 @@ describe("tricount (couche SQLite)", () => {
 
     expect(dbManager.deleteTricountExpense("e-1", "DbUser")).toBe(true);
     expect(dbManager.deleteTricountExpense("e-1", "DbUser")).toBe(false);
+    expect(
+      dbManager.getTricountTombstones("DbUser").deletedExpenseIds,
+    ).toContain("e-1");
   });
 
   it("revenus + configs mensuelles", () => {

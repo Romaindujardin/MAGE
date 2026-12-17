@@ -9,36 +9,53 @@ import React, {
 import { useLocation, useNavigate } from "react-router-dom";
 import { deleteUserData } from "../utils/storage";
 import { applyUserTheme, getUserAccentColor } from "../utils/theme";
+import { syncTricountWithDatabase } from "../utils/tricountStorage";
+import { syncSavingsWithDatabase } from "../utils/savingsStorage";
 import {
-  getAuthStatus,
+  getAuthAccounts,
   getSession,
+  getSetupStatus,
   logoutSession,
+  setupAdmin,
+  type AccountSummary,
 } from "../services/mageApi";
 
-export interface AuthSetupState {
-  enabled: boolean;
-  tokenRequired: boolean;
+export type AccountRole = "admin" | "member" | "";
+
+export interface SetupAdminPayload {
+  displayName: string;
+  username: string;
+  password: string;
+  setupCode?: string;
 }
 
 export interface UserContextType {
   currentUser: string;
   setCurrentUser: (user: string) => void;
   availableUsers: string[];
-  addUser: (userName: string) => void;
-  deleteUser: (userName: string) => void;
+  availableAccounts: AccountSummary[];
+  currentDisplayName: string;
+  currentRole: AccountRole;
+  isAdmin: boolean;
+  getDisplayName: (username: string) => string;
+  deleteUser: (userName: string, password: string) => Promise<boolean>;
+
+  // Première initialisation : création du compte administrateur.
+  setupRequired: boolean;
+  setupCodeRequired: boolean;
+  completeSetup: (payload: SetupAdminPayload) => Promise<void>;
 
   // Sécurité et verrouillage de session
   isLocked: boolean;
   isUnlocked: boolean;
   authTargetUser: string;
-  authMode: "setup" | "unlock" | null;
-  authSetup: AuthSetupState;
+  authMode: "unlock" | null;
   isCheckingAuth: boolean;
   unlockUser: (user: string) => void;
   lockUser: (user?: string) => void;
   lockAll: () => void;
   requestUserSwitch: (targetUser: string) => Promise<void>;
-  openAuthModal: (user: string, mode: "setup" | "unlock") => void;
+  openAuthModal: (user: string, mode?: "unlock") => void;
   cancelAuthModal: () => void;
 }
 
@@ -55,6 +72,9 @@ export const useUser = () => {
 interface UserProviderProps {
   children: ReactNode;
 }
+
+const LEGACY_USERS_KEY = "mage_users";
+const CURRENT_USER_KEY = "mage_current_user";
 
 const isSessionUnlocked = (username: string): boolean => {
   try {
@@ -100,94 +120,151 @@ const clearSessionUnlocked = (username?: string) => {
   } catch {}
 };
 
+const readStoredUser = (): string => {
+  try {
+    return localStorage.getItem(CURRENT_USER_KEY) || "";
+  } catch {
+    return "";
+  }
+};
+
 export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Charger les utilisateurs depuis le localStorage ou utiliser la liste par défaut (limité à 2 utilisateurs max)
-  const getInitialUsers = (): string[] => {
-    const stored = localStorage.getItem("mage_users");
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.slice(0, 2);
-        }
-      } catch (error) {
-        console.error("Erreur lors du chargement des utilisateurs:", error);
-      }
-    }
-    return ["Romain", "Sophie"];
-  };
-
-  const [currentUser, setCurrentUser] = useState<string>(() => {
-    const stored = localStorage.getItem("mage_current_user");
-    return stored || "Romain";
-  });
-
-  const [availableUsers, setAvailableUsers] =
-    useState<string[]>(getInitialUsers);
+  // La liste des comptes vient exclusivement du serveur : plus de liste
+  // locale `mage_users`, plus de limite à 2 profils, plus de noms par défaut.
+  const [availableAccounts, setAvailableAccounts] = useState<AccountSummary[]>([]);
+  const [currentUser, setCurrentUser] = useState<string>(readStoredUser);
+  const [setupRequired, setSetupRequired] = useState<boolean>(false);
+  const [setupCodeRequired, setSetupCodeRequired] = useState<boolean>(true);
 
   // États de sécurité & authentification
-  const [isLocked, setIsLocked] = useState<boolean>(() => !isSessionUnlocked(currentUser));
-  const [authTargetUser, setAuthTargetUser] = useState<string>(currentUser);
-  const [authMode, setAuthMode] = useState<"setup" | "unlock" | null>(null);
-  const [authSetup, setAuthSetup] = useState<AuthSetupState>({
-    enabled: true,
-    tokenRequired: false,
-  });
+  const [isLocked, setIsLocked] = useState<boolean>(true);
+  const [authTargetUser, setAuthTargetUser] = useState<string>(readStoredUser);
+  const [authMode, setAuthMode] = useState<"unlock" | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
 
-  // Vérification de l'état d'authentification pour un utilisateur donné
-  const checkUserAuth = useCallback(async (user: string) => {
+  const availableUsers = availableAccounts.map((account) => account.username);
+
+  const getDisplayName = useCallback(
+    (username: string) => {
+      if (!username) return "";
+      const found = availableAccounts.find(
+        (account) => account.username === username,
+      );
+      return found?.displayName || username;
+    },
+    [availableAccounts],
+  );
+
+  const currentDisplayName = currentUser ? getDisplayName(currentUser) : "";
+  const currentRole: AccountRole =
+    (availableAccounts.find((account) => account.username === currentUser)
+      ?.role as AccountRole | undefined) || "";
+  const isAdmin = currentRole === "admin";
+
+  const loadAccounts = useCallback(async (): Promise<AccountSummary[]> => {
+    const accounts = await getAuthAccounts();
+    const clean = (Array.isArray(accounts) ? accounts : []).filter(
+      (account) =>
+        account &&
+        typeof account.username === "string" &&
+        account.username.length > 0,
+    );
+    setAvailableAccounts(clean);
+    return clean;
+  }, []);
+
+  const bootstrap = useCallback(async () => {
     setIsCheckingAuth(true);
     try {
-      // Le serveur est la seule source de vérité : un drapeau sessionStorage
-      // ne suffit plus à déverrouiller l'interface.
-      const session = await getSession();
-      if (session.authenticated && session.username === user) {
-        markSessionUnlocked(user);
+      const status = await getSetupStatus();
+      if (status.needsSetup) {
+        setSetupRequired(true);
+        setSetupCodeRequired(status.setupCodeRequired !== false);
+        setAvailableAccounts([]);
+        setCurrentUser("");
+        setAuthTargetUser("");
+        setAuthMode(null);
+        setIsLocked(true);
+        return;
+      }
+      setSetupRequired(false);
+      const accounts = await loadAccounts();
+
+      let session: { authenticated: boolean; username: string | null } | null =
+        null;
+      try {
+        session = await getSession();
+      } catch (error) {
+        console.warn("Impossible de vérifier l'état d'authentification:", error);
+      }
+
+      if (session?.authenticated && session.username) {
+        markSessionUnlocked(session.username);
+        setCurrentUser(session.username);
+        setAuthTargetUser(session.username);
         setIsLocked(false);
-        setAuthTargetUser(user);
         setAuthMode(null);
         return;
       }
 
-      // Session serveur absente ou appartenant à un autre profil.
-      clearSessionUnlocked(user);
-      const status = await getAuthStatus(user);
-      setAuthSetup(status.setup || { enabled: true, tokenRequired: false });
+      // Nettoyer l'ancienne liste locale de profils.
+      try {
+        localStorage.removeItem(LEGACY_USERS_KEY);
+      } catch {}
+
+      clearSessionUnlocked();
+      const stored = readStoredUser();
+      const target = accounts.some((account) => account.username === stored)
+        ? stored
+        : accounts[0]?.username || "";
+      setCurrentUser(target);
+      setAuthTargetUser(target);
       setIsLocked(true);
-      setAuthTargetUser(user);
-      setAuthMode(status.hasPassword ? "unlock" : "setup");
+      setAuthMode(target ? "unlock" : null);
     } catch (err) {
       console.warn("Impossible de vérifier l'état d'authentification:", err);
-      clearSessionUnlocked(user);
+      clearSessionUnlocked();
+      const stored = readStoredUser();
+      setCurrentUser(stored);
+      setAuthTargetUser(stored);
       setIsLocked(true);
-      setAuthTargetUser(user);
       setAuthMode("unlock");
     } finally {
       setIsCheckingAuth(false);
     }
-  }, []);
+  }, [loadAccounts]);
 
-  // Vérifier l'authentification au démarrage de l'app ou si currentUser change
+  // Vérifier l'initialisation et l'authentification au démarrage de l'app.
   useEffect(() => {
-    checkUserAuth(currentUser);
-  }, [currentUser, checkUserAuth]);
+    void bootstrap();
+  }, [bootstrap]);
 
-  // Sauvegarder les utilisateurs dans le localStorage quand ils changent (toujours borné à 2)
+  // Synchroniser les données du profil actif une fois la session déverrouillée.
+  // Chaque profil a ses propres clés locales et son propre espace serveur.
   useEffect(() => {
-    localStorage.setItem("mage_users", JSON.stringify(availableUsers.slice(0, 2)));
-  }, [availableUsers]);
+    if (isLocked || isCheckingAuth || setupRequired || !currentUser) return;
+    void syncTricountWithDatabase(currentUser).catch((error) =>
+      console.warn("Synchronisation Tricount impossible:", error),
+    );
+    void syncSavingsWithDatabase(currentUser).catch((error) =>
+      console.warn("Synchronisation épargne impossible:", error),
+    );
+  }, [isLocked, isCheckingAuth, setupRequired, currentUser]);
 
-  // Sauvegarder l'utilisateur actuel dans le localStorage quand il change
+  // Sauvegarder l'utilisateur actuel dans le localStorage quand il change.
   useEffect(() => {
-    localStorage.setItem("mage_current_user", currentUser);
+    if (!currentUser) return;
+    try {
+      localStorage.setItem(CURRENT_USER_KEY, currentUser);
+    } catch {}
   }, [currentUser]);
 
   // Appliquer dynamiquement la couleur d'accent de l'utilisateur actif
   useEffect(() => {
+    if (!currentUser) return;
     const applyTheme = () => {
       const color = getUserAccentColor(currentUser);
       applyUserTheme(color);
@@ -210,6 +287,7 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
 
   // Rediriger automatiquement si on est sur une page Settings d'un autre utilisateur
   useEffect(() => {
+    if (!currentUser) return;
     const settingsMatch = location.pathname.match(/^\/settings\/(.+)$/);
     if (settingsMatch) {
       const settingsUser = settingsMatch[1];
@@ -219,12 +297,39 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
     }
   }, [currentUser, location.pathname, navigate]);
 
+  const completeSetup = async (payload: SetupAdminPayload) => {
+    const result = await setupAdmin({
+      displayName: payload.displayName,
+      username: payload.username,
+      password: payload.password,
+      setupCode: payload.setupCode,
+    });
+    const username = result.username;
+    clearSessionUnlocked();
+    markSessionUnlocked(username);
+    setSetupRequired(false);
+    setCurrentUser(username);
+    setAuthTargetUser(username);
+    setAuthMode(null);
+    setIsLocked(false);
+    try {
+      localStorage.removeItem(LEGACY_USERS_KEY);
+      localStorage.setItem(CURRENT_USER_KEY, username);
+    } catch {}
+    try {
+      await loadAccounts();
+    } catch (error) {
+      console.warn("Chargement des comptes impossible:", error);
+    }
+  };
+
   const unlockUser = (user: string) => {
     markSessionUnlocked(user);
     setCurrentUser(user);
     setAuthTargetUser(user);
     setIsLocked(false);
     setAuthMode(null);
+    void loadAccounts().catch(() => {});
   };
 
   const lockUser = (user?: string) => {
@@ -245,90 +350,91 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
   };
 
   const requestUserSwitch = async (targetUser: string) => {
-    // Si on clique sur le profil déjà actif
     if (targetUser === currentUser) {
-      // Si la modale ciblait un autre utilisateur, on annule et on revient au profil actif
       if (authTargetUser !== currentUser) {
         setAuthTargetUser(currentUser);
         setAuthMode(isSessionUnlocked(currentUser) ? null : "unlock");
         return;
       }
       if (isLocked) {
-        await checkUserAuth(currentUser);
+        try {
+          const session = await getSession();
+          if (session.authenticated && session.username === currentUser) {
+            markSessionUnlocked(currentUser);
+            setIsLocked(false);
+            setAuthMode(null);
+            return;
+          }
+        } catch (error) {
+          console.warn(
+            "Erreur lors de la vérification de l'état d'authentification:",
+            error,
+          );
+        }
+        setAuthMode("unlock");
       }
       return;
     }
 
-    // Basculer vers un autre compte exige TOUJOURS le mot de passe de ce compte.
-    // L'isolation est stricte : chaque profil a son mot de passe et personne ne peut
-    // accéder au compte de l'autre sans authentification.
+    // Basculer vers un autre compte exige toujours son mot de passe.
     setAuthTargetUser(targetUser);
-    setIsCheckingAuth(true);
-    try {
-      const status = await getAuthStatus(targetUser);
-      setAuthSetup(status.setup || { enabled: true, tokenRequired: false });
-      setAuthMode(status.hasPassword ? "unlock" : "setup");
-    } catch (err) {
-      console.warn("Erreur lors de la vérification de l'état d'authentification:", err);
-      setAuthMode("unlock");
-    } finally {
-      setIsCheckingAuth(false);
-    }
+    setAuthMode("unlock");
   };
 
-  const openAuthModal = (user: string, mode: "setup" | "unlock") => {
+  const openAuthModal = (user: string, _mode?: "unlock") => {
     setAuthTargetUser(user);
-    setAuthMode(mode);
+    setAuthMode("unlock");
   };
 
   const cancelAuthModal = () => {
     if (authTargetUser !== currentUser) {
-      // Annule la bascule vers l'autre utilisateur et revient au profil actif
       setAuthTargetUser(currentUser);
       setAuthMode(isSessionUnlocked(currentUser) ? null : "unlock");
     }
   };
 
-  const addUser = (userName: string) => {
-    if (availableUsers.length >= 2) return;
-    const trimmed = userName.trim();
-    if (trimmed && !availableUsers.includes(trimmed)) {
-      setAvailableUsers((prev) => [...prev, trimmed].slice(0, 2));
+  const deleteUser = async (
+    userName: string,
+    password: string,
+  ): Promise<boolean> => {
+    if (availableUsers.length <= 1) return false;
+    if (userName !== currentUser) {
+      console.warn(
+        "Suppression refusée : authentifiez-vous sur le profil à supprimer.",
+      );
+      return false;
     }
-  };
-
-  const deleteUser = async (userName: string) => {
-    if (availableUsers.length > 1) {
-      if (userName !== currentUser) {
-        console.warn(
-          "Suppression refusée : authentifiez-vous sur le profil à supprimer.",
-        );
-        return;
-      }
-      // Supprimer toutes les données de l'utilisateur (serveur + local)
-      try {
-        await deleteUserData(userName);
-      } catch (error) {
-        console.error("Suppression du profil impossible:", error);
-        return;
-      }
-      clearSessionUnlocked(userName);
-
-      // Supprimer l'utilisateur de la liste
-      setAvailableUsers((prev) => prev.filter((user) => user !== userName));
-
-      // Si l'utilisateur supprimé était l'utilisateur actuel, changer vers le premier utilisateur disponible
-      if (currentUser === userName) {
-        const remainingUsers = availableUsers.filter(
-          (user) => user !== userName,
-        );
-        if (remainingUsers.length > 0) {
-          const nextUser = remainingUsers[0];
-          setCurrentUser(nextUser);
-          checkUserAuth(nextUser);
-        }
-      }
+    if (typeof password !== "string" || password.length === 0) {
+      console.warn("Suppression refusée : mot de passe requis.");
+      return false;
     }
+    // Supprimer toutes les données de l'utilisateur (serveur + local)
+    try {
+      await deleteUserData(userName, password);
+    } catch (error) {
+      console.error("Suppression du profil impossible:", error);
+      return false;
+    }
+    clearSessionUnlocked(userName);
+
+    let remainingAccounts: AccountSummary[];
+    try {
+      remainingAccounts = await loadAccounts();
+    } catch {
+      remainingAccounts = availableAccounts.filter(
+        (account) => account.username !== userName,
+      );
+      setAvailableAccounts(remainingAccounts);
+    }
+
+    if (currentUser === userName) {
+      const nextUser = remainingAccounts[0]?.username || "";
+      setCurrentUser(nextUser);
+      setAuthTargetUser(nextUser);
+      setIsLocked(true);
+      setAuthMode(nextUser ? "unlock" : null);
+    }
+    return true;
   };
 
   return (
@@ -337,13 +443,19 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
         currentUser,
         setCurrentUser,
         availableUsers,
-        addUser,
+        availableAccounts,
+        currentDisplayName,
+        currentRole,
+        isAdmin,
+        getDisplayName,
         deleteUser,
+        setupRequired,
+        setupCodeRequired,
+        completeSetup,
         isLocked,
-        isUnlocked: !isLocked,
+        isUnlocked: !isLocked && !setupRequired,
         authTargetUser,
         authMode,
-        authSetup,
         isCheckingAuth,
         unlockUser,
         lockUser,

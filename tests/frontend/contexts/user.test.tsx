@@ -4,13 +4,20 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 const apiMocks = vi.hoisted(() => ({
+  getSetupStatus: vi.fn(),
+  getAuthAccounts: vi.fn(),
   getSession: vi.fn(),
-  getAuthStatus: vi.fn(),
   logoutSession: vi.fn(),
+  setupAdmin: vi.fn(),
 }));
 
 const storageMocks = vi.hoisted(() => ({
   deleteUserData: vi.fn(),
+}));
+
+const syncMocks = vi.hoisted(() => ({
+  syncTricountWithDatabase: vi.fn(),
+  syncSavingsWithDatabase: vi.fn(),
 }));
 
 const themeMocks = vi.hoisted(() => ({
@@ -21,22 +28,40 @@ const themeMocks = vi.hoisted(() => ({
 vi.mock("../../../src/services/mageApi", () => apiMocks);
 vi.mock("../../../src/utils/storage", () => storageMocks);
 vi.mock("../../../src/utils/theme", () => themeMocks);
+vi.mock("../../../src/utils/tricountStorage", () => ({
+  syncTricountWithDatabase: syncMocks.syncTricountWithDatabase,
+}));
+vi.mock("../../../src/utils/savingsStorage", () => ({
+  syncSavingsWithDatabase: syncMocks.syncSavingsWithDatabase,
+}));
 
 import { UserProvider, useUser } from "../../../src/contexts/UserContext";
 
-const defaultSetup = { enabled: true, tokenRequired: false };
+const SERVER_ACCOUNTS = [
+  { username: "Romain", displayName: "Romain", role: "admin" as const },
+  { username: "Sophie", displayName: "Sophie", role: "member" as const },
+];
 
 const AuthDefaults = () => {
+  apiMocks.getSetupStatus.mockResolvedValue({
+    needsSetup: false,
+    setupCodeRequired: true,
+  });
+  apiMocks.getAuthAccounts.mockResolvedValue(SERVER_ACCOUNTS);
   apiMocks.getSession.mockResolvedValue({
     authenticated: false,
     username: null,
   });
-  apiMocks.getAuthStatus.mockResolvedValue({
-    hasPassword: true,
-    setup: defaultSetup,
-  });
   apiMocks.logoutSession.mockResolvedValue({ success: true });
+  apiMocks.setupAdmin.mockResolvedValue({
+    success: true,
+    username: "Camille",
+    displayName: "Camille Martin",
+    role: "admin",
+  });
   storageMocks.deleteUserData.mockResolvedValue(undefined);
+  syncMocks.syncTricountWithDatabase.mockResolvedValue(undefined);
+  syncMocks.syncSavingsWithDatabase.mockResolvedValue(undefined);
 };
 
 beforeEach(() => {
@@ -62,21 +87,41 @@ const Probe: React.FC = () => {
     <div>
       <span data-testid="current">{u.currentUser}</span>
       <span data-testid="users">{u.availableUsers.join(",")}</span>
+      <span data-testid="accounts">
+        {u.availableAccounts
+          .map((a) => `${a.username}:${a.displayName}:${a.role}`)
+          .join("|")}
+      </span>
+      <span data-testid="display-name">{u.currentDisplayName}</span>
+      <span data-testid="role">{u.currentRole || "none"}</span>
+      <span data-testid="admin">{String(u.isAdmin)}</span>
       <span data-testid="locked">{String(u.isLocked)}</span>
       <span data-testid="unlocked">{String(u.isUnlocked)}</span>
       <span data-testid="target">{u.authTargetUser}</span>
       <span data-testid="mode">{u.authMode ?? "null"}</span>
-      <span data-testid="setup">
-        {u.authSetup.enabled ? "on" : "off"}:
-        {u.authSetup.tokenRequired ? "token" : "sans-token"}
-      </span>
+      <span data-testid="setup">{String(u.setupRequired)}</span>
       <span data-testid="checking">{String(u.isCheckingAuth)}</span>
-      <button onClick={() => u.addUser("Alice")}>add-alice</button>
-      <button onClick={() => u.addUser("  Bob  ")}>add-bob</button>
-      <button onClick={() => u.addUser("")}>add-empty</button>
-      <button onClick={() => u.addUser("Romain")}>add-dup</button>
-      <button onClick={() => void u.deleteUser("Sophie")}>delete-sophie</button>
-      <button onClick={() => void u.deleteUser("Romain")}>delete-romain</button>
+      <button
+        onClick={() =>
+          void u.completeSetup({
+            displayName: "Camille Martin",
+            username: "Camille",
+            password: "Sup3r-Solide!",
+            setupCode: "code-installation",
+          })
+        }
+      >
+        complete-setup
+      </button>
+      <button onClick={() => void u.deleteUser("Sophie", "MotDePasse-123!")}>
+        delete-sophie
+      </button>
+      <button onClick={() => void u.deleteUser("Romain", "MotDePasse-123!")}>
+        delete-romain
+      </button>
+      <button onClick={() => void u.deleteUser("Romain", "")}>
+        delete-romain-sans-mdp
+      </button>
       <button onClick={() => u.unlockUser("Romain")}>unlock-romain</button>
       <button onClick={() => u.lockUser()}>lock-user</button>
       <button onClick={() => u.lockAll()}>lock-all</button>
@@ -86,14 +131,10 @@ const Probe: React.FC = () => {
       <button onClick={() => void u.requestUserSwitch("Sophie")}>
         switch-sophie
       </button>
-      <button onClick={() => u.openAuthModal("Sophie", "unlock")}>
-        open-sophie
-      </button>
+      <button onClick={() => u.openAuthModal("Sophie")}>open-sophie</button>
+      <button onClick={() => u.openAuthModal("Romain")}>open-romain</button>
       <button onClick={() => u.cancelAuthModal()}>cancel-modal</button>
       <button onClick={() => u.setCurrentUser("Sophie")}>set-sophie</button>
-      <button onClick={() => u.openAuthModal("Romain", "setup")}>
-        open-romain-setup
-      </button>
     </div>
   );
 };
@@ -127,37 +168,89 @@ describe("UserContext", () => {
     spy.mockRestore();
   });
 
-  it("initialise les profils par défaut et persiste le profil courant", async () => {
+  it("affiche l'initialisation et n'appelle pas la connexion tant qu'aucun compte n'existe", async () => {
+    apiMocks.getSetupStatus.mockResolvedValue({
+      needsSetup: true,
+      setupCodeRequired: true,
+    });
     renderProvider();
-    expect(screen.getByTestId("current")).toHaveTextContent("Romain");
-    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Sophie");
     await waitReady();
-    expect(localStorage.getItem("mage_users")).toBe(
-      JSON.stringify(["Romain", "Sophie"]),
-    );
-    expect(localStorage.getItem("mage_current_user")).toBe("Romain");
-    expect(apiMocks.getSession).toHaveBeenCalled();
-    expect(apiMocks.getAuthStatus).toHaveBeenCalledWith("Romain");
+    expect(screen.getByTestId("setup")).toHaveTextContent("true");
+    expect(screen.getByTestId("locked")).toHaveTextContent("true");
+    expect(screen.getByTestId("unlocked")).toHaveTextContent("false");
+    expect(screen.getByTestId("mode")).toHaveTextContent("null");
+    expect(screen.getByTestId("users")).toHaveTextContent("");
+    expect(apiMocks.getAuthAccounts).not.toHaveBeenCalled();
+    expect(apiMocks.getSession).not.toHaveBeenCalled();
   });
 
-  it("charge les profils et le profil courant depuis localStorage (max 2)", async () => {
+  it("crée le compte administrateur puis ouvre la session", async () => {
+    apiMocks.getSetupStatus.mockResolvedValue({
+      needsSetup: true,
+      setupCodeRequired: true,
+    });
+    apiMocks.getAuthAccounts.mockResolvedValue([
+      {
+        username: "Camille",
+        displayName: "Camille Martin",
+        role: "admin",
+      },
+    ]);
+    renderProvider();
+    await waitReady();
+
+    fireEvent.click(screen.getByText("complete-setup"));
+    await waitFor(() =>
+      expect(screen.getByTestId("setup")).toHaveTextContent("false"),
+    );
+    expect(apiMocks.setupAdmin).toHaveBeenCalledWith({
+      displayName: "Camille Martin",
+      username: "Camille",
+      password: "Sup3r-Solide!",
+      setupCode: "code-installation",
+    });
+    expect(screen.getByTestId("current")).toHaveTextContent("Camille");
+    expect(screen.getByTestId("display-name")).toHaveTextContent(
+      "Camille Martin",
+    );
+    expect(screen.getByTestId("role")).toHaveTextContent("admin");
+    expect(screen.getByTestId("admin")).toHaveTextContent("true");
+    expect(screen.getByTestId("locked")).toHaveTextContent("false");
+    expect(screen.getByTestId("users")).toHaveTextContent("Camille");
+    expect(localStorage.getItem("mage_users")).toBeNull();
+    expect(localStorage.getItem("mage_current_user")).toBe("Camille");
+    expect(sessionStorage.getItem("mage_auth_unlocked_user")).toBe("Camille");
+  });
+
+  it("charge la liste des comptes depuis le serveur et ignore l'ancienne liste locale", async () => {
     localStorage.setItem(
       "mage_users",
       JSON.stringify(["Alice", "Bob", "Charlie"]),
     );
     localStorage.setItem("mage_current_user", "Bob");
     renderProvider();
-    expect(screen.getByTestId("current")).toHaveTextContent("Bob");
-    expect(screen.getByTestId("users")).toHaveTextContent("Alice,Bob");
     await waitReady();
+    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Sophie");
+    expect(screen.getByTestId("accounts")).toHaveTextContent(
+      "Romain:Romain:admin|Sophie:Sophie:member",
+    );
+    expect(screen.getByTestId("current")).toHaveTextContent("Romain");
+    expect(screen.getByTestId("target")).toHaveTextContent("Romain");
+    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
+    expect(screen.getByTestId("locked")).toHaveTextContent("true");
+    expect(localStorage.getItem("mage_users")).toBeNull();
+    expect(localStorage.getItem("mage_current_user")).toBe("Romain");
+    expect(apiMocks.getSession).toHaveBeenCalled();
+    expect(apiMocks.getAuthAccounts).toHaveBeenCalled();
   });
 
-  it("retombe sur les profils par défaut si le stockage est corrompu", async () => {
-    localStorage.setItem("mage_users", "{pas du json");
-    vi.spyOn(console, "error").mockImplementation(() => {});
+  it("conserve le profil courant stocké s'il existe côté serveur", async () => {
+    localStorage.setItem("mage_current_user", "Sophie");
     renderProvider();
-    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Sophie");
     await waitReady();
+    expect(screen.getByTestId("current")).toHaveTextContent("Sophie");
+    expect(screen.getByTestId("target")).toHaveTextContent("Sophie");
+    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
   });
 
   it("considère la session serveur comme seule source de vérité", async () => {
@@ -170,36 +263,10 @@ describe("UserContext", () => {
     expect(screen.getByTestId("locked")).toHaveTextContent("false");
     expect(screen.getByTestId("unlocked")).toHaveTextContent("true");
     expect(screen.getByTestId("mode")).toHaveTextContent("null");
+    expect(screen.getByTestId("current")).toHaveTextContent("Romain");
+    expect(screen.getByTestId("display-name")).toHaveTextContent("Romain");
+    expect(screen.getByTestId("role")).toHaveTextContent("admin");
     expect(sessionStorage.getItem("mage_auth_unlocked_user")).toBe("Romain");
-    expect(apiMocks.getAuthStatus).not.toHaveBeenCalled();
-  });
-
-  it("verrouille et demande le mot de passe si le profil a déjà un mot de passe", async () => {
-    apiMocks.getAuthStatus.mockResolvedValue({
-      hasPassword: true,
-      setup: { enabled: true, tokenRequired: true },
-    });
-    sessionStorage.setItem("mage_auth_unlocked_user", "Romain");
-    renderProvider();
-    await waitReady();
-    expect(screen.getByTestId("locked")).toHaveTextContent("true");
-    expect(screen.getByTestId("unlocked")).toHaveTextContent("false");
-    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
-    expect(screen.getByTestId("target")).toHaveTextContent("Romain");
-    expect(screen.getByTestId("setup")).toHaveTextContent("on:token");
-    expect(sessionStorage.getItem("mage_auth_unlocked_user")).toBeNull();
-    expect(apiMocks.getAuthStatus).toHaveBeenCalledWith("Romain");
-  });
-
-  it("ouvre le mode setup si le profil n'a pas encore de mot de passe", async () => {
-    apiMocks.getAuthStatus.mockResolvedValue({
-      hasPassword: false,
-      setup: { enabled: false, tokenRequired: false },
-    });
-    renderProvider();
-    await waitReady();
-    expect(screen.getByTestId("mode")).toHaveTextContent("setup");
-    expect(screen.getByTestId("setup")).toHaveTextContent("off:sans-token");
   });
 
   it("verrouille par sécurité si la vérification d'authentification échoue", async () => {
@@ -213,6 +280,10 @@ describe("UserContext", () => {
   });
 
   it("redirige une page Settings vers le profil actif", async () => {
+    apiMocks.getSession.mockResolvedValue({
+      authenticated: true,
+      username: "Romain",
+    });
     renderProvider("/settings/Sophie");
     await waitReady();
     await waitFor(() =>
@@ -233,37 +304,10 @@ describe("UserContext", () => {
     expect(localStorage.getItem("mage_current_user")).toBe("Sophie");
   });
 
-  it("ajoute des profils uniquement si la liste n'est pas pleine et sans doublon", async () => {
-    localStorage.setItem("mage_users", JSON.stringify(["Romain"]));
-    renderProvider();
-    await waitReady();
-
-    fireEvent.click(screen.getByText("add-empty"));
-    fireEvent.click(screen.getByText("add-alice"));
-    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Alice");
-
-    fireEvent.click(screen.getByText("add-bob"));
-    fireEvent.click(screen.getByText("add-dup"));
-    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Alice");
-    expect(localStorage.getItem("mage_users")).toBe(
-      JSON.stringify(["Romain", "Alice"]),
-    );
-  });
-
-  it("nettoie le nom saisi avant d'ajouter un profil", async () => {
-    localStorage.setItem("mage_users", JSON.stringify(["Romain"]));
-    renderProvider();
-    await waitReady();
-    fireEvent.click(screen.getByText("add-bob"));
-    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Bob");
-  });
-
   it("refuse la suppression d'un profil qui n'est pas le profil actif", async () => {
-    localStorage.setItem("mage_users", JSON.stringify(["Romain", "Sophie"]));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     renderProvider();
     await waitReady();
-
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     fireEvent.click(screen.getByText("delete-sophie"));
     await waitFor(() =>
       expect(storageMocks.deleteUserData).not.toHaveBeenCalled(),
@@ -275,7 +319,11 @@ describe("UserContext", () => {
   });
 
   it("supprime le profil actif, ses données, puis bascule sur le profil restant", async () => {
-    localStorage.setItem("mage_users", JSON.stringify(["Romain", "Sophie"]));
+    apiMocks.getAuthAccounts
+      .mockResolvedValueOnce(SERVER_ACCOUNTS)
+      .mockResolvedValueOnce([
+        { username: "Sophie", displayName: "Sophie", role: "member" },
+      ]);
     renderProvider();
     await waitReady();
 
@@ -283,13 +331,17 @@ describe("UserContext", () => {
     await waitFor(() =>
       expect(screen.getByTestId("current")).toHaveTextContent("Sophie"),
     );
-    expect(storageMocks.deleteUserData).toHaveBeenCalledWith("Romain");
+    expect(storageMocks.deleteUserData).toHaveBeenCalledWith(
+      "Romain",
+      "MotDePasse-123!",
+    );
     expect(screen.getByTestId("users")).toHaveTextContent("Sophie");
+    expect(screen.getByTestId("locked")).toHaveTextContent("true");
+    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
     expect(sessionStorage.getItem("mage_auth_unlocked_user")).toBeNull();
   });
 
   it("conserve le profil si la suppression côté serveur échoue", async () => {
-    localStorage.setItem("mage_users", JSON.stringify(["Romain", "Sophie"]));
     storageMocks.deleteUserData.mockRejectedValueOnce(new Error("boom"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     renderProvider();
@@ -302,7 +354,9 @@ describe("UserContext", () => {
   });
 
   it("refuse de supprimer le dernier profil disponible", async () => {
-    localStorage.setItem("mage_users", JSON.stringify(["Romain"]));
+    apiMocks.getAuthAccounts.mockResolvedValue([
+      { username: "Romain", displayName: "Romain", role: "admin" },
+    ]);
     renderProvider();
     await waitReady();
     fireEvent.click(screen.getByText("delete-romain"));
@@ -310,14 +364,38 @@ describe("UserContext", () => {
     expect(screen.getByTestId("users")).toHaveTextContent("Romain");
   });
 
+  it("refuse la suppression sans mot de passe", async () => {
+    renderProvider();
+    await waitReady();
+    fireEvent.click(screen.getByText("delete-romain-sans-mdp"));
+    await waitFor(() => expect(storageMocks.deleteUserData).not.toHaveBeenCalled());
+    expect(screen.getByTestId("users")).toHaveTextContent("Romain,Sophie");
+  });
+
+  it("synchronise Tricount et l'épargne une fois la session déverrouillée", async () => {
+    apiMocks.getSession.mockResolvedValue({
+      authenticated: true,
+      username: "Romain",
+    });
+    renderProvider();
+    await waitReady();
+    await waitFor(() => {
+      expect(syncMocks.syncTricountWithDatabase).toHaveBeenCalledWith("Romain");
+      expect(syncMocks.syncSavingsWithDatabase).toHaveBeenCalledWith("Romain");
+    });
+  });
+
   it("déverrouille un profil et met à jour la session", async () => {
     renderProvider();
     await waitReady();
+    await waitFor(() =>
+      expect(screen.getByTestId("target")).toHaveTextContent("Romain"),
+    );
     fireEvent.click(screen.getByText("unlock-romain"));
     expect(screen.getByTestId("locked")).toHaveTextContent("false");
     expect(screen.getByTestId("mode")).toHaveTextContent("null");
     expect(sessionStorage.getItem("mage_auth_unlocked_user")).toBe("Romain");
-    expect(apiMocks.getAuthStatus).toHaveBeenCalled();
+    await waitFor(() => expect(apiMocks.getAuthAccounts).toHaveBeenCalledTimes(2));
   });
 
   it("verrouille le profil courant et révoque la session serveur", async () => {
@@ -346,35 +424,14 @@ describe("UserContext", () => {
     expect(apiMocks.logoutSession).toHaveBeenCalled();
   });
 
-  it("gère la bascule vers un autre profil avec vérification de son état", async () => {
+  it("bascule vers un autre profil en demandant son mot de passe", async () => {
     renderProvider();
     await waitReady();
-    apiMocks.getAuthStatus.mockResolvedValue({
-      hasPassword: false,
-      setup: { enabled: true, tokenRequired: true },
-    });
-
-    fireEvent.click(screen.getByText("switch-sophie"));
-    await waitFor(() =>
-      expect(screen.getByTestId("target")).toHaveTextContent("Sophie"),
-    );
-    expect(screen.getByTestId("mode")).toHaveTextContent("setup");
-    expect(screen.getByTestId("setup")).toHaveTextContent("on:token");
-    expect(apiMocks.getAuthStatus).toHaveBeenLastCalledWith("Sophie");
-  });
-
-  it("passe en mode unlock si la vérification de l'autre profil échoue", async () => {
-    renderProvider();
-    await waitReady();
-    apiMocks.getAuthStatus.mockRejectedValueOnce(new Error("offline"));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
     fireEvent.click(screen.getByText("switch-sophie"));
     await waitFor(() =>
       expect(screen.getByTestId("target")).toHaveTextContent("Sophie"),
     );
     expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
-    expect(warn).toHaveBeenCalled();
   });
 
   it("reclique sur le profil courant verrouillé : revérifie l'authentification", async () => {
@@ -405,14 +462,18 @@ describe("UserContext", () => {
   it("conserve la modale courante si cancelAuthModal cible le profil actif", async () => {
     renderProvider();
     await waitReady();
-    fireEvent.click(screen.getByText("open-romain-setup"));
-    expect(screen.getByTestId("mode")).toHaveTextContent("setup");
+    fireEvent.click(screen.getByText("open-romain"));
+    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
     fireEvent.click(screen.getByText("cancel-modal"));
     expect(screen.getByTestId("target")).toHaveTextContent("Romain");
-    expect(screen.getByTestId("mode")).toHaveTextContent("setup");
+    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
   });
 
   it("annule la bascule si on reclique sur le profil actif pendant la modale", async () => {
+    apiMocks.getSession.mockResolvedValue({
+      authenticated: true,
+      username: "Romain",
+    });
     renderProvider();
     await waitReady();
     fireEvent.click(screen.getByText("open-sophie"));
@@ -420,13 +481,15 @@ describe("UserContext", () => {
     await waitFor(() =>
       expect(screen.getByTestId("target")).toHaveTextContent("Romain"),
     );
-    expect(screen.getByTestId("mode")).toHaveTextContent("unlock");
+    expect(screen.getByTestId("mode")).toHaveTextContent("null");
   });
 
   it("applique le thème du profil et réagit aux mises à jour le concernant", async () => {
     renderProvider();
     await waitReady();
-    expect(themeMocks.getUserAccentColor).toHaveBeenCalledWith("Romain");
+    await waitFor(() =>
+      expect(themeMocks.getUserAccentColor).toHaveBeenCalledWith("Romain"),
+    );
     expect(themeMocks.applyUserTheme).toHaveBeenCalledWith("#3b82f6");
 
     themeMocks.applyUserTheme.mockClear();
@@ -445,7 +508,6 @@ describe("UserContext", () => {
         detail: { username: "Romain" },
       }),
     );
-    expect(themeMocks.getUserAccentColor).toHaveBeenCalledWith("Romain");
     expect(themeMocks.applyUserTheme).toHaveBeenCalledWith("#ec4899");
   });
 

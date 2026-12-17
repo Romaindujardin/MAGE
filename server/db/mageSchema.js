@@ -288,7 +288,13 @@ export function initializeMageSchema(db) {
       salt            TEXT NOT NULL,
       session_version INTEGER NOT NULL DEFAULT 1,
       created_at      TEXT NOT NULL,
-      updated_at      TEXT NOT NULL
+      updated_at      TEXT NOT NULL,
+      display_name    TEXT,
+      role            TEXT NOT NULL DEFAULT 'member',
+      status          TEXT NOT NULL DEFAULT 'active',
+      created_by      TEXT,
+      activated_at    TEXT,
+      disabled_at     TEXT
     );
 
     -- Coffre de secrets d'intégration par profil (AES-256-GCM).

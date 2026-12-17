@@ -153,10 +153,17 @@ describe("storage", () => {
     window.removeEventListener("walletsUpdated", listener);
   });
 
-  it("refuse la suppression de profil si l'API répond non", async () => {
+  it("refuse la suppression de profil si l'API répond non ou sans mot de passe", async () => {
     db.deleteUserProfile.mockResolvedValue(false);
-    await expect(deleteUserData("Romain")).rejects.toThrow(
-      "Suppression refusée : connectez-vous au profil concerné pour le supprimer.",
+    await expect(
+      deleteUserData("Romain", "Mauvais-MotDePasse-123!"),
+    ).rejects.toThrow("Suppression refusée : mot de passe incorrect");
+    expect(db.deleteUserProfile).toHaveBeenCalledWith(
+      "Romain",
+      "Mauvais-MotDePasse-123!",
+    );
+    await expect(deleteUserData("Romain", "")).rejects.toThrow(
+      "Mot de passe requis",
     );
     expect(localStorage.getItem("user_settings_Romain")).toBeNull();
   });
@@ -171,6 +178,10 @@ describe("storage", () => {
       "tricount_Romain",
       "savings_monthly_Romain",
       "savings_goals_Romain",
+      "mage_tricount_expenses_Romain",
+      "mage_tricount_incomes_Romain",
+      "mage_tricount_monthly_configs_Romain",
+      "mage_monthly_savings_strategies_Romain",
     ];
     for (const key of keys) localStorage.setItem(key, "x");
     localStorage.setItem("autre_cle", "garder");
@@ -179,9 +190,12 @@ describe("storage", () => {
     window.addEventListener("walletsUpdated", walletsListener);
     window.addEventListener("userSettingsUpdated", settingsListener);
 
-    await deleteUserData("Romain");
+    await deleteUserData("Romain", "MotDePasse-123!");
 
-    expect(db.deleteUserProfile).toHaveBeenCalledWith("Romain");
+    expect(db.deleteUserProfile).toHaveBeenCalledWith(
+      "Romain",
+      "MotDePasse-123!",
+    );
     for (const key of keys) expect(localStorage.getItem(key)).toBeNull();
     expect(localStorage.getItem("autre_cle")).toBe("garder");
     expect(walletsListener).toHaveBeenCalledTimes(1);

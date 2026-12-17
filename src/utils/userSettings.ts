@@ -5,6 +5,7 @@ import type {
   InvestmentCsvColumnMapping,
 } from "../types";
 import { API_BASE } from "./apiBase";
+import { requireProfile } from "./profileStorage";
 
 // Les secrets d'intégration ne font plus partie des paramètres : ils vivent
 // dans le coffre chiffré côté serveur (voir server/services/userSecretsService.js).
@@ -144,11 +145,12 @@ export const saveUserSettings = (
 const SETTINGS_API_BASE = `${API_BASE}/database/user-settings`;
 
 export const fetchUserSettingsFromDatabase = async (
-  username: string = "Romain"
+  username: string
 ): Promise<UserSettings | null> => {
+  const profile = requireProfile(username, "aux paramètres utilisateur");
   try {
     const res = await fetch(
-      `${SETTINGS_API_BASE}?user_id=${encodeURIComponent(username)}`,
+      `${SETTINGS_API_BASE}?user_id=${encodeURIComponent(profile)}`,
       { credentials: "include" },
     );
     if (!res.ok) return null;
@@ -163,16 +165,17 @@ export const fetchUserSettingsFromDatabase = async (
 };
 
 export const pushUserSettingsToDatabase = async (
-  username: string = "Romain",
+  username: string,
   settings?: UserSettings
 ): Promise<boolean> => {
+  const profile = requireProfile(username, "aux paramètres utilisateur");
   try {
-    const stg = stripLegacySecrets(settings || getUserSettings(username));
+    const stg = stripLegacySecrets(settings || getUserSettings(profile));
     const res = await fetch(SETTINGS_API_BASE, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ settings: stg, userId: username }),
+      body: JSON.stringify({ settings: stg, userId: profile }),
     });
     return res.ok;
   } catch (e) {
@@ -182,25 +185,26 @@ export const pushUserSettingsToDatabase = async (
 };
 
 export const syncUserSettingsWithDatabase = async (
-  username: string = "Romain"
+  username: string
 ): Promise<void> => {
+  const profile = requireProfile(username, "aux paramètres utilisateur");
   try {
-    const serverSettings = await fetchUserSettingsFromDatabase(username);
+    const serverSettings = await fetchUserSettingsFromDatabase(profile);
     const localRaw =
       typeof window !== "undefined"
-        ? localStorage.getItem(`user_settings_${username}`)
+        ? localStorage.getItem(`user_settings_${profile}`)
         : null;
 
     if (localRaw) {
-      pushUserSettingsToDatabase(username);
+      await pushUserSettingsToDatabase(profile);
     } else if (serverSettings) {
       localStorage.setItem(
-        `user_settings_${username}`,
+        `user_settings_${profile}`,
         JSON.stringify(serverSettings)
       );
       if (typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent("userSettingsUpdated", { detail: { username } })
+          new CustomEvent("userSettingsUpdated", { detail: { username: profile } })
         );
       }
     }
@@ -208,14 +212,6 @@ export const syncUserSettingsWithDatabase = async (
     console.error("Erreur syncUserSettingsWithDatabase:", e);
   }
 };
-
-if (typeof window !== "undefined") {
-  setTimeout(() => {
-    const currentUser =
-      localStorage.getItem("mage_current_user") || "Romain";
-    syncUserSettingsWithDatabase(currentUser);
-  }, 120);
-}
 
 export const getSetting = (
   username: string,

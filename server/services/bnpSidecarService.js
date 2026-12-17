@@ -292,6 +292,8 @@ export const applyBnpExport = ({
       }
       const externalId =
         rawAccount.externalId || `bnp_${String(rawAccount.uid)}`;
+      const snapshotBalance = nullableNumber(rawAccount.balance);
+      const syncAt = nowIso();
       const account = repository.upsertSyncedAccount(userId, {
         provider: BNP_PROVIDER,
         externalId,
@@ -302,10 +304,11 @@ export const applyBnpExport = ({
           "Compte BNP",
         type: mapBnpAccountType(rawAccount),
         currency: rawAccount.currency || "EUR",
-        balance: finiteNumber(rawAccount.balance, 0),
+        // Solde absent : ne pas écraser avec 0, conserver le solde précédent.
+        balance: snapshotBalance == null ? undefined : snapshotBalance,
         availableBalance: nullableNumber(rawAccount.availableBalance),
         iban: rawAccount.iban || null,
-        lastSyncAt: nowIso(),
+        lastSyncAt: syncAt,
         metadata: {
           bnpKey: rawAccount.uid || null,
           product: rawAccount.product || null,
@@ -314,11 +317,12 @@ export const applyBnpExport = ({
           balanceDate: rawAccount.balanceDate || null,
           bankName: "BNP Paribas",
           sidecar: BNP_PROVIDER,
+          balanceStale: snapshotBalance == null,
+          ...(snapshotBalance == null ? { balanceStaleAt: syncAt } : {}),
         },
       });
       accountsSynced += 1;
       seenExternalIds.add(externalId);
-      const snapshotBalance = nullableNumber(rawAccount.balance);
       if (snapshotBalance != null) {
         repository.saveSnapshot(
           userId,
@@ -328,6 +332,12 @@ export const applyBnpExport = ({
           rawAccount.currency || "EUR",
           BNP_PROVIDER,
         );
+      } else {
+        errors.push({
+          account: account.name,
+          error: "Solde indisponible : le solde précédent est conservé.",
+          code: "BALANCE_MISSING",
+        });
       }
 
       const transactions = Array.isArray(rawAccount.transactions)

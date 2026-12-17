@@ -206,6 +206,7 @@ const deleteUserRows = (db, userId, counts = {}) => {
   for (const table of [
     "auth_sessions",
     "remember_tokens",
+    "account_tokens",
     "user_totp",
     "user_recovery_codes",
     "audit_log",
@@ -237,6 +238,7 @@ const backupContainsUser = (db, userId) => {
     ["account_ownerships", "owner_name"],
     ["auth_sessions", "username"],
     ["remember_tokens", "username"],
+    ["account_tokens", "username"],
     ["user_totp", "username"],
     ["user_recovery_codes", "username"],
     ["audit_log", "username"],

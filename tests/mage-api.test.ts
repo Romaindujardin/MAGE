@@ -2,7 +2,7 @@
 // prêts, parts et chiffrement de la configuration Enable Banking. Chaque test
 // utilise un utilisateur isolé ; aucun appel bancaire ou de marché réel n'est
 // nécessaire (les cours sont fournis explicitement).
-import "./shims";
+import { ensureTestSession } from "./shims";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { apiJson } from "./helpers";
@@ -232,6 +232,8 @@ describe("API patrimoine — positions et valorisation", () => {
 describe("API patrimoine — immobilier, parts et prêt", () => {
   it("crée un bien, répartit les parts et suit le prêt lié", async () => {
     const user = testUser("immo");
+    // Les parts ne peuvent être attribuées qu'à un profil MAGE existant.
+    await ensureTestSession("Camille");
     const propertyResponse = await postJson("/mage/properties", {
       user_id: user,
       name: "Appartement test",
@@ -385,6 +387,180 @@ describe("API patrimoine — immobilier, parts et prêt", () => {
       loans: 0,
       holdings: 0,
     });
+  });
+
+  it("interdit au co-propriétaire de modifier un compte partagé (SEC-01)", async () => {
+    const owner = testUser("owner");
+    const coowner = testUser("coowner");
+    await ensureTestSession(coowner);
+    const created = await postJson("/mage/accounts", {
+      user_id: owner,
+      name: "Compte partagé",
+      type: "CHECKING",
+      balance: 1000,
+    });
+    expect(created.status).toBe(201);
+    const accountId = (created.body as { account: { id: string } }).account.id;
+    const shares = await putJson(`/mage/accounts/${accountId}/ownership`, {
+      user_id: owner,
+      shares: [
+        { owner_name: owner, share_percent: 50 },
+        { owner_name: coowner, share_percent: 50 },
+      ],
+    });
+    expect(shares.status).toBe(200);
+
+    // Lecture partagée autorisée pour le co-propriétaire.
+    const detail = await getJson(
+      `/mage/accounts/${accountId}?user_id=${coowner}`,
+    );
+    expect(detail.status).toBe(200);
+
+    const forbiddenPatch = await patchJson(`/mage/accounts/${accountId}`, {
+      user_id: coowner,
+      name: "Compte détourné",
+      balance: 999999,
+    });
+    expect(forbiddenPatch.status).toBe(403);
+
+    const forbiddenTx = await postJson(
+      `/mage/accounts/${accountId}/transactions`,
+      {
+        user_id: coowner,
+        date: "2026-01-01",
+        amount: -10,
+        label: "Transaction interdite",
+      },
+    );
+    expect(forbiddenTx.status).toBe(403);
+
+    const forbiddenSync = await postJson(
+      `/mage/accounts/${accountId}/sync`,
+      { user_id: coowner },
+    );
+    expect(forbiddenSync.status).toBe(403);
+
+    const forbiddenCleanup = await postJson(
+      "/mage/transactions/cleanup-duplicates",
+      { user_id: coowner, account_id: accountId },
+    );
+    expect(forbiddenCleanup.status).toBe(403);
+
+    const forbiddenOwnership = await putJson(
+      `/mage/accounts/${accountId}/ownership`,
+      {
+        user_id: coowner,
+        shares: [{ owner_name: coowner, share_percent: 100 }],
+      },
+    );
+    expect(forbiddenOwnership.status).toBe(403);
+
+    const forbiddenImport = await postJson("/mage/accounts/import-csv", {
+      user_id: coowner,
+      accountId,
+      mode: "TRANSACTIONS",
+      items: [{ date: "2026-01-01", label: "Ligne", amount: 5 }],
+    });
+    expect(forbiddenImport.status).toBe(403);
+
+    const forbiddenDelete = await requestJson(
+      "DELETE",
+      `/mage/accounts/${accountId}?user_id=${coowner}`,
+    );
+    expect(forbiddenDelete.status).toBe(403);
+
+    // Un propriétaire ne peut pas attribuer une part à un profil inexistant.
+    const unknownOwner = await putJson(
+      `/mage/accounts/${accountId}/ownership`,
+      {
+        user_id: owner,
+        shares: [
+          { owner_name: owner, share_percent: 50 },
+          { owner_name: "ProfilInexistant", share_percent: 50 },
+        ],
+      },
+    );
+    expect(unknownOwner.status).toBe(400);
+    expect((unknownOwner.body as { code: string }).code).toBe(
+      "OWNERSHIP_ERROR",
+    );
+
+    // Le propriétaire conserve tous ses droits après les tentatives refusées.
+    const ownerPatch = await patchJson(`/mage/accounts/${accountId}`, {
+      user_id: owner,
+      name: "Compte renommé par le propriétaire",
+    });
+    expect(ownerPatch.status).toBe(200);
+    const stillThere = await getJson(
+      `/mage/accounts/${accountId}?user_id=${owner}`,
+    );
+    expect(stillThere.status).toBe(200);
+    expect(
+      (stillThere.body as { account: { name: string; balance: number } }).account,
+    ).toMatchObject({ name: "Compte renommé par le propriétaire", balance: 1000 });
+  });
+
+  it("interdit au co-propriétaire d'écrire ou supprimer les positions (SEC-01)", async () => {
+    const owner = testUser("investOwner");
+    const coowner = testUser("investCoowner");
+    await ensureTestSession(coowner);
+    const created = await postJson("/mage/accounts", {
+      user_id: owner,
+      name: "PEA partagé",
+      type: "PEA",
+      balance: 1000,
+    });
+    expect(created.status).toBe(201);
+    const accountId = (created.body as { account: { id: string } }).account.id;
+    expect(
+      (
+        await putJson(`/mage/accounts/${accountId}/ownership`, {
+          user_id: owner,
+          shares: [
+            { owner_name: owner, share_percent: 60 },
+            { owner_name: coowner, share_percent: 40 },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+
+    const forbiddenHolding = await postJson(
+      `/mage/accounts/${accountId}/holdings`,
+      {
+        user_id: coowner,
+        ticker: "MC.PA",
+        name: "LVMH",
+        quantity: 1,
+        price: 600,
+      },
+    );
+    expect(forbiddenHolding.status).toBe(403);
+
+    const ownerHolding = await postJson(
+      `/mage/accounts/${accountId}/holdings`,
+      {
+        user_id: owner,
+        ticker: "MC.PA",
+        name: "LVMH",
+        quantity: 1,
+        price: 600,
+      },
+    );
+    expect(ownerHolding.status).toBe(201);
+    const holdingId = (ownerHolding.body as { holding: { id: string } }).holding
+      .id;
+
+    const forbiddenDelete = await requestJson(
+      "DELETE",
+      `/mage/accounts/${accountId}/holdings/${holdingId}?user_id=${coowner}`,
+    );
+    expect(forbiddenDelete.status).toBe(403);
+
+    const ownerDelete = await requestJson(
+      "DELETE",
+      `/mage/accounts/${accountId}/holdings/${holdingId}?user_id=${owner}`,
+    );
+    expect(ownerDelete.status).toBe(200);
   });
 
   it("valide les parts et les prêts incomplets", async () => {

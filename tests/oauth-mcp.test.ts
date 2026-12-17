@@ -369,6 +369,23 @@ describe("OAuth2 pour MCP", () => {
     expect(consentBody.consentRequired).toBe(true);
     expect(consentBody.scopes).toEqual(["read:profile", "read:accounts"]);
 
+    // Page de consentement HTML : la CSP autorise l'origine du client dans
+    // form-action pour ne pas bloquer la redirection après approbation.
+    const htmlConsent = await fetch(
+      `${base}/api/oauth2/authorize?${authorizeParams.toString()}`,
+      {
+        headers: { Cookie: cookie, Accept: "text/html" },
+        redirect: "manual",
+      },
+    );
+    expect(htmlConsent.status).toBe(200);
+    expect(htmlConsent.headers.get("content-type")).toContain("text/html");
+    const htmlCsp =
+      htmlConsent.headers.get("content-security-policy") ||
+      htmlConsent.headers.get("content-security-policy-report-only") ||
+      "";
+    expect(htmlCsp).toContain("form-action 'self' http://localhost:9999");
+
     const approve = await jsonPost(
       "/api/oauth2/authorize",
       {
@@ -386,6 +403,11 @@ describe("OAuth2 pour MCP", () => {
       "manual",
     );
     expect(approve.status).toBe(302);
+    const approveCsp =
+      approve.headers.get("content-security-policy") ||
+      approve.headers.get("content-security-policy-report-only") ||
+      "";
+    expect(approveCsp).toContain("form-action 'self' http://localhost:9999");
     const location = approve.headers.get("location") || "";
     const redirected = new URL(location);
     expect(redirected.origin + redirected.pathname).toBe(redirectUri);

@@ -424,35 +424,69 @@ export const createOidcService = ({
         code: "profile_not_found",
       });
     }
-    const now = nowIso();
-    db.prepare(
-      `INSERT INTO oidc_identities
-         (issuer, subject, username, email, created_at, last_login_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(issuer, subject) DO UPDATE SET
-         username = excluded.username,
-         email = excluded.email,
-         last_login_at = excluded.last_login_at`,
-    ).run(
-      config.issuer,
-      claims.sub,
-      username,
-      typeof claims.email === "string" ? claims.email.slice(0, 200) : null,
-      now,
-      now,
-    );
+    // Aucune écriture ici : la liaison (oidc_identities) et la trace de
+    // connexion (last_login_at) ne sont persistées qu'après le contrôle 2FA,
+    // par linkIdentity() ou recordLogin().
     return {
       username,
       sessionVersion: Number(credential.session_version) || 1,
       subject: claims.sub,
       issuer: config.issuer,
+      email: typeof claims.email === "string" ? claims.email.slice(0, 200) : null,
+      linked: Boolean(existing),
     };
+  };
+
+  /**
+   * Liaison explicite d'une identité OIDC déjà prouvée par un callback à un
+   * profil MAGE. Refuse si le sujet est déjà lié à un autre profil.
+   */
+  const linkIdentity = (
+    db,
+    config,
+    { subject, username, email = null } = {},
+  ) => {
+    if (!subject || !username) {
+      throw new OidcError("Identité OIDC invalide", { code: "invalid_id_token" });
+    }
+    const existing = db
+      .prepare(
+        "SELECT username FROM oidc_identities WHERE issuer = ? AND subject = ?",
+      )
+      .get(config.issuer, subject);
+    if (existing && existing.username !== username) {
+      throw new OidcError("Identité OIDC déjà liée à un autre profil", {
+        status: 403,
+        code: "identity_mismatch",
+      });
+    }
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO oidc_identities
+         (issuer, subject, username, email, created_at, last_login_at)
+       VALUES (?, ?, ?, ?, ?, NULL)
+       ON CONFLICT(issuer, subject) DO UPDATE SET
+         username = excluded.username,
+         email = excluded.email`,
+    ).run(config.issuer, subject, username, email, now);
+    return { username, subject, issuer: config.issuer };
+  };
+
+  /** Enregistre une connexion réussie (après contrôle 2FA s'il y a lieu). */
+  const recordLogin = (db, config, { subject, email = null } = {}) => {
+    db.prepare(
+      `UPDATE oidc_identities
+          SET email = COALESCE(?, email), last_login_at = ?
+        WHERE issuer = ? AND subject = ?`,
+    ).run(email, nowIso(), config.issuer, subject);
   };
 
   return {
     getConfig,
     createLoginRedirect,
     completeCallback,
+    linkIdentity,
+    recordLogin,
     discover,
     getJwks,
     exchangeCode,

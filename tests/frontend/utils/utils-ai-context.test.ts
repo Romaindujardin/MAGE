@@ -597,7 +597,7 @@ describe("aiContext", () => {
         }),
       );
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e1", month: "2025-01", date: "2025-01-05", label: "Courses", amount: 100, payerPersonId: "person1", pocketId: "p1", pocketName: "Charges", splitMethod: "50_50", nature: "expense", source: "manual", createdAt: 1 },
           { id: "e2", month: "2025-01", date: "2025-01-06", label: "Virement PEA", amount: 200, payerPersonId: "person2", pocketId: "p2", pocketName: "PEA", splitMethod: "50_50", nature: "placement", source: "manual", createdAt: 2 },
@@ -605,7 +605,7 @@ describe("aiContext", () => {
         ]),
       );
       localStorage.setItem(
-        "mage_tricount_incomes",
+        "mage_tricount_incomes_Romain",
         JSON.stringify([
           { id: "inc1", month: "2025-01", date: "2025-01-01", label: "Salaire Alice", amount: 3000, beneficiaryPersonId: "person1", createdAt: 1 },
           { id: "inc2", month: "2025-01", date: "2025-01-01", label: "Salaire Bob", amount: 2000, beneficiaryPersonId: "person2", createdAt: 2 },
@@ -630,8 +630,8 @@ describe("aiContext", () => {
 
     it("mentionne les comptes à l'équilibre quand il n'y a pas de transfert", () => {
       setupBudget();
-      localStorage.setItem("mage_tricount_expenses", JSON.stringify([]));
-      localStorage.setItem("mage_tricount_incomes", JSON.stringify([]));
+      localStorage.setItem("mage_tricount_expenses_Romain", JSON.stringify([]));
+      localStorage.setItem("mage_tricount_incomes_Romain", JSON.stringify([]));
       const result = ai.buildBudgetContext("Romain", "2025-01");
       expect(result.count).toBe(0);
       expect(result.text).not.toContain("Règlement");
@@ -651,7 +651,7 @@ describe("aiContext", () => {
   describe("épargne et placements réels", () => {
     it("totalise les versements d'épargne par poche", () => {
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e1", month: "2025-01", date: "2025-01-05", label: "PEA", amount: 100, pocketName: "PEA", nature: "placement", payerPersonId: "person1", pocketId: "p2", splitMethod: "50_50", createdAt: 1 },
           { id: "e2", month: "2025-01", date: "2025-01-06", label: "PEA", amount: 250, pocketName: "PEA", nature: "placement", payerPersonId: "person1", pocketId: "p2", splitMethod: "50_50", createdAt: 2 },
@@ -920,7 +920,7 @@ describe("aiContext", () => {
         },
       ]);
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e1", month: "2025-01", date: "2025-01-01", label: "A", amount: 100, pocketName: "PEA", nature: "placement", payerPersonId: "person1", pocketId: "p", splitMethod: "50_50", createdAt: 1 },
           { id: "e2", month: "2025-01", date: "2025-01-02", label: "B", amount: 25, pocketName: "Vie", nature: "expense", payerPersonId: "person1", pocketId: "p", splitMethod: "50_50", createdAt: 2 },

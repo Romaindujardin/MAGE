@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { E2E_ADMIN_USER } from "./constants";
 import {
   DEFAULT_PASSWORD,
   SETUP_TOKEN,
@@ -8,70 +9,62 @@ import {
 } from "./helpers";
 
 test.describe("Authentification et session", () => {
-  test("premier lancement : création du profil avec le code d'initialisation", async ({ browser }) => {
-    const username = uniqueUsername("setup");
-    const { context, page } = await openFreshApp(browser, username);
+  test("premier lancement : l'écran de connexion utilise les comptes du serveur", async ({ browser, request }) => {
+    const setupStatus = await request.get("/api/mage/setup/status");
+    expect(await setupStatus.json()).toEqual({
+      needsSetup: false,
+      setupCodeRequired: false,
+    });
+    const accounts = await request.get("/api/mage/auth/accounts");
+    const body = (await accounts.json()) as {
+      accounts: Array<{ username: string; displayName: string; role: string }>;
+    };
+    expect(body.accounts).toEqual(
+      expect.arrayContaining([
+        {
+          username: E2E_ADMIN_USER,
+          displayName: E2E_ADMIN_USER,
+          role: "admin",
+        },
+      ]),
+    );
+
+    const { context, page } = await openFreshApp(browser, E2E_ADMIN_USER);
     const dialog = page.getByRole("dialog");
-
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Sécuriser votre profil" })).toBeVisible();
-    await expect(dialog.getByText(`Définissez un mot de passe pour le profil de ${username}`)).toBeVisible();
-
-    const submit = dialog.locator('button[type="submit"]');
-    await expect(submit).toBeDisabled();
-
-    await dialog.getByPlaceholder("Fourni par l'administrateur").fill(SETUP_TOKEN);
-    const passwords = dialog.getByPlaceholder("••••••••");
-    await passwords.nth(0).fill(DEFAULT_PASSWORD);
-    await passwords.nth(1).fill(DEFAULT_PASSWORD);
-    await expect(submit).toBeEnabled();
-    await submit.click();
-
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("navigation")).toBeVisible();
-
-    const me = await page.request.get("/api/mage/auth/me");
-    expect(await me.json()).toEqual({ authenticated: true, username });
-
-    await page.reload();
-    await expect(page.getByRole("navigation")).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      dialog.getByRole("heading", { name: "Profil Verrouillé" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Ajouter un utilisateur" }),
+    ).toHaveCount(0);
     await context.close();
   });
 
-  test("un code d'initialisation incorrect refuse la création du profil", async ({ browser }) => {
+  test("un code d'initialisation incorrect refuse la création d'un membre", async ({ browser, request }) => {
     const username = uniqueUsername("badtoken");
-    const { context, page } = await openFreshApp(browser, username);
+    const badToken = await request.post("/api/mage/auth/setup", {
+      headers: { "X-Setup-Token": "mauvais-jeton-de-test-123456" },
+      data: { username, password: DEFAULT_PASSWORD },
+    });
+    expect(badToken.status()).toBe(403);
+    expect(await badToken.json()).toMatchObject({ code: "SETUP_TOKEN_INVALID" });
+
+    const { context, page } = await openFreshApp(browser, E2E_ADMIN_USER);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-
-    await dialog.getByPlaceholder("Fourni par l'administrateur").fill("mauvais-jeton-de-test-123456");
-    const passwords = dialog.getByPlaceholder("••••••••");
-    await passwords.nth(0).fill(DEFAULT_PASSWORD);
-    await passwords.nth(1).fill(DEFAULT_PASSWORD);
-    await dialog.locator('button[type="submit"]').click();
-
-    await expect(dialog.getByText("Code d'initialisation invalide.")).toBeVisible();
-    await expect(page.getByRole("dialog")).toBeVisible();
     const me = await page.request.get("/api/mage/auth/me");
     expect(await me.json()).toEqual({ authenticated: false, username: null });
     await context.close();
   });
 
-  test("les mots de passe différents bloquent la validation du formulaire", async ({ browser }) => {
-    const username = uniqueUsername("mismatch");
-    const { context, page } = await openFreshApp(browser, username);
+  test("le formulaire de connexion exige un mot de passe", async ({ browser }) => {
+    const { context, page } = await openFreshApp(browser, E2E_ADMIN_USER);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-
-    await dialog.getByPlaceholder("Fourni par l'administrateur").fill(SETUP_TOKEN);
-    const passwords = dialog.getByPlaceholder("••••••••");
     const submit = dialog.locator('button[type="submit"]');
-    await passwords.nth(0).fill("Premier-Mot-De-Passe-123!");
-    await passwords.nth(1).fill("Autre-Mot-De-Passe-456!");
     await expect(submit).toBeDisabled();
-
-    await passwords.nth(1).fill("Premier-Mot-De-Passe-123!");
+    await dialog.getByPlaceholder("••••••••").fill(DEFAULT_PASSWORD);
     await expect(submit).toBeEnabled();
     await context.close();
   });

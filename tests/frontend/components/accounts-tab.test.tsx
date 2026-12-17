@@ -219,6 +219,47 @@ describe("AccountsTab", () => {
     expect(screen.queryByRole("button", { name: /Actualiser/ })).toBeNull();
   });
 
+  it("masque les actions d'écriture pour un compte partagé non possédé (SEC-01)", () => {
+    const shared = makeAccount({
+      id: "acc-shared",
+      userId: "Sophie",
+      name: "PEA partagé",
+      type: "PEA",
+      provider: "bourso-sidecar",
+      connectionId: "conn-shared",
+      isManual: false,
+      iban: null,
+      ownerships: [
+        { id: "own-s", accountId: "acc-shared", ownerName: "Sophie", sharePercent: 100 },
+      ],
+    });
+    renderTab({ accounts: [shared], holdings: [holding] });
+    fireEvent.click(screen.getByText("PEA partagé"));
+    expect(
+      screen.getByText(
+        "Compte partagé en lecture seule : seul le propriétaire peut le modifier.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Modifier/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Supprimer/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Parts/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Positions/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Actualiser/ })).toBeNull();
+  });
+
+  it("propose uniquement des profils connus dans la modale des parts", () => {
+    renderTab();
+    fireEvent.click(screen.getByText("PEA Bourso"));
+    fireEvent.click(screen.getByRole("button", { name: /Parts/ }));
+    expect(screen.queryByPlaceholderText("Romain, Sophie…")).toBeNull();
+    const ownerSelect = screen.getByDisplayValue("Romain");
+    expect(ownerSelect.tagName).toBe("SELECT");
+    const optionValues = Array.from(
+      ownerSelect.querySelectorAll("option"),
+    ).map((option) => option.value);
+    expect(optionValues).toEqual(["", "Romain", "Sophie"]);
+  });
+
   it("affiche les actions investissement et les parts du PEA", () => {
     renderTab();
     fireEvent.click(screen.getByText("PEA Bourso"));

@@ -16,6 +16,7 @@ import {
   deleteIncome,
   pushTricountToDatabase,
   fetchTricountFromDatabase,
+  flushTricountWrites,
   formatMonthLabel,
   getCurrentMonthKey,
   isPlacementPocket,
@@ -76,24 +77,31 @@ const buildExpense = (over: Record<string, unknown> = {}) => ({
 
 // Le localStorage est vidé avant chaque test : re-semer les données nécessaires.
 const seedLocalTricount = () => {
-  addOrUpdateExpense(buildExpense());
+  addOrUpdateExpense(buildExpense(), USER);
   addOrUpdateExpense(
     buildExpense({ id: "store-exp-2", month: "2026-11", label: "Novembre" }),
+    USER,
   );
-  addOrUpdateIncome({
-    id: "store-inc-1",
-    month: "2026-10",
-    date: "2026-10-01",
-    label: "Salaire",
-    amount: 2000,
-    beneficiaryPersonId: "person1",
-  });
-  saveMonthlyConfig({
-    month: "2026-10",
-    p1Income: 2000,
-    p2Income: 1000,
-    isStrategyApplied: false,
-  } as any);
+  addOrUpdateIncome(
+    {
+      id: "store-inc-1",
+      month: "2026-10",
+      date: "2026-10-01",
+      label: "Salaire",
+      amount: 2000,
+      beneficiaryPersonId: "person1",
+    },
+    USER,
+  );
+  saveMonthlyConfig(
+    {
+      month: "2026-10",
+      p1Income: 2000,
+      p2Income: 1000,
+      isStrategyApplied: false,
+    } as any,
+    USER,
+  );
 };
 
 describe("tricountStorage (local + synchronisation serveur)", () => {
@@ -109,11 +117,22 @@ describe("tricountStorage (local + synchronisation serveur)", () => {
 
   it("stocke et relit dépenses/revenus, avec filtres par mois", () => {
     seedLocalTricount();
-    expect(getStoredExpenses()).toHaveLength(2);
-    expect(getExpensesForMonth("2026-10")).toHaveLength(1);
-    expect(getExpensesForMonth("2026-10")[0].label).toBe("Courses");
-    expect(getIncomesForMonth("2026-10")).toHaveLength(1);
-    expect(getStoredConfigs()["2026-10"].p1Income).toBe(2000);
+    expect(getStoredExpenses(USER)).toHaveLength(2);
+    expect(getExpensesForMonth("2026-10", USER)).toHaveLength(1);
+    expect(getExpensesForMonth("2026-10", USER)[0].label).toBe("Courses");
+    expect(getIncomesForMonth("2026-10", USER)).toHaveLength(1);
+    expect(getStoredConfigs(USER)["2026-10"].p1Income).toBe(2000);
+  });
+
+  it("isole les données locales et les configurations entre profils", () => {
+    seedLocalTricount();
+    addOrUpdateExpense(buildExpense({ id: "other-1" }), `${USER}_Autre`);
+    expect(getStoredExpenses(USER).map((e) => e.id)).not.toContain("other-1");
+    expect(getStoredExpenses(`${USER}_Autre`).map((e) => e.id)).toEqual([
+      "other-1",
+    ]);
+    expect(getStoredConfigs(`${USER}_Autre`)).toEqual({});
+    expect(getStoredConfigs(USER)["2026-10"].p1Income).toBe(2000);
   });
 
   it("synchronise vers le serveur puis relit", async () => {
@@ -132,20 +151,54 @@ describe("tricountStorage (local + synchronisation serveur)", () => {
     seedLocalTricount();
     expect(await pushTricountToDatabase(USER)).toBe(true);
 
-    deleteExpense("store-exp-1", USER);
-    expect(getStoredExpenses().some((e) => e.id === "store-exp-1")).toBe(false);
+    await deleteExpense("store-exp-1", USER);
+    expect(getStoredExpenses(USER).some((e) => e.id === "store-exp-1")).toBe(false);
     const expenseGone = await waitFor(async () => {
       const server = await fetchTricountFromDatabase(USER);
       return !server?.expenses.some((e: any) => e.id === "store-exp-1");
     });
     expect(expenseGone).toBe(true);
+    const serverAfterExpenseDelete = await fetchTricountFromDatabase(USER);
+    expect(serverAfterExpenseDelete?.deletedExpenseIds).toContain(
+      "store-exp-1",
+    );
 
-    deleteIncome("store-inc-1", USER);
+    await deleteIncome("store-inc-1", USER);
     const incomeGone = await waitFor(async () => {
       const server = await fetchTricountFromDatabase(USER);
       return !server?.incomes.some((i: any) => i.id === "store-inc-1");
     });
     expect(incomeGone).toBe(true);
+    const serverAfterIncomeDelete = await fetchTricountFromDatabase(USER);
+    expect(serverAfterIncomeDelete?.deletedIncomeIds).toContain(
+      "store-inc-1",
+    );
+  });
+
+  it("une suppression hors ligne est rejouée via les tombstones du sync", async () => {
+    seedLocalTricount();
+    await flushTricountWrites();
+    expect(await pushTricountToDatabase(USER)).toBe(true);
+    await flushTricountWrites();
+    // Simule un POST /sync contenant une tombstone pour une dépense encore
+    // présente côté serveur (cas d'un DELETE perdu hors ligne).
+    const response = await api("/database/tricount/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: USER,
+        expenses: [],
+        incomes: [],
+        configs: {},
+        deletedExpenseIds: ["store-exp-2"],
+      }),
+    });
+    expect(response.status).toBe(200);
+    const server = await fetchTricountFromDatabase(USER);
+    expect(server?.expenses.some((e: any) => e.id === "store-exp-2")).toBe(
+      false,
+    );
+    expect(server?.deletedExpenseIds).toContain("store-exp-2");
   });
 });
 
@@ -221,8 +274,9 @@ describe("savingsStorage (calculs foyer + synchronisation)", () => {
 
   it("stratégies mensuelles : personnalisation + héritage du mois précédent", () => {
     saveSavingsStrategyForMonth("2026-10", customStrategy, USER);
-    expect(hasCustomStrategyForMonth("2026-10")).toBe(true);
-    expect(hasCustomStrategyForMonth("2026-12")).toBe(false);
+    expect(hasCustomStrategyForMonth("2026-10", USER)).toBe(true);
+    expect(hasCustomStrategyForMonth("2026-12", USER)).toBe(false);
+    expect(hasCustomStrategyForMonth("2026-10", `${USER}_Autre`)).toBe(false);
 
     const october = getSavingsStrategyForMonth("2026-10", USER);
     expect(october.incomes[0].amount).toBe(3000);
@@ -232,10 +286,12 @@ describe("savingsStorage (calculs foyer + synchronisation)", () => {
     expect(inherited.incomes[0].amount).toBe(3000);
   });
 
-  it("repli sur la stratégie générale", () => {
+  it("repli sur la stratégie générale du même profil uniquement", () => {
     saveSavingsStrategy(USER, customStrategy);
     const strategy = getSavingsStrategy(USER);
     expect(strategy.incomes[0].amount).toBe(3000);
+    // Un autre profil ne reçoit jamais la stratégie de USER.
+    expect(getSavingsStrategy(`${USER}_Autre`).incomes[0].amount).not.toBe(3000);
   });
 
   it("synchronise stratégie + mensuels vers le serveur", async () => {
@@ -490,6 +546,7 @@ describe("calculs de budget tricount (fonctions pures)", () => {
   it("calculateMonthlyBudgetSummary : revenus réels (partagés) + dépenses non classées", () => {
     addOrUpdateExpense(
       buildExpense({ id: "bud-1", amount: 100, pocketId: "poc-x" }),
+      USER,
     );
     addOrUpdateExpense(
       buildExpense({
@@ -498,23 +555,30 @@ describe("calculs de budget tricount (fonctions pures)", () => {
         pocketId: undefined,
         pocketName: undefined,
       }),
+      USER,
     );
-    addOrUpdateIncome({
-      id: "bud-i1",
-      month: "2026-10",
-      date: "2026-10-01",
-      label: "Salaire",
-      amount: 2000,
-      beneficiaryPersonId: "person1",
-    } as any);
-    addOrUpdateIncome({
-      id: "bud-i2",
-      month: "2026-10",
-      date: "2026-10-01",
-      label: "Prime partagée",
-      amount: 500,
-      beneficiaryPersonId: "shared",
-    } as any);
+    addOrUpdateIncome(
+      {
+        id: "bud-i1",
+        month: "2026-10",
+        date: "2026-10-01",
+        label: "Salaire",
+        amount: 2000,
+        beneficiaryPersonId: "person1",
+      } as any,
+      USER,
+    );
+    addOrUpdateIncome(
+      {
+        id: "bud-i2",
+        month: "2026-10",
+        date: "2026-10-01",
+        label: "Prime partagée",
+        amount: 500,
+        beneficiaryPersonId: "shared",
+      } as any,
+      USER,
+    );
 
     const strategy = {
       household: { enabled: true, splitMode: "proportional" },
@@ -537,7 +601,7 @@ describe("calculs de budget tricount (fonctions pures)", () => {
       pockets: [],
     } as any;
 
-    const summary = calculateMonthlyBudgetSummary("2026-10", strategy);
+    const summary = calculateMonthlyBudgetSummary("2026-10", strategy, USER);
     expect(summary.month).toBe("2026-10");
     expect(summary.incomesCount).toBe(2);
     expect(summary.p1Income).toBe(2250); // 2000 + moitié de la prime partagée

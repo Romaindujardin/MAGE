@@ -185,7 +185,7 @@ const BudgetTricount: React.FC = () => {
   };
 
   const loadData = () => {
-    const months = getAvailableMonths();
+    const months = getAvailableMonths(currentUser);
     setAvailableMonths(months);
 
     let activeMonth = selectedMonth;
@@ -197,11 +197,11 @@ const BudgetTricount: React.FC = () => {
     const strat = getSavingsStrategyForMonth(activeMonth, currentUser);
     setStrategy(strat);
 
-    const exps = getExpensesForMonth(activeMonth);
+    const exps = getExpensesForMonth(activeMonth, currentUser);
     setExpenses(exps);
-    const incs = getIncomesForMonth(activeMonth);
+    const incs = getIncomesForMonth(activeMonth, currentUser);
     setIncomes(incs);
-    const conf = getMonthlyConfig(activeMonth, strat);
+    const conf = getMonthlyConfig(activeMonth, currentUser, strat);
     setMonthlyConfig(conf);
   };
 
@@ -221,8 +221,8 @@ const BudgetTricount: React.FC = () => {
 
   // Résumé et calculs budgétaires
   const summary = useMemo(() => {
-    return calculateMonthlyBudgetSummary(selectedMonth, strategy);
-  }, [selectedMonth, expenses, incomes, monthlyConfig, strategy]);
+    return calculateMonthlyBudgetSummary(selectedMonth, strategy, currentUser);
+  }, [selectedMonth, expenses, incomes, monthlyConfig, strategy, currentUser]);
 
   // Règlement de l'équilibre : possible uniquement en couple et avec une dette réelle
   const canSettle =
@@ -426,7 +426,7 @@ const BudgetTricount: React.FC = () => {
       createdAt: editingExpense?.createdAt || Date.now(),
     };
 
-    addOrUpdateExpense(newExpense);
+    addOrUpdateExpense(newExpense, currentUser);
     setIsExpenseModalOpen(false);
 
     if (expenseMonth !== selectedMonth) {
@@ -500,7 +500,7 @@ const BudgetTricount: React.FC = () => {
       return;
     }
 
-    addOrUpdateExpense(settlement);
+    addOrUpdateExpense(settlement, currentUser);
     setIsSettleModalOpen(false);
     setExpandedPockets((prev) => ({ ...prev, [settlement.pocketId]: true }));
     showToast(
@@ -510,7 +510,7 @@ const BudgetTricount: React.FC = () => {
 
   const handleDeleteExpense = (id: string, label: string) => {
     if (window.confirm(`Supprimer la dépense "${label}" ?`)) {
-      deleteExpense(id);
+      void deleteExpense(id, currentUser);
       showToast("Dépense supprimée.");
     }
   };
@@ -574,7 +574,7 @@ const BudgetTricount: React.FC = () => {
       createdAt: editingIncome?.createdAt || Date.now(),
     };
 
-    addOrUpdateIncome(newIncome);
+    addOrUpdateIncome(newIncome, currentUser);
     setIsIncomeItemModalOpen(false);
 
     if (incomeMonth !== selectedMonth) {
@@ -591,7 +591,7 @@ const BudgetTricount: React.FC = () => {
 
   const handleDeleteIncome = (id: string, label: string) => {
     if (window.confirm(`Supprimer le revenu "${label}" ?`)) {
-      deleteIncome(id);
+      void deleteIncome(id, currentUser);
       showToast("Revenu supprimé.");
     }
   };
@@ -609,16 +609,19 @@ const BudgetTricount: React.FC = () => {
     const p1Val = Number(formP1Income) || 0;
     const p2Val = isSoloMode ? 0 : Number(formP2Income) || 0;
 
-    saveMonthlyConfig({
-      month: selectedMonth,
-      p1Income: p1Val,
-      p2Income: p2Val,
-      isStrategyApplied: monthlyConfig?.isStrategyApplied ?? false,
-      targetSavingsRate: monthlyConfig?.targetSavingsRate,
-    });
+    saveMonthlyConfig(
+      {
+        month: selectedMonth,
+        p1Income: p1Val,
+        p2Income: p2Val,
+        isStrategyApplied: monthlyConfig?.isStrategyApplied ?? false,
+        targetSavingsRate: monthlyConfig?.targetSavingsRate,
+      },
+      currentUser,
+    );
 
     // Synchroniser directement avec la table des opérations de revenus
-    const currentMonthIncomes = getIncomesForMonth(selectedMonth);
+    const currentMonthIncomes = getIncomesForMonth(selectedMonth, currentUser);
     const existingP1 = currentMonthIncomes.find(
       (i) => (i.beneficiaryPersonId || "person1") === "person1",
     );
@@ -628,35 +631,41 @@ const BudgetTricount: React.FC = () => {
 
     if (p1Val > 0) {
       if (existingP1) {
-        addOrUpdateIncome({ ...existingP1, amount: p1Val });
+        addOrUpdateIncome({ ...existingP1, amount: p1Val }, currentUser);
       } else {
-        addOrUpdateIncome({
-          id: `inc_${Date.now()}_p1`,
-          month: selectedMonth,
-          date: `${selectedMonth}-01`,
-          label: `Salaire / Revenu net ${p1Name}`,
-          amount: p1Val,
-          beneficiaryPersonId: "person1",
-          source: "manual",
-          createdAt: Date.now(),
-        });
+        addOrUpdateIncome(
+          {
+            id: `inc_${Date.now()}_p1`,
+            month: selectedMonth,
+            date: `${selectedMonth}-01`,
+            label: `Salaire / Revenu net ${p1Name}`,
+            amount: p1Val,
+            beneficiaryPersonId: "person1",
+            source: "manual",
+            createdAt: Date.now(),
+          },
+          currentUser,
+        );
       }
     }
 
     if (!isSoloMode && p2Val > 0) {
       if (existingP2) {
-        addOrUpdateIncome({ ...existingP2, amount: p2Val });
+        addOrUpdateIncome({ ...existingP2, amount: p2Val }, currentUser);
       } else {
-        addOrUpdateIncome({
-          id: `inc_${Date.now()}_p2`,
-          month: selectedMonth,
-          date: `${selectedMonth}-01`,
-          label: `Salaire / Revenu net ${p2Name}`,
-          amount: p2Val,
-          beneficiaryPersonId: "person2",
-          source: "manual",
-          createdAt: Date.now() + 1,
-        });
+        addOrUpdateIncome(
+          {
+            id: `inc_${Date.now()}_p2`,
+            month: selectedMonth,
+            date: `${selectedMonth}-01`,
+            label: `Salaire / Revenu net ${p2Name}`,
+            amount: p2Val,
+            beneficiaryPersonId: "person2",
+            source: "manual",
+            createdAt: Date.now() + 1,
+          },
+          currentUser,
+        );
       }
     }
 

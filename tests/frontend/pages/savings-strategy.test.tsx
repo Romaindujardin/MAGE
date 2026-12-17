@@ -355,6 +355,7 @@ describe("page SavingsStrategy", () => {
       expect.objectContaining({
         household: expect.objectContaining({ enabled: false }),
       }),
+      "Romain",
     );
     expect(onStrategySaved).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /Mode Solo/ })).toBeInTheDocument();
@@ -391,6 +392,7 @@ describe("page SavingsStrategy", () => {
     expect(tricountMocks.applyStrategyToMonth).toHaveBeenCalledWith(
       "2026-12",
       baseStrategy,
+      "Romain",
     );
     expect(onStrategySaved).toHaveBeenCalledWith(baseStrategy);
     expect(await screen.findByText("Plan sauvegardé !")).toBeInTheDocument();
@@ -518,6 +520,7 @@ describe("page SavingsStrategy", () => {
     expect(tricountMocks.applyStrategyToMonth).toHaveBeenCalledWith(
       "2026-12",
       expect.objectContaining({ horizonYears: 7 }),
+      "Romain",
     );
     expect(onStrategySaved).toHaveBeenCalledWith(
       expect.objectContaining({ horizonYears: 7 }),

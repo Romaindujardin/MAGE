@@ -142,11 +142,17 @@ export const deleteWallet = async (
 
 // ===== SUPPRESSION D'UTILISATEUR =====
 
-export const deleteUserData = async (userId: string): Promise<void> => {
-  const ok = await databaseService.deleteUserProfile(userId);
+export const deleteUserData = async (
+  userId: string,
+  password: string,
+): Promise<void> => {
+  if (typeof password !== "string" || password.length === 0) {
+    throw new Error("Mot de passe requis pour supprimer le profil.");
+  }
+  const ok = await databaseService.deleteUserProfile(userId, password);
   if (!ok) {
     throw new Error(
-      "Suppression refusée : connectez-vous au profil concerné pour le supprimer.",
+      "Suppression refusée : mot de passe incorrect ou session invalide.",
     );
   }
 
@@ -162,6 +168,10 @@ export const deleteUserData = async (userId: string): Promise<void> => {
     `tricount_${userId}`,
     `savings_monthly_${userId}`,
     `savings_goals_${userId}`,
+    `mage_tricount_expenses_${userId}`,
+    `mage_tricount_incomes_${userId}`,
+    `mage_tricount_monthly_configs_${userId}`,
+    `mage_monthly_savings_strategies_${userId}`,
   ];
   for (const key of keys) {
     try {

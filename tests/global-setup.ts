@@ -62,9 +62,6 @@ export async function setup() {
       DATABASE_PATH: dbPath,
       NODE_ENV: "test",
       AUTH_SETUP_TOKEN: SETUP_TOKEN,
-      // Le profil Romain est créé en premier par les tests : il est
-      // administrateur de la configuration Enable Banking globale.
-      ADMIN_USERS: "Romain",
     },
     stdio: ["ignore", logFd, logFd],
   });
@@ -79,6 +76,26 @@ export async function setup() {
   });
 
   await waitForServer(baseUrl);
+
+  // Première initialisation : le compte Romain devient l'administrateur de
+  // l'instance. Le mot de passe est déterministe, comme celui de shims.ts.
+  const setupResponse = await fetch(`${baseUrl}/api/mage/setup/admin`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Setup-Token": SETUP_TOKEN,
+    },
+    body: JSON.stringify({
+      username: "Romain",
+      displayName: "Romain",
+      password: "Test-Romain-Password-123!",
+    }),
+  });
+  if (!setupResponse.ok) {
+    throw new Error(
+      `Initialisation du serveur de test impossible (HTTP ${setupResponse.status})`,
+    );
+  }
 
   fs.writeFileSync(
     path.join(TMP_DIR, "test-server.json"),

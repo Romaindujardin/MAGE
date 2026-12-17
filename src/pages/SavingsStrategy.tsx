@@ -346,7 +346,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setStrategy(newStrategy);
     saveSavingsStrategyForMonth(activeMonth, newStrategy, currentUser);
     try {
-      applyStrategyToMonth(activeMonth, newStrategy);
+      applyStrategyToMonth(activeMonth, newStrategy, currentUser);
     } catch (e) {
       console.error("Erreur sync tricount:", e);
     }
@@ -358,17 +358,17 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   // Liste des mois disponibles pour la copie rapide
   const [selectedSourceMonth, setSelectedSourceMonth] = useState<string>("");
   const availableMonthsList = useMemo(() => {
-    const list = getAvailableMonths();
-    const configured = getAllConfiguredStrategyMonths();
+    const list = getAvailableMonths(currentUser);
+    const configured = getAllConfiguredStrategyMonths(currentUser);
     const set = new Set<string>([...list, ...configured, activeMonth]);
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [activeMonth]);
+  }, [activeMonth, currentUser]);
 
   // Onglets des mois — même logique que Budget : un mois apparaît dès qu'il a des dépenses/revenus
   const monthTabs = useMemo(() => {
-    const set = new Set<string>([...getAvailableMonths(), activeMonth]);
+    const set = new Set<string>([...getAvailableMonths(currentUser), activeMonth]);
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [activeMonth]);
+  }, [activeMonth, currentUser]);
 
   // Sélection d'un mois : met à jour la stratégie affichée et l'URL
   const handleSelectMonth = (month: string) => {
@@ -402,7 +402,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       );
       setStrategy(copied);
       try {
-        applyStrategyToMonth(activeMonth, copied);
+        applyStrategyToMonth(activeMonth, copied, currentUser);
       } catch (e) {
         console.error("Erreur sync tricount:", e);
       }
@@ -550,7 +550,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   const handleManualSave = () => {
     saveSavingsStrategyForMonth(activeMonth, strategy, currentUser);
     try {
-      applyStrategyToMonth(activeMonth, strategy);
+      applyStrategyToMonth(activeMonth, strategy, currentUser);
     } catch (e) {
       console.error("Erreur synchronisation tricount:", e);
     }
@@ -1251,7 +1251,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
               <Users size={12} /> Espace Foyer
             </span>
-            {hasCustomStrategyForMonth(activeMonth) ? (
+            {hasCustomStrategyForMonth(activeMonth, currentUser) ? (
               <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
                 <CheckCircle2 size={12} /> Personnalisée pour{" "}
                 {formatMonthLabel(activeMonth)}
@@ -1259,8 +1259,8 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             ) : (
               <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
                 Reconduite depuis{" "}
-                {getSourceStrategyMonthFor(activeMonth)
-                  ? formatMonthLabel(getSourceStrategyMonthFor(activeMonth)!)
+                {getSourceStrategyMonthFor(activeMonth, currentUser)
+                  ? formatMonthLabel(getSourceStrategyMonthFor(activeMonth, currentUser)!)
                   : "la base"}
               </span>
             )}
@@ -1413,8 +1413,8 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       <div className="flex items-center gap-2 sm:gap-6 overflow-x-auto scrollbar-none py-0.5 border-b border-[rgba(255,255,255,0.06)]">
         {monthTabs.map((m) => {
           const isActive = m === activeMonth;
-          const isCustom = hasCustomStrategyForMonth(m);
-          const source = getSourceStrategyMonthFor(m);
+          const isCustom = hasCustomStrategyForMonth(m, currentUser);
+          const source = getSourceStrategyMonthFor(m, currentUser);
           const tabTitle = isCustom
             ? "Stratégie personnalisée pour ce mois"
             : source

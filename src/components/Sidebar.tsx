@@ -5,7 +5,6 @@ import {
   PiggyBank,
   ChevronDown,
   X,
-  Plus,
   Settings,
   Building2,
   Receipt,
@@ -71,15 +70,19 @@ const Sidebar: React.FC = () => {
   const {
     currentUser,
     availableUsers,
-    addUser,
+    currentDisplayName,
+    getDisplayName,
     deleteUser,
     lockUser,
     requestUserSwitch,
   } = useUser();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
-  const [newUserName, setNewUserName] = useState("");
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const displayNameFor = (username: string) =>
+    typeof getDisplayName === "function"
+      ? getDisplayName(username)
+      : username;
+  const activeDisplayName = currentDisplayName || displayNameFor(currentUser);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   // Fermer le menu utilisateur lors d'un clic extérieur, changement d'URL ou touche Échap
@@ -129,21 +132,23 @@ const Sidebar: React.FC = () => {
     }
   }, [location.pathname]);
 
-  const handleAddUser = () => {
-    if (newUserName.trim() && availableUsers.length < 2) {
-      addUser(newUserName.trim());
-      setNewUserName("");
-      setIsAddUserModalOpen(false);
-    }
-  };
-
-  const handleDeleteUser = (userName: string) => {
+  const handleDeleteUser = async (userName: string) => {
     if (
-      window.confirm(
+      !window.confirm(
         `Êtes-vous sûr de vouloir supprimer l'utilisateur "${userName}" ? Toutes ses données seront supprimées.`,
       )
     ) {
-      deleteUser(userName);
+      return;
+    }
+    const password = window.prompt(
+      `Confirmez la suppression de "${userName}" avec votre mot de passe :`,
+    );
+    if (!password) return;
+    const ok = await deleteUser(userName, password);
+    if (!ok) {
+      window.alert(
+        "Suppression impossible : mot de passe incorrect ou erreur serveur.",
+      );
     }
   };
 
@@ -283,10 +288,13 @@ const Sidebar: React.FC = () => {
                 className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold"
                 style={{ background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }}
               >
-                {getInitials(currentUser)}
+                {getInitials(activeDisplayName || currentUser)}
               </div>
               <div className="flex-1 text-left min-w-0">
-                <p className="text-sm font-medium text-[#f5f5f5] truncate">{currentUser}</p>
+                <p className="text-sm font-medium text-[#f5f5f5] truncate">{activeDisplayName || currentUser}</p>
+                {activeDisplayName && activeDisplayName !== currentUser && (
+                  <p className="text-[11px] text-[#777777] truncate">{currentUser}</p>
+                )}
               </div>
               <ChevronDown className={`w-4 h-4 text-[#8a8a8a] transition-transform duration-200 ${isUserMenuOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -318,9 +326,9 @@ const Sidebar: React.FC = () => {
                               : { backgroundColor: '#2a2a2a', color: '#8a8a8a' }
                           }
                         >
-                          {getInitials(user)}
+                          {getInitials(displayNameFor(user))}
                         </div>
-                        <span className="flex-1 truncate">{user}</span>
+                        <span className="flex-1 truncate">{displayNameFor(user)}</span>
                         {currentUser === user ? (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#c8a55e]/15 text-[#c8a55e] font-medium">Actif</span>
                         ) : (
@@ -370,21 +378,6 @@ const Sidebar: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Bouton pour ajouter un utilisateur (limité à 2 utilisateurs max) */}
-                  {availableUsers.length < 2 && (
-                    <div className="border-t border-[rgba(255,255,255,0.06)] pt-1">
-                      <button
-                        onClick={() => {
-                          setIsAddUserModalOpen(true);
-                          setIsUserMenuOpen(false);
-                        }}
-                        className="flex items-center w-full px-3 py-2 text-sm text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
-                      >
-                        <Plus className="h-4 w-4 mr-2" />
-                        Ajouter un utilisateur
-                      </button>
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -416,47 +409,6 @@ const Sidebar: React.FC = () => {
       <aside className={`sidebar ${isMobileOpen ? "open" : ""}`}>
         {sidebarContent}
       </aside>
-
-      {/* Modal pour ajouter un utilisateur */}
-      {isAddUserModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <h3 className="text-lg font-semibold text-[#f5f5f5] mb-4">
-              Ajouter un nouvel utilisateur
-            </h3>
-            <input
-              type="text"
-              value={newUserName}
-              onChange={(e) => setNewUserName(e.target.value)}
-              placeholder="Nom de l'utilisateur"
-              className="input-field"
-              onKeyPress={(e) => {
-                if (e.key === "Enter") {
-                  handleAddUser();
-                }
-              }}
-            />
-            <div className="flex justify-end gap-3 mt-6">
-              <button
-                onClick={() => {
-                  setIsAddUserModalOpen(false);
-                  setNewUserName("");
-                }}
-                className="btn-secondary"
-              >
-                Annuler
-              </button>
-              <button
-                onClick={handleAddUser}
-                disabled={!newUserName.trim()}
-                className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Ajouter
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

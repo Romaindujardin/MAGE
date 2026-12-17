@@ -52,6 +52,8 @@ const makeStrategy = (overrides: Record<string, any> = {}) =>
     ...overrides,
   }) as any;
 
+const USER = "Romain";
+
 describe("tricountStorage", () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn();
@@ -162,20 +164,26 @@ describe("tricountStorage", () => {
       ...overrides,
     });
 
-    it("lit, sauvegarde et trie les dépenses par mois", () => {
-      expect(mod.getStoredExpenses()).toEqual([]);
+    it("lit, sauvegarde et trie les dépenses par mois", async () => {
+      expect(mod.getStoredExpenses(USER)).toEqual([]);
       const listener = vi.fn();
       window.addEventListener("tricount_data_updated", listener);
-      mod.saveStoredExpenses([
-        expense({ id: "e1", date: "2025-01-02" }),
-        expense({ id: "e2", date: "2025-01-10", month: "2025-01" }),
-        expense({ id: "e3", month: "2025-02", date: "2025-02-01" }),
-      ]);
-      expect(mod.getExpensesForMonth("2025-01").map((e) => e.id)).toEqual([
+      mod.saveStoredExpenses(
+        [
+          expense({ id: "e1", date: "2025-01-02" }),
+          expense({ id: "e2", date: "2025-01-10", month: "2025-01" }),
+          expense({ id: "e3", month: "2025-02", date: "2025-02-01" }),
+        ],
+        USER,
+      );
+      expect(
+        mod.getExpensesForMonth("2025-01", USER).map((e) => e.id),
+      ).toEqual([
         "e2",
         "e1",
       ]);
       expect(listener).toHaveBeenCalledTimes(1);
+      await mod.flushTricountWrites();
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("/database/tricount/sync"),
         expect.objectContaining({ method: "POST" }),
@@ -184,10 +192,13 @@ describe("tricountStorage", () => {
     });
 
     it("ajoute puis met à jour une dépense par identifiant", () => {
-      mod.addOrUpdateExpense(expense({ id: "e1", label: "Ancien" }));
-      mod.addOrUpdateExpense(expense({ id: "e2", label: "Autre" }));
-      mod.addOrUpdateExpense(expense({ id: "e1", label: "Nouveau", amount: 50 }));
-      const stored = mod.getStoredExpenses();
+      mod.addOrUpdateExpense(expense({ id: "e1", label: "Ancien" }), USER);
+      mod.addOrUpdateExpense(expense({ id: "e2", label: "Autre" }), USER);
+      mod.addOrUpdateExpense(
+        expense({ id: "e1", label: "Nouveau", amount: 50 }),
+        USER,
+      );
+      const stored = mod.getStoredExpenses(USER);
       expect(stored).toHaveLength(2);
       expect(stored.find((e) => e.id === "e1")).toMatchObject({
         label: "Nouveau",
@@ -195,44 +206,90 @@ describe("tricountStorage", () => {
       });
     });
 
-    it("supprime une dépense localement et côté serveur", () => {
-      mod.saveStoredExpenses([expense(), expense({ id: "e2" })]);
-      mod.deleteExpense("e1", "Sophie");
-      expect(mod.getStoredExpenses().map((e) => e.id)).toEqual(["e2"]);
+    it("supprime une dépense localement et côté serveur dans l'ordre", async () => {
+      const order: string[] = [];
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        order.push(`${init?.method || "GET"} ${url}`);
+        return Promise.resolve(jsonResponse({}));
+      });
+      mod.saveStoredExpenses([expense(), expense({ id: "e2" })], "Sophie");
+      await mod.flushTricountWrites();
+      order.length = 0;
+      await mod.deleteExpense("e1", "Sophie");
+      await mod.flushTricountWrites();
+      expect(mod.getStoredExpenses("Sophie").map((e) => e.id)).toEqual(["e2"]);
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("/database/tricount/expenses/e1?user_id=Sophie"),
         expect.objectContaining({ method: "DELETE" }),
       );
+      const deleteIndex = order.findIndex((entry) => entry.startsWith("DELETE "));
+      const syncIndex = order.findIndex(
+        (entry) =>
+          entry.startsWith("POST ") &&
+          entry.endsWith("/database/tricount/sync"),
+      );
+      expect(deleteIndex).toBeGreaterThanOrEqual(0);
+      expect(syncIndex).toBeGreaterThan(deleteIndex);
     });
 
     it("tolère un stockage de dépenses corrompu ou non tableau", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      localStorage.setItem("mage_tricount_expenses", "{invalide");
-      expect(mod.getStoredExpenses()).toEqual([]);
+      localStorage.setItem("mage_tricount_expenses_Romain", "{invalide");
+      expect(mod.getStoredExpenses(USER)).toEqual([]);
       expect(errorSpy).toHaveBeenCalled();
-      localStorage.setItem("mage_tricount_expenses", JSON.stringify({ a: 1 }));
-      expect(mod.getStoredExpenses()).toEqual([]);
+      localStorage.setItem("mage_tricount_expenses_Romain", JSON.stringify({ a: 1 }));
+      expect(mod.getStoredExpenses(USER)).toEqual([]);
     });
 
-    it("lit, sauvegarde, trie et supprime les revenus", () => {
-      expect(mod.getStoredIncomes()).toEqual([]);
-      mod.saveStoredIncomes([
-        income({ id: "i1", date: "2025-01-01" }),
-        income({ id: "i2", date: "2025-01-10", month: "2025-01" }),
-        income({ id: "i3", month: "2025-02", date: "2025-02-01" }),
-      ]);
-      expect(mod.getIncomesForMonth("2025-01").map((i) => i.id)).toEqual([
-        "i2",
-        "i1",
-      ]);
-      mod.addOrUpdateIncome(income({ id: "i1", amount: 3200 }));
-      mod.addOrUpdateIncome(income({ id: "i4", amount: 100 }));
-      expect(mod.getStoredIncomes()).toHaveLength(4);
-      expect(mod.getStoredIncomes().find((i) => i.id === "i1")?.amount).toBe(
-        3200,
+    it("isole les dépenses et revenus entre deux profils", () => {
+      mod.addOrUpdateExpense(expense({ id: "alice-1" }), "Alice");
+      mod.addOrUpdateExpense(expense({ id: "bob-1" }), "Bob");
+      mod.addOrUpdateIncome(income({ id: "alice-i" }), "Alice");
+      expect(mod.getStoredExpenses("Alice").map((e) => e.id)).toEqual(["alice-1"]);
+      expect(mod.getStoredExpenses("Bob").map((e) => e.id)).toEqual(["bob-1"]);
+      expect(mod.getStoredIncomes("Alice").map((i) => i.id)).toEqual(["alice-i"]);
+      expect(mod.getStoredIncomes("Bob")).toEqual([]);
+      expect(localStorage.getItem("mage_tricount_expenses_Alice")).toBeTruthy();
+      expect(localStorage.getItem("mage_tricount_expenses_Bob")).toBeTruthy();
+      expect(() => mod.getStoredExpenses("")).toThrow(/Profil requis/);
+      expect(() => mod.getStoredExpenses(undefined as any)).toThrow(/Profil requis/);
+    });
+
+    it("migre une seule fois l'ancienne clé globale vers le profil courant", () => {
+      localStorage.setItem(
+        "mage_tricount_expenses",
+        JSON.stringify([expense({ id: "legacy-1" })]),
       );
-      mod.deleteIncome("i4", "Romain");
-      expect(mod.getStoredIncomes().some((i) => i.id === "i4")).toBe(false);
+      expect(mod.getStoredExpenses("Alice").map((e) => e.id)).toEqual([
+        "legacy-1",
+      ]);
+      expect(localStorage.getItem("mage_tricount_expenses")).toBeNull();
+      expect(localStorage.getItem("mage_tricount_expenses_Alice")).toBeTruthy();
+      // Un autre profil ne récupère pas les données migrées.
+      expect(mod.getStoredExpenses("Bob")).toEqual([]);
+    });
+
+    it("lit, sauvegarde, trie et supprime les revenus", async () => {
+      expect(mod.getStoredIncomes(USER)).toEqual([]);
+      mod.saveStoredIncomes(
+        [
+          income({ id: "i1", date: "2025-01-01" }),
+          income({ id: "i2", date: "2025-01-10", month: "2025-01" }),
+          income({ id: "i3", month: "2025-02", date: "2025-02-01" }),
+        ],
+        USER,
+      );
+      expect(
+        mod.getIncomesForMonth("2025-01", USER).map((i) => i.id),
+      ).toEqual(["i2", "i1"]);
+      mod.addOrUpdateIncome(income({ id: "i1", amount: 3200 }), USER);
+      mod.addOrUpdateIncome(income({ id: "i4", amount: 100 }), USER);
+      expect(mod.getStoredIncomes(USER)).toHaveLength(4);
+      expect(
+        mod.getStoredIncomes(USER).find((i) => i.id === "i1")?.amount,
+      ).toBe(3200);
+      await mod.deleteIncome("i4", USER);
+      expect(mod.getStoredIncomes(USER).some((i) => i.id === "i4")).toBe(false);
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("/database/tricount/incomes/i4?user_id=Romain"),
         expect.objectContaining({ method: "DELETE" }),
@@ -241,10 +298,10 @@ describe("tricountStorage", () => {
 
     it("tolère un stockage de revenus corrompu", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      localStorage.setItem("mage_tricount_incomes", "[]");
-      expect(mod.getStoredIncomes()).toEqual([]);
-      localStorage.setItem("mage_tricount_incomes", "pas du json");
-      expect(mod.getStoredIncomes()).toEqual([]);
+      localStorage.setItem("mage_tricount_incomes_Romain", "[]");
+      expect(mod.getStoredIncomes(USER)).toEqual([]);
+      localStorage.setItem("mage_tricount_incomes_Romain", "pas du json");
+      expect(mod.getStoredIncomes(USER)).toEqual([]);
       expect(errorSpy).toHaveBeenCalled();
     });
   });
@@ -326,7 +383,7 @@ describe("tricountStorage", () => {
   describe("rattachement des lignes bancaires", () => {
     it("décale ou supprime les bankRowId après suppression d'une ligne CSV", () => {
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e0", bankRowId: "upload:0" },
           { id: "e1", bankRowId: "upload:1" },
@@ -337,43 +394,46 @@ describe("tricountStorage", () => {
         ]),
       );
       localStorage.setItem(
-        "mage_tricount_incomes",
+        "mage_tricount_incomes_Romain",
         JSON.stringify([
           { id: "i0", bankRowId: "upload:0" },
           { id: "i2", bankRowId: "upload:2" },
         ]),
       );
 
-      mod.rebindBankRowIdsAfterCsvRowDelete("upload", 1, "REF");
+      mod.rebindBankRowIdsAfterCsvRowDelete("upload", 1, "REF", USER);
 
-      const expenses = mod.getStoredExpenses();
+      const expenses = mod.getStoredExpenses(USER);
       expect(expenses.find((e) => e.id === "e0")?.bankRowId).toBe("upload:0");
       expect(expenses.find((e) => e.id === "e1")?.bankRowId).toBeUndefined();
       expect(expenses.find((e) => e.id === "e2")?.bankRowId).toBe("upload:1");
       expect(expenses.find((e) => e.id === "e3")?.bankRowId).toBeUndefined();
       expect(expenses.find((e) => e.id === "e4")?.bankRowId).toBe("autre:2");
       expect(expenses.find((e) => e.id === "e5")?.bankRowId).toBe("upload:abc");
-      const incomes = mod.getStoredIncomes();
+      const incomes = mod.getStoredIncomes(USER);
       expect(incomes.find((i) => i.id === "i0")?.bankRowId).toBe("upload:0");
       expect(incomes.find((i) => i.id === "i2")?.bankRowId).toBe("upload:1");
     });
 
     it("ignore les paramètres invalides", () => {
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([{ id: "e0", bankRowId: "upload:0" }]),
       );
-      mod.rebindBankRowIdsAfterCsvRowDelete("", 0);
-      mod.rebindBankRowIdsAfterCsvRowDelete("upload", Number.NaN);
-      expect(mod.getStoredExpenses()[0].bankRowId).toBe("upload:0");
+      mod.rebindBankRowIdsAfterCsvRowDelete("", 0, undefined, USER);
+      mod.rebindBankRowIdsAfterCsvRowDelete("upload", Number.NaN, undefined, USER);
+      expect(mod.getStoredExpenses(USER)[0].bankRowId).toBe("upload:0");
     });
   });
 
   describe("configuration mensuelle et stratégie", () => {
     it("lit et sauvegarde les configurations mensuelles", () => {
-      expect(mod.getStoredConfigs()).toEqual({});
-      mod.saveMonthlyConfig({ month: "2025-01", p1Income: 3000, p2Income: 2000 });
-      expect(mod.getStoredConfigs()["2025-01"]).toMatchObject({
+      expect(mod.getStoredConfigs(USER)).toEqual({});
+      mod.saveMonthlyConfig(
+        { month: "2025-01", p1Income: 3000, p2Income: 2000 },
+        USER,
+      );
+      expect(mod.getStoredConfigs(USER)["2025-01"]).toMatchObject({
         p1Income: 3000,
         p2Income: 2000,
       });
@@ -381,13 +441,13 @@ describe("tricountStorage", () => {
 
     it("tolère des configurations corrompues", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      localStorage.setItem("mage_tricount_monthly_configs", "{invalide");
-      expect(mod.getStoredConfigs()).toEqual({});
+      localStorage.setItem("mage_tricount_monthly_configs_Romain", "{invalide");
+      expect(mod.getStoredConfigs(USER)).toEqual({});
       expect(errorSpy).toHaveBeenCalled();
     });
 
     it("retourne une configuration vide sans stratégie ni configuration", () => {
-      expect(mod.getMonthlyConfig("2025-01")).toEqual({
+      expect(mod.getMonthlyConfig("2025-01", USER)).toEqual({
         month: "2025-01",
         p1Income: 0,
         p2Income: 0,
@@ -397,7 +457,7 @@ describe("tricountStorage", () => {
 
     it("applique la stratégie au mois, calcule le taux cible et évite les écritures inutiles", () => {
       const strategy = makeStrategy();
-      const config = mod.applyStrategyToMonth("2025-01", strategy);
+      const config = mod.applyStrategyToMonth("2025-01", strategy, USER);
       expect(config).toMatchObject({
         month: "2025-01",
         p1Income: 3000,
@@ -405,12 +465,12 @@ describe("tricountStorage", () => {
         isStrategyApplied: true,
         targetSavingsRate: 10,
       });
-      expect(mod.getStoredConfigs()["2025-01"]).toMatchObject({
+      expect(mod.getStoredConfigs(USER)["2025-01"]).toMatchObject({
         p1Income: 3000,
         p2Income: 2000,
       });
       const callsAfterFirst = fetchMock.mock.calls.length;
-      const second = mod.applyStrategyToMonth("2025-01", strategy);
+      const second = mod.applyStrategyToMonth("2025-01", strategy, USER);
       expect(second.p1Income).toBe(3000);
       expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
     });
@@ -442,7 +502,7 @@ describe("tricountStorage", () => {
           },
         ],
       });
-      const solo = mod.applyStrategyToMonth("2025-02", strategy);
+      const solo = mod.applyStrategyToMonth("2025-02", strategy, USER);
       expect(solo.p1Income).toBe(3100);
       expect(solo.p2Income).toBe(0);
       expect(solo.targetSavingsRate).toBe(10);
@@ -454,15 +514,18 @@ describe("tricountStorage", () => {
           { id: "i3", name: "Prime", amount: 600, frequency: "yearly", personId: "shared" },
         ],
       });
-      const shared = mod.applyStrategyToMonth("2025-03", couple);
+      const shared = mod.applyStrategyToMonth("2025-03", couple, USER);
       expect(shared.p1Income).toBe(3050);
       expect(shared.p2Income).toBe(2000);
       expect(shared.targetSavingsRate).toBe(10);
     });
 
     it("recalcule une configuration héritée avec les anciens montants factices", () => {
-      mod.saveMonthlyConfig({ month: "2025-01", p1Income: 3200, p2Income: 2300 });
-      const config = mod.getMonthlyConfig("2025-01", makeStrategy());
+      mod.saveMonthlyConfig(
+        { month: "2025-01", p1Income: 3200, p2Income: 2300 },
+        USER,
+      );
+      const config = mod.getMonthlyConfig("2025-01", USER, makeStrategy());
       expect(config).toMatchObject({
         p1Income: 3000,
         p2Income: 2000,
@@ -471,13 +534,16 @@ describe("tricountStorage", () => {
     });
 
     it("retourne une configuration existante sans la recalculer", () => {
-      mod.saveMonthlyConfig({
-        month: "2025-01",
-        p1Income: 2800,
-        p2Income: 1900,
-        notes: "manuelle",
-      });
-      expect(mod.getMonthlyConfig("2025-01", makeStrategy())).toMatchObject({
+      mod.saveMonthlyConfig(
+        {
+          month: "2025-01",
+          p1Income: 2800,
+          p2Income: 1900,
+          notes: "manuelle",
+        },
+        USER,
+      );
+      expect(mod.getMonthlyConfig("2025-01", USER, makeStrategy())).toMatchObject({
         p1Income: 2800,
         p2Income: 1900,
         notes: "manuelle",
@@ -605,7 +671,7 @@ describe("tricountStorage", () => {
   describe("bilan budgétaire mensuel", () => {
     const buildData = () => {
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e1", month: "2025-03", date: "2025-03-02", label: "Courses", amount: 100, payerPersonId: "person1", pocketId: "p1", pocketName: "Charges", splitMethod: "50_50", nature: "expense", source: "manual", createdAt: 1 },
           { id: "e2", month: "2025-03", date: "2025-03-03", label: "Restaurant", amount: 200, payerPersonId: "person2", pocketId: "p1", pocketName: "Charges", splitMethod: "50_50", nature: "expense", source: "manual", createdAt: 2 },
@@ -615,7 +681,7 @@ describe("tricountStorage", () => {
         ]),
       );
       localStorage.setItem(
-        "mage_tricount_incomes",
+        "mage_tricount_incomes_Romain",
         JSON.stringify([
           { id: "i1", month: "2025-03", date: "2025-03-01", label: "Salaire", amount: 3000, beneficiaryPersonId: "person1", createdAt: 1 },
           { id: "i2", month: "2025-03", date: "2025-03-01", label: "Salaire", amount: 2000, beneficiaryPersonId: "person2", createdAt: 2 },
@@ -625,7 +691,11 @@ describe("tricountStorage", () => {
 
     it("calcule les dépenses de vie, placements, capacité d'épargne et comparaisons", () => {
       buildData();
-      const summary = mod.calculateMonthlyBudgetSummary("2025-03", makeStrategy());
+      const summary = mod.calculateMonthlyBudgetSummary(
+        "2025-03",
+        makeStrategy(),
+        USER,
+      );
       expect(summary).toMatchObject({
         month: "2025-03",
         totalIncome: 5000,
@@ -674,37 +744,45 @@ describe("tricountStorage", () => {
 
     it("classe un écart inférieur à 0,50 € comme conforme au plan", () => {
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e1", month: "2025-04", date: "2025-04-02", label: "Petit", amount: 499.6, payerPersonId: "person1", pocketId: "p1", splitMethod: "50_50", nature: "expense", source: "manual", createdAt: 1 },
         ]),
       );
-      localStorage.setItem("mage_tricount_incomes", JSON.stringify([]));
+      localStorage.setItem("mage_tricount_incomes_Romain", JSON.stringify([]));
       localStorage.setItem(
-        "mage_tricount_monthly_configs",
+        "mage_tricount_monthly_configs_Romain",
         JSON.stringify({
           "2025-04": { month: "2025-04", p1Income: 3000, p2Income: 2000, isStrategyApplied: true, targetSavingsRate: 10 },
         }),
       );
-      const summary = mod.calculateMonthlyBudgetSummary("2025-04", makeStrategy());
+      const summary = mod.calculateMonthlyBudgetSummary(
+        "2025-04",
+        makeStrategy(),
+        USER,
+      );
       expect(summary.expenseComparisons[0].status).toBe("exact");
     });
 
     it("répartit un revenu commun en centimes sans perte", () => {
-      localStorage.setItem("mage_tricount_expenses", JSON.stringify([]));
+      localStorage.setItem("mage_tricount_expenses_Romain", JSON.stringify([]));
       localStorage.setItem(
-        "mage_tricount_incomes",
+        "mage_tricount_incomes_Romain",
         JSON.stringify([
           { id: "i1", month: "2025-05", date: "2025-05-01", label: "Commun", amount: 0.01, beneficiaryPersonId: "shared", createdAt: 1 },
         ]),
       );
       localStorage.setItem(
-        "mage_tricount_monthly_configs",
+        "mage_tricount_monthly_configs_Romain",
         JSON.stringify({
           "2025-05": { month: "2025-05", p1Income: 0, p2Income: 0, isStrategyApplied: true },
         }),
       );
-      const summary = mod.calculateMonthlyBudgetSummary("2025-05", makeStrategy());
+      const summary = mod.calculateMonthlyBudgetSummary(
+        "2025-05",
+        makeStrategy(),
+        USER,
+      );
       expect(summary.p1Income).toBe(0.01);
       expect(summary.p2Income).toBe(0);
       expect(summary.totalIncome).toBe(0.01);
@@ -720,7 +798,7 @@ describe("tricountStorage", () => {
           splitMode: "proportional",
         },
       });
-      const summary = mod.calculateMonthlyBudgetSummary("2025-03", solo);
+      const summary = mod.calculateMonthlyBudgetSummary("2025-03", solo, USER);
       expect(summary.p1Income).toBe(5000);
       expect(summary.p2Income).toBe(0);
       expect(summary.totalIncome).toBe(5000);
@@ -733,7 +811,11 @@ describe("tricountStorage", () => {
     });
 
     it("retourne un bilan vide pour un mois sans données", () => {
-      const summary = mod.calculateMonthlyBudgetSummary("2024-01", makeStrategy());
+      const summary = mod.calculateMonthlyBudgetSummary(
+        "2024-01",
+        makeStrategy(),
+        USER,
+      );
       expect(summary).toMatchObject({
         totalIncome: 0,
         totalExpenses: 0,
@@ -749,20 +831,20 @@ describe("tricountStorage", () => {
     it("liste les mois actifs, triés du plus récent au plus ancien", () => {
       vi.setSystemTime(new Date(2025, 2, 15, 12));
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([
           { id: "e1", month: "2025-01" },
           { id: "e2", month: "2025-02" },
         ]),
       );
       localStorage.setItem(
-        "mage_tricount_incomes",
+        "mage_tricount_incomes_Romain",
         JSON.stringify([
           { id: "i1", month: "2025-02" },
           { id: "i2", month: "2024-12" },
         ]),
       );
-      expect(mod.getAvailableMonths()).toEqual([
+      expect(mod.getAvailableMonths(USER)).toEqual([
         "2025-03",
         "2025-02",
         "2025-01",
@@ -772,16 +854,16 @@ describe("tricountStorage", () => {
 
     it("inclut toujours le mois courant même sans transaction", () => {
       vi.setSystemTime(new Date(2025, 6, 1, 12));
-      expect(mod.getAvailableMonths()).toEqual(["2025-07"]);
+      expect(mod.getAvailableMonths(USER)).toEqual(["2025-07"]);
     });
 
     it("récupère et pousse les données Tricount vers le serveur", async () => {
       fetchMock.mockResolvedValueOnce(
         jsonResponse({ expenses: [{ id: "e1" }], incomes: [], configs: {} }),
       );
-      const data = await mod.fetchTricountFromDatabase("Jean Pierre");
+      const data = await mod.fetchTricountFromDatabase("Jean-Pierre");
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining("/database/tricount/data?user_id=Jean%20Pierre"),
+        expect.stringContaining("/database/tricount/data?user_id=Jean-Pierre"),
         expect.objectContaining({ credentials: "include" }),
       );
       expect(data?.expenses).toHaveLength(1);
@@ -811,9 +893,9 @@ describe("tricountStorage", () => {
       const listener = vi.fn();
       window.addEventListener("tricount_data_updated", listener);
       await mod.syncTricountWithDatabase("Romain");
-      expect(mod.getStoredExpenses().map((e) => e.id)).toEqual(["e1"]);
-      expect(mod.getStoredIncomes().map((i) => i.id)).toEqual(["i1"]);
-      expect(mod.getStoredConfigs()["2025-01"].p1Income).toBe(100);
+      expect(mod.getStoredExpenses(USER).map((e) => e.id)).toEqual(["e1"]);
+      expect(mod.getStoredIncomes(USER).map((i) => i.id)).toEqual(["i1"]);
+      expect(mod.getStoredConfigs(USER)["2025-01"].p1Income).toBe(100);
       expect(listener).toHaveBeenCalled();
       window.removeEventListener("tricount_data_updated", listener);
     });
@@ -830,9 +912,9 @@ describe("tricountStorage", () => {
         splitMethod: "50_50",
         createdAt: 1,
       };
-      localStorage.setItem("mage_tricount_expenses", JSON.stringify([baseExpense]));
+      localStorage.setItem("mage_tricount_expenses_Romain", JSON.stringify([baseExpense]));
       localStorage.setItem(
-        "mage_tricount_incomes",
+        "mage_tricount_incomes_Romain",
         JSON.stringify([
           { id: "i1", month: "2025-01", date: "2025-01-01", label: "Local", amount: 100, beneficiaryPersonId: "person1", createdAt: 1 },
         ]),
@@ -851,18 +933,108 @@ describe("tricountStorage", () => {
       );
       fetchMock.mockResolvedValue(jsonResponse({}, true));
       await mod.syncTricountWithDatabase("Romain");
-      const expenses = mod.getStoredExpenses();
+      const expenses = mod.getStoredExpenses(USER);
       expect(expenses).toHaveLength(2);
       expect(expenses.find((e) => e.id === "e1")).toMatchObject({
         bankRowId: "upload:3",
         bankReference: "REF",
       });
-      expect(mod.getStoredIncomes()[0].bankRowId).toBe("upload:4");
+      expect(mod.getStoredIncomes(USER)[0].bankRowId).toBe("upload:4");
+    });
+
+    it("conserve une tombstone hors ligne et la rejoue au sync (SEC-02)", async () => {
+      const baseExpense = {
+        month: "2025-01",
+        date: "2025-01-01",
+        label: "Local",
+        amount: 10,
+        payerPersonId: "person1",
+        pocketId: "p1",
+        splitMethod: "50_50",
+        createdAt: 1,
+      };
+      mod.saveStoredExpenses(
+        [
+          { id: "e1", ...baseExpense },
+          { id: "e2", ...baseExpense },
+        ] as any,
+        USER,
+      );
+      await mod.flushTricountWrites();
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue(jsonResponse({}, false));
+      await mod.deleteExpense("e1", USER);
+      expect(
+        localStorage.getItem("mage_tricount_tombstones_Romain"),
+      ).toContain("e1");
+
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          expenses: [
+            { id: "e1", ...baseExpense },
+            { id: "e2", ...baseExpense },
+          ],
+          incomes: [],
+          configs: {},
+        }),
+      );
+      let pushedBody: any = null;
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === "POST" && url.includes("/tricount/sync")) {
+          pushedBody = JSON.parse(String(init.body));
+        }
+        return Promise.resolve(jsonResponse({}, true));
+      });
+      await mod.syncTricountWithDatabase(USER);
+      expect(mod.getStoredExpenses(USER).map((e) => e.id)).toEqual(["e2"]);
+      expect(pushedBody?.deletedExpenseIds).toContain("e1");
+      expect(
+        JSON.parse(
+          localStorage.getItem("mage_tricount_tombstones_Romain") || "{}",
+        ).expenses?.e1,
+      ).toBeUndefined();
+    });
+
+    it("applique une tombstone serveur sans ressusciter la dépense locale", async () => {
+      const baseExpense = {
+        month: "2025-01",
+        date: "2025-01-01",
+        label: "Local",
+        amount: 10,
+        payerPersonId: "person1",
+        pocketId: "p1",
+        splitMethod: "50_50",
+        createdAt: 1,
+      };
+      mod.saveStoredExpenses(
+        [
+          { id: "e1", ...baseExpense },
+          { id: "e2", ...baseExpense },
+        ] as any,
+        USER,
+      );
+      await mod.flushTricountWrites();
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          expenses: [
+            { id: "e1", ...baseExpense },
+            { id: "e2", ...baseExpense },
+          ],
+          incomes: [],
+          configs: {},
+          deletedExpenseIds: ["e1"],
+        }),
+      );
+      fetchMock.mockResolvedValue(jsonResponse({}, true));
+      await mod.syncTricountWithDatabase(USER);
+      expect(mod.getStoredExpenses(USER).map((e) => e.id)).toEqual(["e2"]);
     });
 
     it("pousse les données locales quand le serveur n'a rien", async () => {
       localStorage.setItem(
-        "mage_tricount_expenses",
+        "mage_tricount_expenses_Romain",
         JSON.stringify([{ id: "e1", month: "2025-01", amount: 10 }]),
       );
       fetchMock.mockResolvedValueOnce(jsonResponse({}, false));

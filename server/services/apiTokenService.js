@@ -4,6 +4,7 @@
 
 import crypto from "crypto";
 import { nowIso } from "../lib/validate.js";
+import { isActiveAccount } from "./accountService.js";
 
 export const SUPPORTED_SCOPES = [
   "read:profile",
@@ -181,6 +182,7 @@ export const verifyBearerToken = (db, rawToken) => {
     if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
       return null;
     }
+    if (!isActiveAccount(db, row.username)) return null;
     try {
       db.prepare(
         "UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL",
@@ -205,6 +207,7 @@ export const verifyBearerToken = (db, rawToken) => {
       .get(tokenHash);
     if (!row || row.revoked_at) return null;
     if (new Date(row.expires_at).getTime() <= Date.now()) return null;
+    if (!isActiveAccount(db, row.username)) return null;
     return {
       kind: "oauth",
       tokenHash: row.token_hash,

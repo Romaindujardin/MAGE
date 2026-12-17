@@ -83,7 +83,7 @@ describe("savingsStorage", () => {
       );
     });
 
-    it("lit la stratégie d'un profil, avec repli sur le partenaire", () => {
+    it("isole les stratégies par profil : aucun repli sur le partenaire", () => {
       localStorage.setItem("mage_users", JSON.stringify(["Alice", "Bob"]));
       const bobStrategy = makeStrategy({
         horizonYears: 25,
@@ -95,12 +95,14 @@ describe("savingsStorage", () => {
         },
       });
       localStorage.setItem("savings_strategy_Bob", JSON.stringify(bobStrategy));
-      const alice = mod.getSavingsStrategy("Alice");
-      expect(alice.horizonYears).toBe(25);
-      expect(alice.household?.splitMode).toBe("50_50");
-      // La stratégie du partenaire garde ses noms de personnes tels quels.
-      expect(alice.household?.person1.name).toBe("Bob");
-      expect(alice.household?.person2.name).toBe("Alice");
+      // Alice n'a aucune stratégie : elle ne doit jamais recevoir celle de Bob.
+      expect(mod.getSavingsStrategy("Alice")).toBe(
+        mod.DEFAULT_SAVINGS_STRATEGY,
+      );
+      const bob = mod.getSavingsStrategy("Bob");
+      expect(bob.horizonYears).toBe(25);
+      expect(bob.household?.splitMode).toBe("50_50");
+      expect(() => mod.getSavingsStrategy("")).toThrow(/Profil requis/);
     });
 
     it("retombe sur la stratégie par défaut si le stockage est corrompu", () => {
@@ -263,7 +265,7 @@ describe("savingsStorage", () => {
   });
 
   describe("sauvegarde locale, synchronisation foyer et stratégies mensuelles", () => {
-    it("sauvegarde la stratégie et la synchronise avec les profils du foyer", () => {
+    it("sauvegarde la stratégie sans la propager au partenaire", async () => {
       localStorage.setItem("mage_users", JSON.stringify(["Alice", "Bob"]));
       const listener = vi.fn();
       window.addEventListener("savings_strategy_updated", listener);
@@ -279,11 +281,15 @@ describe("savingsStorage", () => {
       expect(JSON.parse(localStorage.getItem("savings_strategy_Alice") || "{}")).toMatchObject({
         horizonYears: 10,
       });
-      expect(localStorage.getItem("savings_strategy_Bob")).toBeTruthy();
+      // Isolation stricte : la stratégie d'Alice n'écrase jamais celle de Bob.
+      expect(localStorage.getItem("savings_strategy_Bob")).toBeNull();
+      await mod.flushSavingsWrites();
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("/database/savings/strategy"),
         expect.objectContaining({ method: "POST" }),
       );
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+      expect(body.userId).toBe("Alice");
       expect(listener).not.toHaveBeenCalled();
       window.removeEventListener("savings_strategy_updated", listener);
     });
@@ -313,19 +319,37 @@ describe("savingsStorage", () => {
       expect(errorSpy).toHaveBeenCalled();
     });
 
-    it("lit et sauvegarde les stratégies mensuelles", () => {
-      expect(mod.getStoredMonthlyStrategies()).toEqual({});
+    it("lit et sauvegarde les stratégies mensuelles par profil", async () => {
+      expect(mod.getStoredMonthlyStrategies("Romain")).toEqual({});
       const monthly = { "2025-01": makeStrategy() };
       mod.saveStoredMonthlyStrategies(monthly, "Romain");
-      expect(mod.getStoredMonthlyStrategies()).toEqual(monthly);
+      expect(mod.getStoredMonthlyStrategies("Romain")).toEqual(monthly);
+      expect(mod.getStoredMonthlyStrategies("Sophie")).toEqual({});
+      await mod.flushSavingsWrites();
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("/database/savings/monthly/batch"),
         expect.objectContaining({ method: "POST" }),
       );
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      localStorage.setItem(mod.STORAGE_KEY_MONTHLY_STRATEGIES, "{invalide");
-      expect(mod.getStoredMonthlyStrategies()).toEqual({});
+      localStorage.setItem(
+        mod.getMonthlyStrategiesStorageKey("Romain"),
+        "{invalide",
+      );
+      expect(mod.getStoredMonthlyStrategies("Romain")).toEqual({});
       expect(errorSpy).toHaveBeenCalled();
+    });
+
+    it("migre l'ancienne clé mensuelle globale vers le premier profil lu seulement", () => {
+      const monthly = { "2025-01": makeStrategy({ horizonYears: 42 }) };
+      localStorage.setItem(
+        mod.STORAGE_KEY_MONTHLY_STRATEGIES,
+        JSON.stringify(monthly),
+      );
+      expect(mod.getStoredMonthlyStrategies("Alice")["2025-01"].horizonYears).toBe(
+        42,
+      );
+      expect(localStorage.getItem(mod.STORAGE_KEY_MONTHLY_STRATEGIES)).toBeNull();
+      expect(mod.getStoredMonthlyStrategies("Bob")).toEqual({});
     });
 
     it("résout la stratégie d'un mois par cascade", () => {
@@ -342,12 +366,14 @@ describe("savingsStorage", () => {
       expect(mod.getSavingsStrategyForMonth("2025-01", "Romain").horizonYears).toBe(11);
       expect(mod.getSavingsStrategyForMonth("2025-02", "Romain").horizonYears).toBe(11);
       expect(mod.getSavingsStrategyForMonth("2025-04", "Romain").horizonYears).toBe(13);
-      expect(mod.hasCustomStrategyForMonth("2025-01")).toBe(true);
-      expect(mod.hasCustomStrategyForMonth("2025-02")).toBe(false);
-      expect(mod.getSourceStrategyMonthFor("2025-01")).toBe("2025-01");
-      expect(mod.getSourceStrategyMonthFor("2025-02")).toBe("2025-01");
-      expect(mod.getSourceStrategyMonthFor("2024-12")).toBeNull();
-      expect(mod.getAllConfiguredStrategyMonths()).toEqual(["2025-01", "2025-03"]);
+      expect(mod.hasCustomStrategyForMonth("2025-01", "Romain")).toBe(true);
+      expect(mod.hasCustomStrategyForMonth("2025-02", "Romain")).toBe(false);
+      expect(mod.hasCustomStrategyForMonth("2025-01", "Sophie")).toBe(false);
+      expect(mod.getSourceStrategyMonthFor("2025-01", "Romain")).toBe("2025-01");
+      expect(mod.getSourceStrategyMonthFor("2025-02", "Romain")).toBe("2025-01");
+      expect(mod.getSourceStrategyMonthFor("2024-12", "Romain")).toBeNull();
+      expect(mod.getAllConfiguredStrategyMonths("Romain")).toEqual(["2025-01", "2025-03"]);
+      expect(mod.getAllConfiguredStrategyMonths("Sophie")).toEqual([]);
     });
 
     it("enregistre une stratégie dédiée à un mois, met à jour la globale et notifie", () => {
@@ -355,7 +381,7 @@ describe("savingsStorage", () => {
       window.addEventListener("savings_strategy_updated", listener);
       const strategy = makeStrategy({ horizonYears: 17 });
       mod.saveSavingsStrategyForMonth("2025-06", strategy, "Romain");
-      expect(mod.getStoredMonthlyStrategies()["2025-06"].horizonYears).toBe(17);
+      expect(mod.getStoredMonthlyStrategies("Romain")["2025-06"].horizonYears).toBe(17);
       expect(JSON.parse(localStorage.getItem("savings_strategy_Romain") || "{}").horizonYears).toBe(17);
       expect(listener).toHaveBeenCalled();
       expect((listener.mock.calls[0][0] as CustomEvent).detail.month).toBe("2025-06");
@@ -364,7 +390,7 @@ describe("savingsStorage", () => {
 
     it("copie une stratégie d'un mois vers un autre sans partager la référence", () => {
       localStorage.setItem(
-        mod.STORAGE_KEY_MONTHLY_STRATEGIES,
+        mod.getMonthlyStrategiesStorageKey("Romain"),
         JSON.stringify({ "2025-01": makeStrategy({ horizonYears: 21 }) }),
       );
       const cloned = mod.copySavingsStrategyFromMonth("2025-01", "2025-02", "Romain");
@@ -372,8 +398,10 @@ describe("savingsStorage", () => {
       expect(mod.getSavingsStrategyForMonth("2025-02", "Romain").horizonYears).toBe(21);
       cloned.horizonYears = 99;
       expect(
-        mod.getStoredMonthlyStrategies()["2025-01"].horizonYears,
+        mod.getStoredMonthlyStrategies("Romain")["2025-01"].horizonYears,
       ).toBe(21);
+      // La copie reste propre au profil : Sophie ne voit rien.
+      expect(mod.getStoredMonthlyStrategies("Sophie")).toEqual({});
     });
   });
 
@@ -1108,7 +1136,9 @@ describe("savingsStorage", () => {
         JSON.parse(localStorage.getItem("savings_strategy_Romain") || "{}")
           .horizonYears,
       ).toBe(9);
-      expect(mod.getStoredMonthlyStrategies()["2025-01"].horizonYears).toBe(9);
+      expect(
+        mod.getStoredMonthlyStrategies("Romain")["2025-01"].horizonYears,
+      ).toBe(9);
       expect(listener).toHaveBeenCalledTimes(2);
       window.removeEventListener("savings_strategy_updated", listener);
     });
@@ -1125,6 +1155,78 @@ describe("savingsStorage", () => {
         (call) => call[1]?.method === "POST",
       );
       expect(postCalls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("ne laisse pas une version serveur ancienne écraser une modification locale en échec (SEC-02)", async () => {
+      const local = makeStrategy({ horizonYears: 11 });
+      const serverOld = makeStrategy({ horizonYears: 3 });
+      fetchMock.mockRejectedValue(new Error("offline"));
+      mod.saveSavingsStrategy("Romain", local);
+      await mod.flushSavingsWrites();
+      expect(localStorage.getItem("mage_savings_strategy_dirty_Romain")).toBeTruthy();
+
+      let pushedStrategy: any = null;
+      fetchMock.mockReset();
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ strategy: serverOld }))
+        .mockImplementationOnce((_url: string, init?: RequestInit) => {
+          pushedStrategy = JSON.parse(String(init?.body)).strategy;
+          return Promise.resolve(jsonResponse({}, true));
+        })
+        .mockResolvedValueOnce(jsonResponse({ strategies: {} }))
+      await mod.syncSavingsWithDatabase("Romain");
+      expect(
+        JSON.parse(localStorage.getItem("savings_strategy_Romain") || "{}")
+          .horizonYears,
+      ).toBe(11);
+      expect(pushedStrategy.horizonYears).toBe(11);
+      expect(localStorage.getItem("mage_savings_strategy_dirty_Romain")).toBeNull();
+    });
+
+    it("après un push réussi, la version serveur plus récente gagne", async () => {
+      const local = makeStrategy({ horizonYears: 8 });
+      fetchMock.mockResolvedValue(jsonResponse({}, true));
+      mod.saveSavingsStrategy("Romain", local);
+      await mod.flushSavingsWrites();
+      expect(localStorage.getItem("mage_savings_strategy_dirty_Romain")).toBeNull();
+
+      fetchMock.mockReset();
+      fetchMock
+        .mockResolvedValueOnce(
+          jsonResponse({ strategy: makeStrategy({ horizonYears: 12 }) }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ strategies: {} }));
+      await mod.syncSavingsWithDatabase("Romain");
+      expect(
+        JSON.parse(localStorage.getItem("savings_strategy_Romain") || "{}")
+          .horizonYears,
+      ).toBe(12);
+    });
+
+    it("protège les stratégies mensuelles locales en conflit (SEC-02)", async () => {
+      const localMonthly = { "2025-01": makeStrategy({ horizonYears: 15 }) };
+      fetchMock.mockRejectedValue(new Error("offline"));
+      mod.saveStoredMonthlyStrategies(localMonthly, "Romain");
+      await mod.flushSavingsWrites();
+      expect(localStorage.getItem("mage_savings_monthly_dirty_Romain")).toBeTruthy();
+
+      let pushedMonthly: any = null;
+      fetchMock.mockReset();
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ strategy: null }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            strategies: { "2025-01": makeStrategy({ horizonYears: 4 }) },
+          }),
+        )
+        .mockImplementationOnce((_url: string, init?: RequestInit) => {
+          pushedMonthly = JSON.parse(String(init?.body)).strategies;
+          return Promise.resolve(jsonResponse({}, true));
+        });
+      await mod.syncSavingsWithDatabase("Romain");
+      expect(mod.getStoredMonthlyStrategies("Romain")["2025-01"].horizonYears).toBe(15);
+      expect(pushedMonthly["2025-01"].horizonYears).toBe(15);
+      expect(localStorage.getItem("mage_savings_monthly_dirty_Romain")).toBeNull();
     });
 
     it("absorbe une erreur réseau pendant la synchronisation", async () => {

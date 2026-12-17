@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Sidebar from "../../../src/components/Sidebar";
@@ -157,17 +157,55 @@ describe("Sidebar", () => {
     expect(screen.getByText("JP")).toBeInTheDocument();
   });
 
-  it("supprime le profil courant après confirmation", () => {
+  it("supprime le profil courant après confirmation et saisie du mot de passe", async () => {
     const user = defaultUser();
+    user.deleteUser.mockResolvedValue(true);
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const promptSpy = vi
+      .spyOn(window, "prompt")
+      .mockReturnValue("MotDePasse-123!");
     renderSidebar("/", user);
     fireEvent.click(screen.getByText("Romain"));
     fireEvent.click(screen.getByTitle("Supprimer mon profil (Romain)"));
     expect(confirmSpy).toHaveBeenCalledWith(
       expect.stringContaining('supprimer l\'utilisateur "Romain"'),
     );
-    expect(user.deleteUser).toHaveBeenCalledWith("Romain");
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.stringContaining("mot de passe"),
+    );
+    await waitFor(() =>
+      expect(user.deleteUser).toHaveBeenCalledWith(
+        "Romain",
+        "MotDePasse-123!",
+      ),
+    );
     expect(user.requestUserSwitch).not.toHaveBeenCalled();
+  });
+
+  it("ne supprime pas le profil si le mot de passe est annulé", () => {
+    const user = defaultUser();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(window, "prompt").mockReturnValue(null);
+    renderSidebar("/", user);
+    fireEvent.click(screen.getByText("Romain"));
+    fireEvent.click(screen.getByTitle("Supprimer mon profil (Romain)"));
+    expect(user.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("signale un échec de suppression (mot de passe refusé)", async () => {
+    const user = defaultUser();
+    user.deleteUser.mockResolvedValue(false);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(window, "prompt").mockReturnValue("Mauvais-MotDePasse");
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    renderSidebar("/", user);
+    fireEvent.click(screen.getByText("Romain"));
+    fireEvent.click(screen.getByTitle("Supprimer mon profil (Romain)"));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Suppression impossible"),
+      ),
+    );
   });
 
   it("ne supprime pas le profil si la confirmation est annulée", () => {
@@ -179,47 +217,25 @@ describe("Sidebar", () => {
     expect(user.deleteUser).not.toHaveBeenCalled();
   });
 
-  it("ajoute un second utilisateur via la modale", () => {
+  it("n'affiche plus d'ajout libre d'utilisateur dans le menu", () => {
     const user = { ...defaultUser(), availableUsers: ["Romain"] };
     renderSidebar("/", user);
     fireEvent.click(screen.getByText("Romain"));
+    expect(screen.queryByText("Ajouter un utilisateur")).toBeNull();
     expect(
       screen.queryByTitle("Supprimer mon profil (Romain)"),
     ).toBeNull();
-    fireEvent.click(screen.getByText("Ajouter un utilisateur"));
-
-    expect(
-      screen.getByRole("heading", { name: "Ajouter un nouvel utilisateur" }),
-    ).toBeInTheDocument();
-    const addButton = screen.getByRole("button", { name: "Ajouter" });
-    expect(addButton).toBeDisabled();
-
-    const input = screen.getByPlaceholderText("Nom de l'utilisateur");
-    fireEvent.change(input, { target: { value: "  Léa  " } });
-    expect(addButton).toBeEnabled();
-    fireEvent.click(addButton);
-    expect(user.addUser).toHaveBeenCalledWith("Léa");
-    expect(
-      screen.queryByRole("heading", { name: "Ajouter un nouvel utilisateur" }),
-    ).toBeNull();
   });
 
-  it("valide l'ajout d'utilisateur avec Entrée et annule la modale", () => {
-    const user = { ...defaultUser(), availableUsers: ["Romain"] };
+  it("affiche le nom affiché du compte actif quand il diffère de l'identifiant", () => {
+    const user = {
+      ...defaultUser(),
+      currentUser: "camille",
+      currentDisplayName: "Camille Martin",
+      availableUsers: ["camille", "Romain"],
+    };
     renderSidebar("/", user);
-    fireEvent.click(screen.getByText("Romain"));
-    fireEvent.click(screen.getByText("Ajouter un utilisateur"));
-    const input = screen.getByPlaceholderText("Nom de l'utilisateur");
-
-    fireEvent.change(input, { target: { value: "Léa" } });
-    fireEvent.keyPress(input, { key: "Enter", code: "Enter", charCode: 13 });
-    expect(user.addUser).toHaveBeenCalledWith("Léa");
-
-    fireEvent.click(screen.getByText("Romain"));
-    fireEvent.click(screen.getByText("Ajouter un utilisateur"));
-    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
-    expect(
-      screen.queryByRole("heading", { name: "Ajouter un nouvel utilisateur" }),
-    ).toBeNull();
+    expect(screen.getByText("Camille Martin")).toBeInTheDocument();
+    expect(screen.getByText("camille")).toBeInTheDocument();
   });
 });

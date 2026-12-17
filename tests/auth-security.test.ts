@@ -84,16 +84,26 @@ describe("authService — sécurité des mots de passe", () => {
   });
 });
 
-describe("protection de /auth/setup", () => {
+describe("protection de l'initialisation", () => {
   const token = "un-jeton-de-test-suffisamment-long";
 
-  it("ferme la création de profil en production sans AUTH_SETUP_TOKEN", () => {
+  it("génère un code d'installation quand AUTH_SETUP_TOKEN n'est pas défini", () => {
     const config = resolveSetupAuth({ NODE_ENV: "production" });
-    expect(config.enabled).toBe(false);
+    expect(config.enabled).toBe(true);
     expect(config.required).toBe(true);
+    expect(config.configured).toBe(false);
+    expect(config.valid).toBe(true);
+    expect(config.source).toBe("generated");
+    expect(config.token.length).toBeGreaterThanOrEqual(12);
   });
 
-  it("active la création de profil avec un jeton assez long", () => {
+  it("génère un code différent à chaque démarrage", () => {
+    const first = resolveSetupAuth({ NODE_ENV: "development" });
+    const second = resolveSetupAuth({ NODE_ENV: "development" });
+    expect(first.token).not.toBe(second.token);
+  });
+
+  it("utilise AUTH_SETUP_TOKEN quand il est assez long", () => {
     const config = resolveSetupAuth({
       NODE_ENV: "production",
       AUTH_SETUP_TOKEN: token,
@@ -101,21 +111,20 @@ describe("protection de /auth/setup", () => {
     expect(config.enabled).toBe(true);
     expect(config.required).toBe(true);
     expect(config.valid).toBe(true);
+    expect(config.configured).toBe(true);
+    expect(config.source).toBe("env");
+    expect(config.token).toBe(token);
   });
 
-  it("reste ouverte en développement local sans jeton", () => {
-    const config = resolveSetupAuth({ NODE_ENV: "development" });
-    expect(config.enabled).toBe(true);
-    expect(config.required).toBe(false);
-  });
-
-  it("rejette un jeton trop court", () => {
+  it("signale un jeton trop court et génère un code temporaire", () => {
     const config = resolveSetupAuth({
       NODE_ENV: "production",
       AUTH_SETUP_TOKEN: "court",
     });
     expect(config.valid).toBe(false);
-    expect(config.enabled).toBe(false);
+    expect(config.configured).toBe(true);
+    expect(config.warning).toBeTruthy();
+    expect(config.token.length).toBeGreaterThanOrEqual(12);
     expect(SETUP_TOKEN_MIN_LENGTH).toBeGreaterThan(8);
   });
 

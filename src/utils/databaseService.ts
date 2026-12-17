@@ -194,10 +194,18 @@ class DatabaseService {
   }
 
   /** Suppression serveur complète du profil (données, secrets, identifiants). */
-  public async deleteUserProfile(userId: string): Promise<boolean> {
+  public async deleteUserProfile(
+    userId: string,
+    password: string,
+  ): Promise<boolean> {
     const response = await fetch(
       `${this.apiBase}/mage/users/${encodeURIComponent(userId)}`,
-      { method: "DELETE", credentials: "include" },
+      {
+        method: "DELETE",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      },
     );
     return response.ok;
   }

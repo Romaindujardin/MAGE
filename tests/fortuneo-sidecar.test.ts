@@ -402,6 +402,144 @@ describe("Fortuneo Sidecar Service", () => {
     }
   });
 
+  it("conserve solde et liquidités quand le solde est absent (DATA-16)", () => {
+    const connection = repository.createConnector(USER, {
+      provider: FORTUNEO_PROVIDER,
+      label: "Fortuneo (Sidecar)",
+      status: "active",
+      aspspName: "Fortuneo",
+    });
+    const initial = fortuneoExport();
+    const initialPea = initial.accounts.find(
+      (entry: any) => entry.id === "fortuneo-pea-1",
+    );
+    if (!initialPea) throw new Error("PEA Fortuneo absent du fixture");
+    initialPea.balance = 1700;
+    applyFortuneoExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: initial,
+    });
+    const peaBefore = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "PEA Fortuneo");
+    expect(peaBefore.balance).toBe(1700);
+    expect(peaBefore.cashBalance).toBe(100);
+    const snapshotsBefore = repository.listSnapshots(peaBefore.id, USER).length;
+
+    const missing = fortuneoExport();
+    const missingPea = missing.accounts.find(
+      (entry: any) => entry.id === "fortuneo-pea-1",
+    );
+    if (!missingPea) throw new Error("PEA Fortuneo absent du fixture");
+    delete (missingPea as any).balance;
+    const result = applyFortuneoExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: missing,
+    });
+
+    const peaAfter = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "PEA Fortuneo");
+    expect(peaAfter.balance).toBe(1700);
+    expect(peaAfter.cashBalance).toBe(100);
+    expect(peaAfter.metadata.balanceStale).toBe(true);
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({ code: "BALANCE_MISSING" }),
+    );
+    expect(result.connection.metadata.lastSyncStatus).toBe("partial");
+    expect(repository.listSnapshots(peaAfter.id, USER)).toHaveLength(
+      snapshotsBefore,
+    );
+  });
+
+  it("ne calcule pas de liquidités pour un compte courant sans positions", () => {
+    const connection = repository.createConnector(USER, {
+      provider: FORTUNEO_PROVIDER,
+      label: "Fortuneo (Sidecar)",
+      status: "active",
+      aspspName: "Fortuneo",
+    });
+    applyFortuneoExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: fortuneoExport(),
+    });
+    const checking = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "Compte de chèques Fortuneo");
+    expect(checking.balance).toBe(950.25);
+    expect(checking.cashBalance).toBeNull();
+  });
+
+  it("recalcule les liquidités quand la liste des positions devient vide", () => {
+    const connection = repository.createConnector(USER, {
+      provider: FORTUNEO_PROVIDER,
+      label: "Fortuneo (Sidecar)",
+      status: "active",
+      aspspName: "Fortuneo",
+    });
+    applyFortuneoExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: fortuneoExport(),
+    });
+    const sold = fortuneoExport();
+    const soldPea = sold.accounts.find(
+      (entry: any) => entry.id === "fortuneo-pea-1",
+    );
+    if (!soldPea) throw new Error("PEA Fortuneo absent du fixture");
+    soldPea.positions = [];
+    applyFortuneoExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: sold,
+    });
+    const pea = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "PEA Fortuneo");
+    expect(pea.balance).toBe(1600);
+    expect(pea.cashBalance).toBe(1600);
+  });
+
+  it("signale CASH_INCONSISTENT sans liquidités négatives (DATA-16)", () => {
+    const connection = repository.createConnector(USER, {
+      provider: FORTUNEO_PROVIDER,
+      label: "Fortuneo (Sidecar)",
+      status: "active",
+      aspspName: "Fortuneo",
+    });
+    const payload = fortuneoExport();
+    const pea = payload.accounts.find(
+      (entry: any) => entry.id === "fortuneo-pea-1",
+    );
+    if (!pea) throw new Error("PEA Fortuneo absent du fixture");
+    // Positions valorisées 1600 € pour un solde annoncé de 1000 €.
+    pea.balance = 1000;
+    const result = applyFortuneoExport({
+      repository,
+      userId: USER,
+      connection,
+      payload,
+    });
+
+    const updatedPea = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "PEA Fortuneo");
+    expect(updatedPea.balance).toBe(1000);
+    expect(updatedPea.cashBalance).toBe(0);
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({ code: "CASH_INCONSISTENT" }),
+    );
+    expect(result.connection.metadata.lastSyncStatus).toBe("partial");
+  });
+
   it("archive les comptes absents d'un export complet", () => {
     const connection = repository.createConnector(USER, {
       provider: FORTUNEO_PROVIDER,

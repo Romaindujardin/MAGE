@@ -278,8 +278,55 @@ describe("BNP Sidecar Service", () => {
     });
 
     expect(result.accountsSynced).toBe(1);
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({ code: "BALANCE_MISSING" }),
+    );
+    expect(result.connection.metadata.lastSyncStatus).toBe("partial");
     const account = repository.listAccounts(USER)[0];
     expect(repository.listSnapshots(account.id, USER)).toEqual([]);
+  });
+
+  it("conserve le solde précédent quand un export ultérieur omet le solde", () => {
+    const connection = repository.createConnector(USER, {
+      provider: BNP_PROVIDER,
+      label: "BNP Paribas (Sidecar)",
+      status: "active",
+      aspspName: "BNP Paribas",
+    });
+    applyBnpExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: bnpExport(),
+    });
+    const before = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "Compte de chèques");
+    const snapshotsBefore = repository.listSnapshots(before.id, USER).length;
+
+    const stale = bnpExport();
+    stale.accounts = stale.accounts.slice(0, 1);
+    delete (stale.accounts[0] as any).balance;
+    delete (stale.accounts[0] as any).availableBalance;
+    const result = applyBnpExport({
+      repository,
+      userId: USER,
+      connection,
+      payload: stale,
+    });
+
+    const after = repository
+      .listAccounts(USER)
+      .find((entry: any) => entry.name === "Compte de chèques");
+    expect(after.balance).toBe(1520.5);
+    expect(after.metadata.balanceStale).toBe(true);
+    expect(result.errors).toContainEqual(
+      expect.objectContaining({ code: "BALANCE_MISSING" }),
+    );
+    expect(result.connection.metadata.lastSyncStatus).toBe("partial");
+    expect(repository.listSnapshots(after.id, USER)).toHaveLength(
+      snapshotsBefore,
+    );
   });
 
   it("archive les comptes absents d'un export complet", () => {

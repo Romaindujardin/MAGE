@@ -263,6 +263,26 @@ describe("userSettings", () => {
     expect(warnSpy).toHaveBeenCalled();
   });
 
+  it("ne lance aucune synchronisation automatique au chargement et exige un profil", async () => {
+    vi.resetModules();
+    fetchMock.mockReset();
+    localStorage.setItem("mage_current_user", "Sophie");
+    const fresh = await import("../../../src/utils/userSettings");
+    vi.advanceTimersByTime(500);
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(fresh.syncUserSettingsWithDatabase("")).rejects.toThrow(
+      /Profil requis/,
+    );
+    await expect(fresh.fetchUserSettingsFromDatabase("")).rejects.toThrow(
+      /Profil requis/,
+    );
+    await expect(
+      fresh.pushUserSettingsToDatabase("", fresh.getUserSettings("Romain")),
+    ).rejects.toThrow(/Profil requis/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("synchronise dans le bon sens selon la présence de données locales", async () => {
     localStorage.setItem(
       "user_settings_Romain",

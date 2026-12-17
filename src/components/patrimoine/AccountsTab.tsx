@@ -234,8 +234,8 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
 
   React.useEffect(() => {
     const loadTricount = () => {
-      setTricountExpenses(getStoredExpenses());
-      setTricountIncomes(getStoredIncomes());
+      setTricountExpenses(getStoredExpenses(effectiveUserId));
+      setTricountIncomes(getStoredIncomes(effectiveUserId));
     };
     syncTricountWithDatabase(effectiveUserId).then(() => {
       loadTricount();
@@ -495,7 +495,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
     }
 
     const m = tricountForm.month.trim() || t.date.slice(0, 7);
-    const strategy = getSavingsStrategy(userId);
+    const strategy = getSavingsStrategy(effectiveUserId);
     const pocket = strategy.pockets.find((p) => p.id === tricountForm.pocketId);
     const subItem = pocket?.subItems?.find((s) => s.id === tricountForm.subPocketId);
 
@@ -506,7 +506,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
           : `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
       if (matchedTricountItem && "payerPersonId" in matchedTricountItem) {
-        deleteExpense(matchedTricountItem.id);
+        void deleteExpense(matchedTricountItem.id, effectiveUserId);
       }
 
       const income: TricountIncome = {
@@ -523,7 +523,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
         createdAt: matchedTricountItem?.createdAt || Date.now(),
       };
 
-      addOrUpdateIncome(income);
+      addOrUpdateIncome(income, effectiveUserId);
       notify("success", `Revenu de ${formatEur(amt)} enregistré dans le Budget (${m}) !`);
     } else {
       const expenseId =
@@ -532,7 +532,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
           : `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
       if (matchedTricountItem && !("payerPersonId" in matchedTricountItem)) {
-        deleteIncome(matchedTricountItem.id);
+        void deleteIncome(matchedTricountItem.id, effectiveUserId);
       }
 
       const expense: TricountExpense = {
@@ -555,27 +555,27 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
         createdAt: matchedTricountItem?.createdAt || Date.now(),
       };
 
-      addOrUpdateExpense(expense);
+      addOrUpdateExpense(expense, effectiveUserId);
       notify(
         "success",
         `${tricountForm.type === "placement" ? "Placement" : "Dépense"} de ${formatEur(amt)} ajouté(e) au Tricount (${m}) !`,
       );
     }
 
-    setTricountExpenses(getStoredExpenses());
-    setTricountIncomes(getStoredIncomes());
+    setTricountExpenses(getStoredExpenses(effectiveUserId));
+    setTricountIncomes(getStoredIncomes(effectiveUserId));
     setTricountModalOpen(false);
   };
 
   const handleDeleteTricountItem = () => {
     if (!matchedTricountItem) return;
     if ("payerPersonId" in matchedTricountItem) {
-      deleteExpense(matchedTricountItem.id);
+      void deleteExpense(matchedTricountItem.id, effectiveUserId);
     } else {
-      deleteIncome(matchedTricountItem.id);
+      void deleteIncome(matchedTricountItem.id, effectiveUserId);
     }
-    setTricountExpenses(getStoredExpenses());
-    setTricountIncomes(getStoredIncomes());
+    setTricountExpenses(getStoredExpenses(effectiveUserId));
+    setTricountIncomes(getStoredIncomes(effectiveUserId));
     setTricountModalOpen(false);
     notify("success", "Opération retirée du Tricount.");
   };
@@ -834,6 +834,8 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
             const hasHoldings = accountHoldings.length > 0;
             const isInvestment = INVESTMENT_ACCOUNT_TYPES.has(account.type) || hasHoldings;
             const isBankChecking = account.type === "CHECKING";
+            // Seul le propriétaire direct peut modifier le compte (SEC-01).
+            const isOwner = !account.userId || account.userId === effectiveUserId;
             return (
               <Card key={account.id} className="overflow-hidden">
                 <div
@@ -953,7 +955,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                       </div>
                       <div className="flex flex-wrap content-start gap-2">
                         {/* 1. Bouton Positions : pour comptes d'investissement (PEA, CTO, PEE, Crypto) ou tout compte détenant des positions (ex: Assurance-vie Gresham) */}
-                        {isInvestment && (
+                        {isOwner && isInvestment && (
                           <Button
                             size="sm"
                             variant="primary"
@@ -971,7 +973,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                           </Button>
                         )}
 
-                        {(account.connectionId || account.provider === "bourso-sidecar") && !isManaged && (
+                        {isOwner && (account.connectionId || account.provider === "bourso-sidecar") && !isManaged && (
                           <Button
                             size="sm"
                             onClick={() => handleSyncAccount(account)}
@@ -980,18 +982,25 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                             <RefreshCw className="h-3.5 w-3.5" /> Actualiser
                           </Button>
                         )}
-                        {!isManaged && (
+                        {isOwner && !isManaged && (
                           <Button size="sm" onClick={() => startEdit(account)}>
                             <Pencil className="h-3.5 w-3.5" /> Modifier
                           </Button>
                         )}
-                        <Button size="sm" onClick={() => setOwnershipAccount(account)}>
-                          <Users className="h-3.5 w-3.5" /> Parts
-                        </Button>
-                        {!isManaged && (
+                        {isOwner && (
+                          <Button size="sm" onClick={() => setOwnershipAccount(account)}>
+                            <Users className="h-3.5 w-3.5" /> Parts
+                          </Button>
+                        )}
+                        {isOwner && !isManaged && (
                           <Button size="sm" variant="danger" onClick={() => handleDelete(account)}>
                             <Trash2 className="h-3.5 w-3.5" /> Supprimer
                           </Button>
+                        )}
+                        {!isOwner && (
+                          <p className="w-full text-[11px] text-[#6a6a6a]">
+                            Compte partagé en lecture seule : seul le propriétaire peut le modifier.
+                          </p>
                         )}
                         {isRealEstate && (
                           <p className="w-full text-[11px] text-[#6a6a6a]">
@@ -1148,6 +1157,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
 
       <OwnershipModal
         userId={userId}
+        availableOwners={availableUsers}
         account={
           ownershipAccount
             ? accounts.find((item) => item.id === ownershipAccount.id) ?? null
@@ -1657,11 +1667,12 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
 
 const OwnershipModal: React.FC<{
   userId: string;
+  availableOwners: string[];
   account: MageAccount | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
   notify: Notify;
-}> = ({ userId, account, onClose, onSaved, notify }) => {
+}> = ({ userId, availableOwners, account, onClose, onSaved, notify }) => {
   const [shares, setShares] = useState<Array<{ ownerName: string; sharePercent: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1679,6 +1690,13 @@ const OwnershipModal: React.FC<{
 
   if (!account) return null;
   const total = shares.reduce((sum, share) => sum + (Number(share.sharePercent) || 0), 0);
+  const ownerOptions = Array.from(
+    new Set(
+      [...availableOwners, userId, ...shares.map((share) => share.ownerName)]
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  );
 
   return (
     <Modal
@@ -1728,15 +1746,22 @@ const OwnershipModal: React.FC<{
         {shares.map((share, index) => (
           <div key={index} className="flex items-end gap-2">
             <Field label="Propriétaire" className="flex-1">
-              <Input
+              <select
                 value={share.ownerName}
                 onChange={(event) => {
                   const next = [...shares];
                   next[index] = { ...share, ownerName: event.target.value };
                   setShares(next);
                 }}
-                placeholder="Romain, Sophie…"
-              />
+                className="w-full rounded-lg border border-[rgba(255,255,255,0.1)] bg-[#0d0d0d] px-2.5 py-2 text-xs text-[#f5f5f5] outline-none focus:border-[#c8a55e]"
+              >
+                <option value="">Sélectionner un profil…</option>
+                {ownerOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field label="Part (%)" className="w-28">
               <Input
@@ -1762,7 +1787,7 @@ const OwnershipModal: React.FC<{
         <div className="flex items-center justify-between">
           <Button
             size="sm"
-            onClick={() => setShares([...shares, { ownerName: "", sharePercent: "" }])}
+            onClick={() => setShares([...shares, { ownerName: ownerOptions[0] || "", sharePercent: "" }])}
           >
             <Plus className="h-3.5 w-3.5" /> Propriétaire
           </Button>

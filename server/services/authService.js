@@ -72,7 +72,7 @@ export function generateSalt() {
 // Époque de session aléatoire : même si un profil est supprimé puis recréé
 // avec le même nom, un ancien jeton (dont le claim `sv` valait 1) ne peut pas
 // redevenir valide.
-const generateSessionVersion = () => crypto.randomInt(2, 2 ** 31);
+export const generateSessionVersion = () => crypto.randomInt(2, 2 ** 31);
 
 export function compareTimingSafe(testHex, storedHex) {
   if (!testHex || !storedHex || testHex.length !== storedHex.length) {
@@ -109,7 +109,7 @@ export function getUserCredential(db, username) {
   return (
     db
       .prepare(
-        "SELECT username, password_hash, salt, session_version, created_at, updated_at FROM user_credentials WHERE username = ?",
+        "SELECT username, password_hash, salt, session_version, created_at, updated_at, display_name, role, status, created_by FROM user_credentials WHERE username = ?",
       )
       .get(clean) || null
   );
@@ -134,9 +134,9 @@ export function setUserPassword(db, username, password) {
   const now = nowIso();
 
   db.prepare(
-    `INSERT INTO user_credentials (username, password_hash, salt, session_version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(cleanUsername, passwordHash, salt, generateSessionVersion(), now, now);
+    `INSERT INTO user_credentials (username, password_hash, salt, session_version, created_at, updated_at, display_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(cleanUsername, passwordHash, salt, generateSessionVersion(), now, now, cleanUsername);
 
   return { success: true, username: cleanUsername };
 }
@@ -231,8 +231,8 @@ export async function setUserPasswordAsync(db, username, password) {
   const passwordHash = await hashPasswordAsync(password, salt);
   const now = nowIso();
   db.prepare(
-    `INSERT INTO user_credentials (username, password_hash, salt, session_version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO user_credentials (username, password_hash, salt, session_version, created_at, updated_at, display_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     cleanUsername,
     passwordHash,
@@ -240,6 +240,7 @@ export async function setUserPasswordAsync(db, username, password) {
     generateSessionVersion(),
     now,
     now,
+    cleanUsername,
   );
   return { success: true, username: cleanUsername };
 }

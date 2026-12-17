@@ -18,6 +18,7 @@ HOST="${E2E_HOST:-127.0.0.1}"
 PORT="${E2E_PORT:-4317}"
 SETUP_TOKEN="${E2E_SETUP_TOKEN:-e2e-setup-token-0123456789abcdef0123456789abcdef}"
 ADMIN_USER="${E2E_ADMIN_USER:-Romain}"
+ADMIN_PASSWORD="${E2E_DEFAULT_PASSWORD:-E2e-Password-123!}"
 BASE_URL="http://${HOST}:${PORT}"
 
 cd "$ROOT"
@@ -49,7 +50,6 @@ env \
   APP_URL="$BASE_URL" \
   REQUIRE_AUTH=false \
   AUTH_SETUP_TOKEN="$SETUP_TOKEN" \
-  ADMIN_USERS="$ADMIN_USER" \
   DATABASE_PATH="$E2E_DIR/mage-e2e.db" \
   BACKUP_DIR="$E2E_DIR/backups" \
   MAGE_SECRET_KEY=e2e-secret-key-0123456789abcdef0123456789abcdef \
@@ -58,5 +58,16 @@ env \
   TRUST_PROXY=false \
   node "$ROOT/server.js" &
 SERVER_PID=$!
+
+# Attendre le serveur puis effectuer le premier lancement sur la base neuve :
+# le compte administrateur de test est créé via le véritable assistant.
+for _ in $(seq 1 200); do
+  if curl -fsS "$BASE_URL/api/health" >/dev/null 2>&1; then break; fi
+  sleep 0.15
+done
+curl -fsS -X POST "$BASE_URL/api/mage/setup/admin" \
+  -H "Content-Type: application/json" \
+  -H "X-Setup-Token: $SETUP_TOKEN" \
+  -d "{\"username\":\"$ADMIN_USER\",\"displayName\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" >/dev/null
 
 wait "$SERVER_PID"

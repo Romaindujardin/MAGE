@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { openAuthenticatedApp } from "./helpers";
+import {
+  DEFAULT_PASSWORD,
+  openAuthenticatedApp,
+  setupProfileViaApi,
+  uniqueUsername,
+} from "./helpers";
 
 test.describe("Épargne et stratégie", () => {
   test("la page Épargne affiche les indicateurs, graphiques et poches", async ({ browser }) => {
@@ -47,7 +52,15 @@ test.describe("Épargne et stratégie", () => {
   });
 
   test("la stratégie d'épargne permet de sauvegarder le plan et de passer en mode couple", async ({ browser }) => {
-    const { context, page, profile } = await openAuthenticatedApp(browser, { prefix: "strategy" });
+    const { context, page } = await openAuthenticatedApp(browser, { prefix: "strategy" });
+    // Un second compte membre est nécessaire pour activer le mode Couple :
+    // il est créé côté serveur (l'ajout libre depuis le menu a disparu).
+    await setupProfileViaApi(context, {
+      username: uniqueUsername("partenaire"),
+      password: DEFAULT_PASSWORD,
+    });
+    await page.reload();
+    await expect(page.getByRole("navigation")).toBeVisible();
     await page.goto("/strategy");
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
@@ -55,18 +68,6 @@ test.describe("Épargne et stratégie", () => {
 
     await page.getByRole("button", { name: "Sauvegarder le plan" }).click();
     await expect(page.getByText("Plan sauvegardé !")).toBeVisible();
-
-    // Ajoute un second profil local (limité à 2) pour activer le mode Couple.
-    await page
-      .locator("aside")
-      .getByRole("button")
-      .filter({ hasText: profile.username })
-      .first()
-      .click();
-    await page.getByRole("button", { name: "Ajouter un utilisateur" }).click();
-    await page.getByPlaceholder("Nom de l'utilisateur").fill("Sophie");
-    await page.getByRole("button", { name: "Ajouter", exact: true }).click();
-    await expect(page.getByPlaceholder("Nom de l'utilisateur")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Mode Solo" }).click();
     await page.getByRole("button", { name: "Mode Couple" }).click();

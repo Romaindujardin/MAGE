@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   KeyRound,
+  Link2,
   ListChecks,
   Loader2,
   Monitor,
@@ -19,6 +20,7 @@ import {
   enableTotp,
   getApiTokens,
   getAuditLog,
+  getOidcStatus,
   getSessions,
   getTotpStatus,
   revokeApiToken,
@@ -31,6 +33,7 @@ import {
   type TotpStatus,
   type UserSession,
 } from "../services/mageApi";
+import { API_BASE } from "../utils/apiBase";
 
 const SafetyCard: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)] space-y-4">
@@ -106,6 +109,7 @@ const SecuritySettings: React.FC = () => {
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [auditMessage, setAuditMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
 
   const loadTwoFactor = useCallback(async () => {
     try {
@@ -157,6 +161,9 @@ const SecuritySettings: React.FC = () => {
     void loadSessions();
     void loadTokens();
     void loadAudit();
+    void getOidcStatus()
+      .then((status) => setOidcEnabled(Boolean(status.enabled)))
+      .catch(() => setOidcEnabled(false));
   }, [loadTwoFactor, loadSessions, loadTokens, loadAudit]);
 
   const copyText = async (text: string) => {
@@ -634,6 +641,29 @@ const SecuritySettings: React.FC = () => {
           )}
         </div>
       </SafetyCard>
+
+      {oidcEnabled && (
+        <SafetyCard>
+          <div className="flex items-center gap-2">
+            <Link2 className="h-5 w-5 text-[#c8a55e]" />
+            <h2 className="text-lg font-semibold text-[#f5f5f5]">
+              Compte SSO (OIDC)
+            </h2>
+          </div>
+          <p className="text-xs text-[#8a8a8a]">
+            Liez explicitement votre identité SSO à ce profil MAGE. Une connexion
+            SSO ne crée plus de liaison automatique : seule une identité liée
+            depuis ce profil peut ouvrir une session (et la 2FA reste exigée si
+            elle est activée).
+          </p>
+          <a
+            href={`${API_BASE}/oidc/link`}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-[#c8a55e] text-[#0a0a0a] rounded-md hover:bg-[#d4b06a] transition-colors"
+          >
+            <Link2 className="h-3.5 w-3.5" /> Lier mon compte SSO
+          </a>
+        </SafetyCard>
+      )}
 
       <SafetyCard>
         <div className="flex items-center gap-2">

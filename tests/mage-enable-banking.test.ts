@@ -44,6 +44,7 @@ let appBase = "";
 let fakeBase = "";
 let lastSessionCode: string | null = null;
 let lastAuthState: string | null = null;
+let omitBalances = false;
 
 const api = async (
   method: string,
@@ -117,12 +118,14 @@ beforeAll(async () => {
       }
       if (req.method === "GET" && url.pathname === "/accounts/account-1/balances") {
         return send(200, {
-          balances: [
-            {
-              balance_type: "CLBD",
-              balance_amount: { amount: "1234.56", currency: "EUR" },
-            },
-          ],
+          balances: omitBalances
+            ? []
+            : [
+                {
+                  balance_type: "CLBD",
+                  balance_amount: { amount: "1234.56", currency: "EUR" },
+                },
+              ],
         });
       }
       if (
@@ -154,6 +157,14 @@ beforeAll(async () => {
 
   db = new Database(":memory:");
   initializeMageSchema(db);
+  // Le rôle admin vient désormais de la base, plus d'une option de routeur.
+  const { createAccountAsync } = await import("../server/services/accountService.js");
+  await createAccountAsync(db, {
+    username: "ebintegration",
+    password: "EbIntegration-Password-123!",
+    displayName: "EB Integration",
+    role: "admin",
+  });
 
   const app = express();
   app.use(express.json({ limit: "1mb" }));
@@ -168,7 +179,6 @@ beforeAll(async () => {
     createMageRouter({
       db,
       enableBankingBaseUrl: fakeBase,
-      adminUsers: ["ebintegration"],
     }),
   );
   appServer = createServer(app);
@@ -270,6 +280,47 @@ describe("Enable Banking — flux OAuth et synchronisation", () => {
     expect(again.status).toBe(200);
     expect(again.body.transactionsImported).toBe(0);
     expect(again.body.errors).toEqual([]);
+
+    // Solde absent (DATA-05) : jamais remplacé par 0, ancien solde conservé,
+    // anomalie BALANCE_MISSING, run partiel et aucun nouveau snapshot.
+    const snapshotsBefore = (
+      db
+        .prepare("SELECT COUNT(*) AS count FROM balance_snapshots WHERE account_id = ?")
+        .get(accountId) as { count: number }
+    ).count;
+    omitBalances = true;
+    const missingBalance = await api(
+      "POST",
+      `/connections/${connectionId}/sync`,
+      { user_id: user, force: true },
+    );
+    omitBalances = false;
+    expect(missingBalance.status).toBe(200);
+    expect(missingBalance.body.errors).toContainEqual(
+      expect.objectContaining({ code: "BALANCE_MISSING" }),
+    );
+    const preserved = await api("GET", `/overview?user_id=${user}`);
+    expect(preserved.body.accounts[0].balance).toBe(1234.56);
+    const accountRow = db
+      .prepare("SELECT balance, metadata_json FROM accounts WHERE id = ?")
+      .get(accountId) as { balance: number; metadata_json: string };
+    expect(accountRow.balance).toBe(1234.56);
+    expect(JSON.parse(accountRow.metadata_json).balanceStale).toBe(true);
+    expect(
+      (
+        db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM balance_snapshots WHERE account_id = ?",
+          )
+          .get(accountId) as { count: number }
+      ).count,
+    ).toBe(snapshotsBefore);
+    const runs = await api(
+      "GET",
+      `/connections/${connectionId}/runs?user_id=${user}`,
+    );
+    expect(runs.status).toBe(200);
+    expect(runs.body.runs[0].status).toBe("partial");
 
     const disconnected = await api(
       "DELETE",

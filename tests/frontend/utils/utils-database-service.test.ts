@@ -221,15 +221,23 @@ describe("databaseService", () => {
 
   it("supprime un profil et renvoie le statut de la réponse", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({}, true));
-    expect(await databaseService.deleteUserProfile("Jean Pierre")).toBe(true);
+    expect(
+      await databaseService.deleteUserProfile("Jean Pierre", "Secret-123!"),
+    ).toBe(true);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/mage/users/Jean%20Pierre");
-    expect(fetchMock.mock.calls[0][1]).toEqual({
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
       method: "DELETE",
       credentials: "include",
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      password: "Secret-123!",
     });
 
     fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 403));
-    expect(await databaseService.deleteUserProfile("Sophie")).toBe(false);
+    expect(
+      await databaseService.deleteUserProfile("Sophie", "Mauvais-123!"),
+    ).toBe(false);
   });
 
   it("récupère les statistiques et retourne un objet vide en cas d'erreur", async () => {

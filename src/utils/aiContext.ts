@@ -619,7 +619,7 @@ export const buildStrategyContext = (
   const incomes = strategy.incomes || [];
   const pockets = strategy.pockets || [];
   const householdSummary = calculateHouseholdSummary(strategy);
-  const monthSummary = calculateMonthlyBudgetSummary(monthKey, strategy);
+  const monthSummary = calculateMonthlyBudgetSummary(monthKey, strategy, userId);
 
   const referenceIncome =
     getTotalMonthlyIncome(incomes) ||
@@ -739,10 +739,10 @@ export const buildBudgetContext = (
   userId: string,
   monthKey: string = getCurrentMonthKey(),
 ): BudgetContextResult => {
-  const expenses = getExpensesForMonth(monthKey);
-  const incomes = getStoredIncomes().filter((inc) => inc.month === monthKey);
+  const expenses = getExpensesForMonth(monthKey, userId);
+  const incomes = getStoredIncomes(userId).filter((inc) => inc.month === monthKey);
   const strategy = getSavingsStrategy(userId);
-  const summary = calculateMonthlyBudgetSummary(monthKey, strategy);
+  const summary = calculateMonthlyBudgetSummary(monthKey, strategy, userId);
 
   // Les règlements d'équilibre soldent une dette entre les personnes : ils ne
   // sont pas des dépenses réelles et ne doivent pas apparaître dans le contexte
@@ -820,9 +820,9 @@ export interface SavingsRealContextResult {
 }
 
 export const buildSavingsRealContext = (
-  _userId: string,
+  userId: string,
 ): SavingsRealContextResult => {
-  const allExpenses = getStoredExpenses();
+  const allExpenses = getStoredExpenses(userId);
   const placements = allExpenses.filter(
     (e) => e.nature === "placement" || isPlacementPocket(undefined),
   );
@@ -1118,7 +1118,7 @@ export const getAiContextPreview = async (
 
   try {
     const currentMonth = getCurrentMonthKey();
-    const exp = getExpensesForMonth(currentMonth).filter(
+    const exp = getExpensesForMonth(currentMonth, userId).filter(
       (e) => !isSettlementExpense(e),
     );
     const totalExp = exp.reduce((s, e) => s + (e.amount || 0), 0);
@@ -1128,7 +1128,7 @@ export const getAiContextPreview = async (
   }
 
   try {
-    const allExp = getStoredExpenses();
+    const allExp = getStoredExpenses(userId);
     const placements = allExp.filter(
       (e) => e.nature === "placement" || isPlacementPocket(undefined),
     );

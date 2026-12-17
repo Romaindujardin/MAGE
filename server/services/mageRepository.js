@@ -239,6 +239,14 @@ export class MageRepository {
     return mapAccount(row);
   }
 
+  /** Compte dont userId est le propriétaire direct (pas un simple co-propriétaire). */
+  getOwnedAccount(id, userId) {
+    const row = this.db
+      .prepare("SELECT * FROM accounts WHERE id = ? AND user_id = ?")
+      .get(id, userId);
+    return mapAccount(row);
+  }
+
   findAccountByExternalId(provider, externalId, userId) {
     if (!externalId) return null;
     const row = this.db
@@ -310,16 +318,16 @@ export class MageRepository {
         values.push(patch[key] == null ? null : round2(patch[key]));
       } else values.push(patch[key] ?? null);
     }
-    if (fields.length === 0) return this.getAccount(id, userId);
+    if (fields.length === 0) return this.getOwnedAccount(id, userId);
     fields.push("updated_at = ?");
-    values.push(nowIso(), id, userId, id, userId);
+    values.push(nowIso(), id, userId);
     this.db
       .prepare(
         `UPDATE accounts SET ${fields.join(", ")}
-         WHERE id = ? AND (user_id = ? OR EXISTS (SELECT 1 FROM account_ownerships WHERE account_id = ? AND owner_name = ? AND share_percent > 0))`,
+         WHERE id = ? AND user_id = ?`,
       )
       .run(...values);
-    return this.getAccount(id, userId);
+    return this.getOwnedAccount(id, userId);
   }
 
   upsertSyncedAccount(userId, data) {
@@ -789,6 +797,8 @@ export class MageRepository {
   }
 
   upsertHolding(userId, accountId, data) {
+    // Seul le propriétaire du compte peut écrire des positions.
+    if (!this.getOwnedAccount(accountId, userId)) return null;
     let existing = null;
     if (data.ticker) {
       existing = this.db
@@ -817,11 +827,8 @@ export class MageRepository {
         .prepare(
           `UPDATE holdings SET isin = ?, ticker = ?, name = ?, quantity = ?, cost_basis = ?,
            price = ?, currency = ?, last_price_at = ?, metadata_json = ?, updated_at = ?
-           WHERE id = ? AND (
-             user_id = ? OR account_id IN (
-               SELECT account_id FROM account_ownerships
-               WHERE owner_name = ? AND share_percent > 0
-             )
+           WHERE id = ? AND EXISTS (
+             SELECT 1 FROM accounts a WHERE a.id = holdings.account_id AND a.user_id = ?
            )`,
         )
         .run(
@@ -836,7 +843,6 @@ export class MageRepository {
           toJson(data.metadata || parseJson(existing.metadata_json, {})),
           now,
           existing.id,
-          userId,
           userId,
         );
       return mapHolding(
@@ -874,7 +880,11 @@ export class MageRepository {
   deleteHolding(id, accountId, userId) {
     return (
       this.db
-        .prepare("DELETE FROM holdings WHERE id = ? AND account_id = ? AND user_id = ?")
+        .prepare(
+          `DELETE FROM holdings
+            WHERE id = ? AND account_id = ?
+              AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = holdings.account_id AND a.user_id = ?)`,
+        )
         .run(id, accountId, userId).changes > 0
     );
   }
@@ -891,15 +901,12 @@ export class MageRepository {
     if ("metadata" in data) { fields.push("metadata_json = ?"); values.push(toJson(data.metadata)); }
     if (fields.length === 0) return;
     fields.push("updated_at = ?");
-    values.push(nowIso(), id, userId, userId);
+    values.push(nowIso(), id, userId);
     this.db
       .prepare(
         `UPDATE holdings SET ${fields.join(", ")}
-         WHERE id = ? AND (
-           user_id = ? OR account_id IN (
-             SELECT account_id FROM account_ownerships
-             WHERE owner_name = ? AND share_percent > 0
-           )
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM accounts a WHERE a.id = holdings.account_id AND a.user_id = ?
          )`,
       )
       .run(...values);
@@ -911,26 +918,20 @@ export class MageRepository {
       this.db
         .prepare(
           `UPDATE holdings SET price = ?, last_price_at = ?, metadata_json = ?, updated_at = ?
-           WHERE id = ? AND (
-             user_id = ? OR account_id IN (
-               SELECT account_id FROM account_ownerships
-               WHERE owner_name = ? AND share_percent > 0
-             )
+           WHERE id = ? AND EXISTS (
+             SELECT 1 FROM accounts a WHERE a.id = holdings.account_id AND a.user_id = ?
            )`,
         )
-        .run(price, lastPriceAt, toJson(metadata), nowIso(), id, userId, userId);
+        .run(price, lastPriceAt, toJson(metadata), nowIso(), id, userId);
     } else {
       this.db
         .prepare(
           `UPDATE holdings SET price = ?, last_price_at = ?, updated_at = ?
-           WHERE id = ? AND (
-             user_id = ? OR account_id IN (
-               SELECT account_id FROM account_ownerships
-               WHERE owner_name = ? AND share_percent > 0
-             )
+           WHERE id = ? AND EXISTS (
+             SELECT 1 FROM accounts a WHERE a.id = holdings.account_id AND a.user_id = ?
            )`,
         )
-        .run(price, lastPriceAt, nowIso(), id, userId, userId);
+        .run(price, lastPriceAt, nowIso(), id, userId);
     }
   }
 
@@ -1478,7 +1479,7 @@ export class MageRepository {
   }
 
   replaceOwnerships(accountId, userId, shares) {
-    const account = this.getAccount(accountId, userId);
+    const account = this.getOwnedAccount(accountId, userId);
     if (!account) return null;
     const replace = this.db.transaction(() => {
       this.db

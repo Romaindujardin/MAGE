@@ -10,6 +10,7 @@ import { createMageRouter } from "./server/routes/mage.js";
 import { createMcpRouter } from "./server/routes/mcp.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
+import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
 import {
   rejectUserMismatch,
   requireSession,
@@ -20,6 +21,7 @@ import {
   resolveSetupAuth,
   SETUP_TOKEN_MIN_LENGTH,
 } from "./server/lib/setupAuth.js";
+import { needsSetup } from "./server/services/accountService.js";
 import {
   getUserSecret,
   migrateLegacyUserSecrets,
@@ -131,29 +133,19 @@ if (!authEnabled && process.env.NODE_ENV === "production") {
   );
 }
 
-// Création de profil : fermée par défaut en production, ouverte par
-// AUTH_SETUP_TOKEN. En développement local sans jeton, elle reste ouverte.
+// Initialisation : un code d'installation est toujours requis pour créer le
+// premier compte administrateur et pour la création de comptes par
+// l'opérateur. AUTH_SETUP_TOKEN est utilisé s'il est assez long ; sinon un
+// code aléatoire est généré et affiché au démarrage dans les journaux.
 const SETUP_AUTH = resolveSetupAuth();
 if (SETUP_AUTH.configured && !SETUP_AUTH.valid) {
-  console.error(
-    `❌ AUTH_SETUP_TOKEN doit comporter au moins ${SETUP_TOKEN_MIN_LENGTH} caractères.`,
-  );
-  if (process.env.NODE_ENV === "production") process.exit(1);
-}
-if (!SETUP_AUTH.enabled && process.env.NODE_ENV === "production") {
   console.warn(
-    "⚠️  Création de profil désactivée : définissez AUTH_SETUP_TOKEN " +
-      "(openssl rand -hex 24) puis redémarrez, ou pré-créez les identifiants.",
+    `⚠️  AUTH_SETUP_TOKEN doit comporter au moins ${SETUP_TOKEN_MIN_LENGTH} caractères. ` +
+      "Un code d'installation temporaire a été généré pour ce démarrage.",
   );
 }
-if (
-  !SETUP_AUTH.configured &&
-  process.env.NODE_ENV !== "production" &&
-  process.env.NODE_ENV !== "test"
-) {
-  console.warn(
-    "⚠️  AUTH_SETUP_TOKEN non défini : /auth/setup est ouvert en développement local.",
-  );
+if (SETUP_AUTH.warning && (!SETUP_AUTH.configured || SETUP_AUTH.valid)) {
+  console.warn(`⚠️  ${SETUP_AUTH.warning}`);
 }
 if (process.env.NODE_ENV === "production" && !process.env.APP_URL) {
   console.warn(
@@ -180,14 +172,7 @@ const safeEqual = (left, right) => {
 
 if (authEnabled) {
   app.use((req, res, next) => {
-    if (req.method === "OPTIONS") return next();
-    if (
-      req.path === "/api/health" ||
-      req.path === "/healthz" ||
-      req.path === "/api/csp-report"
-    ) {
-      return next();
-    }
+    if (isBasicAuthExempt(req)) return next();
 
     const header = String(req.headers.authorization || "");
     if (!header.startsWith("Basic ")) {
@@ -274,11 +259,14 @@ initializeMageSchema(dbManager.getDatabase());
 // d'authentification, le callback bancaire (navigation OAuth) et la santé.
 const PUBLIC_AUTH_PATHS = new Set([
   "/api/mage/auth/status",
+  "/api/mage/auth/accounts",
   "/api/mage/auth/setup",
   "/api/mage/auth/verify",
   "/api/mage/auth/mfa/verify",
   "/api/mage/auth/me",
   "/api/mage/auth/logout",
+  "/api/mage/setup/status",
+  "/api/mage/setup/admin",
   "/api/mage/auth/oidc/login",
   "/api/mage/auth/oidc/callback",
   "/api/oidc/status",
@@ -298,9 +286,15 @@ const PUBLIC_AUTH_PATHS = new Set([
 // `/api/test` n'est pas public et exige une session.
 const normalizedRequestPath = (req) => String(req.path || "").toLowerCase();
 
+const SETUP_PUBLIC_PATHS = new Set([
+  "/api/mage/setup/status",
+  "/api/mage/setup/admin",
+]);
+
 const isPublicApiRequest = (req) => {
   const pathname = normalizedRequestPath(req);
   if (pathname === "/api/health" || pathname === "/api/csp-report") return true;
+  if (pathname.startsWith("/api/health/") || pathname === "/healthz") return true;
   if (PUBLIC_AUTH_PATHS.has(pathname)) return true;
   if (pathname.startsWith("/.well-known/")) return true;
   if (
@@ -311,6 +305,22 @@ const isPublicApiRequest = (req) => {
   }
   return false;
 };
+
+// Avant la création du premier compte, seules les routes d'initialisation et
+// de santé répondent. Toute autre route API renvoie 503 SETUP_REQUIRED.
+app.use((req, res, next) => {
+  if (req.method === "OPTIONS") return next();
+  const pathname = normalizedRequestPath(req);
+  if (!pathname.startsWith("/api/")) return next();
+  if (!needsSetup(dbManager.getDatabase())) return next();
+  if (pathname === "/api/health" || pathname === "/api/csp-report") return next();
+  if (SETUP_PUBLIC_PATHS.has(pathname)) return next();
+  return res.status(503).json({
+    error:
+      "Première initialisation requise : créez le compte administrateur.",
+    code: "SETUP_REQUIRED",
+  });
+});
 
 app.use((req, res, next) => {
   // Attache la session même sur les routes publiques (/auth/me, logout…).
@@ -804,7 +814,8 @@ app.get("/api/database/tricount/data", (req, res) => {
     const expenses = dbManager.getAllTricountExpenses(userId) || [];
     const incomes = dbManager.getAllTricountIncomes(userId) || [];
     const configs = dbManager.getAllTricountConfigs(userId) || {};
-    res.json({ expenses, incomes, configs });
+    const tombstones = dbManager.getTricountTombstones(userId);
+    res.json({ expenses, incomes, configs, ...tombstones });
   } catch (error) {
     console.error("Error fetching tricount data:", error);
     res.status(500).json({ error: "Failed to fetch tricount data" });
@@ -814,13 +825,22 @@ app.get("/api/database/tricount/data", (req, res) => {
 // POST /api/database/tricount/sync - Synchroniser les dépenses, revenus et configs
 app.post("/api/database/tricount/sync", (req, res) => {
   try {
-    const { expenses, incomes, configs, userId: rawUserId } = req.body;
+    const {
+      expenses,
+      incomes,
+      configs,
+      deletedExpenseIds,
+      deletedIncomeIds,
+      userId: rawUserId,
+    } = req.body || {};
     const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     let expCount = 0;
     let incCount = 0;
     let confCount = 0;
+    let deletedExpenseCount = 0;
+    let deletedIncomeCount = 0;
 
     const cleanExpenses = Array.isArray(expenses) ? expenses : [];
 
@@ -842,6 +862,23 @@ app.post("/api/database/tricount/sync", (req, res) => {
       }
     }
 
+    // Tombstones : une suppression locale (même hors ligne) gagne toujours
+    // contre une résurrection par un autre appareil.
+    for (const id of Array.isArray(deletedExpenseIds) ? deletedExpenseIds : []) {
+      if (typeof id === "string" && id.trim()) {
+        if (dbManager.deleteTricountExpense(id.trim(), userId)) {
+          deletedExpenseCount++;
+        }
+      }
+    }
+    for (const id of Array.isArray(deletedIncomeIds) ? deletedIncomeIds : []) {
+      if (typeof id === "string" && id.trim()) {
+        if (dbManager.deleteTricountIncome(id.trim(), userId)) {
+          deletedIncomeCount++;
+        }
+      }
+    }
+
     // Sauvegarde de sécurité miroir immédiate sur disque en JSON pour tous les membres du foyer
     const members = dbManager.getHouseholdMembers(userId);
     for (const m of members) {
@@ -857,6 +894,10 @@ app.post("/api/database/tricount/sync", (req, res) => {
       success: true,
       message: "Tricount data synced successfully",
       saved: { expenses: expCount, incomes: incCount, configs: confCount },
+      deleted: {
+        expenses: deletedExpenseCount,
+        incomes: deletedIncomeCount,
+      },
       stats: { expenses: expCount, incomes: incCount, configs: confCount },
     });
   } catch (error) {
@@ -1486,15 +1527,22 @@ app.listen(PORT, HOST, () => {
   console.log(
     `🔐 Authentification applicative: ${authEnabled ? "activée" : "désactivée"}`,
   );
-  console.log(
-    `🧑 Création de profil: ${
-      SETUP_AUTH.enabled
-        ? SETUP_AUTH.required
-          ? "protégée par AUTH_SETUP_TOKEN"
-          : "ouverte (développement local)"
-        : "désactivée"
-    }`,
-  );
+  if (needsSetup(dbManager.getDatabase())) {
+    console.log(
+      "🧑 Première initialisation : ouvrez l'application et créez le compte administrateur.",
+    );
+    if (SETUP_AUTH.source === "env") {
+      console.log("🔑 Code d'installation : défini par AUTH_SETUP_TOKEN.");
+    } else if (SETUP_AUTH.token) {
+      console.log(`🔑 Code d'installation : ${SETUP_AUTH.token}`);
+    } else if (!SETUP_AUTH.valid) {
+      console.log(
+        `❌ Initialisation impossible : AUTH_SETUP_TOKEN doit comporter au moins ${SETUP_TOKEN_MIN_LENGTH} caractères.`,
+      );
+    }
+  } else {
+    console.log("🧑 Comptes : initialisation terminée.");
+  }
   console.log(
     `🔒 CORS: origines locales${configuredOrigins.length ? ` + ${configuredOrigins.join(", ")}` : ""}`,
   );

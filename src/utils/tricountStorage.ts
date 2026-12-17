@@ -19,6 +19,7 @@ import {
   calculateHouseholdSummary,
 } from "./savingsStorage";
 import { API_BASE as ROOT_API_BASE } from "./apiBase";
+import { createWriteQueue, requireProfile } from "./profileStorage";
 import {
   allocateCents,
   fromCents,
@@ -155,12 +156,128 @@ export const isSettlementPocket = (
 const STORAGE_KEY_EXPENSES = "mage_tricount_expenses";
 const STORAGE_KEY_INCOMES = "mage_tricount_incomes";
 const STORAGE_KEY_CONFIGS = "mage_tricount_monthly_configs";
+const STORAGE_KEY_TOMBSTONES = "mage_tricount_tombstones";
 const API_BASE = `${ROOT_API_BASE}/database/tricount`;
 
-export const fetchTricountFromDatabase = async (userId: string = "Romain") => {
+const expensesKey = (userId: string) =>
+  `${STORAGE_KEY_EXPENSES}_${requireProfile(userId, "aux dépenses Tricount")}`;
+const incomesKey = (userId: string) =>
+  `${STORAGE_KEY_INCOMES}_${requireProfile(userId, "aux revenus Tricount")}`;
+const configsKey = (userId: string) =>
+  `${STORAGE_KEY_CONFIGS}_${requireProfile(userId, "aux configurations Tricount")}`;
+const tombstonesKey = (userId: string) =>
+  `${STORAGE_KEY_TOMBSTONES}_${requireProfile(userId, "aux suppressions Tricount")}`;
+
+type TricountTombstones = {
+  expenses: Record<string, number>;
+  incomes: Record<string, number>;
+};
+
+const readTricountTombstones = (profile: string): TricountTombstones => {
+  if (typeof window === "undefined") {
+    return { expenses: {}, incomes: {} };
+  }
+  try {
+    const raw = localStorage.getItem(tombstonesKey(profile));
+    if (!raw) return { expenses: {}, incomes: {} };
+    const parsed = JSON.parse(raw);
+    return {
+      expenses:
+        parsed?.expenses && typeof parsed.expenses === "object"
+          ? parsed.expenses
+          : {},
+      incomes:
+        parsed?.incomes && typeof parsed.incomes === "object"
+          ? parsed.incomes
+          : {},
+    };
+  } catch {
+    return { expenses: {}, incomes: {} };
+  }
+};
+
+const writeTricountTombstones = (
+  profile: string,
+  tombstones: TricountTombstones,
+): void => {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(tombstonesKey(profile), JSON.stringify(tombstones));
+  } catch {
+    // Best-effort : les tombstones ne doivent jamais bloquer une suppression.
+  }
+};
+
+const addTricountTombstone = (
+  profile: string,
+  kind: "expenses" | "incomes",
+  id: string,
+): void => {
+  if (!id) return;
+  const tombstones = readTricountTombstones(profile);
+  tombstones[kind][id] = Date.now();
+  writeTricountTombstones(profile, tombstones);
+};
+
+const removeTombstonesForSavedItems = (
+  profile: string,
+  kind: "expenses" | "incomes",
+  items: Array<{ id?: string }>,
+): void => {
+  const tombstones = readTricountTombstones(profile);
+  let changed = false;
+  for (const item of items) {
+    if (item?.id && tombstones[kind][item.id] != null) {
+      delete tombstones[kind][item.id];
+      changed = true;
+    }
+  }
+  if (changed) writeTricountTombstones(profile, tombstones);
+};
+
+const clearPushedTombstones = (
+  profile: string,
+  kind: "expenses" | "incomes",
+  pushed: Record<string, number>,
+): void => {
+  const tombstones = readTricountTombstones(profile);
+  let changed = false;
+  for (const id of Object.keys(pushed)) {
+    if (tombstones[kind][id] === pushed[id]) {
+      delete tombstones[kind][id];
+      changed = true;
+    }
+  }
+  if (changed) writeTricountTombstones(profile, tombstones);
+};
+
+const enqueueTricountWrite = createWriteQueue();
+export const flushTricountWrites = () => enqueueTricountWrite.flush();
+
+/**
+ * Lit la clé namespacée du profil. Si elle est absente, migre une seule fois
+ * l'ancienne clé globale (données d'avant l'isolation) puis la supprime.
+ */
+const readScopedRaw = (baseKey: string, scopedKey: string): string | null => {
+  if (typeof window === "undefined") return null;
+  const scoped = localStorage.getItem(scopedKey);
+  if (scoped != null) return scoped;
+  const legacy = localStorage.getItem(baseKey);
+  if (legacy == null) return null;
+  try {
+    localStorage.setItem(scopedKey, legacy);
+    localStorage.removeItem(baseKey);
+  } catch {
+    // La migration est best-effort : la lecture continue avec la valeur lue.
+  }
+  return legacy;
+};
+
+export const fetchTricountFromDatabase = async (userId: string) => {
+  const profile = requireProfile(userId, "aux données Tricount");
   try {
     const res = await fetch(
-      `${API_BASE}/data?user_id=${encodeURIComponent(userId)}`,
+      `${API_BASE}/data?user_id=${encodeURIComponent(profile)}`,
       { credentials: "include" },
     );
     if (!res.ok) return null;
@@ -169,6 +286,8 @@ export const fetchTricountFromDatabase = async (userId: string = "Romain") => {
       expenses: TricountExpense[];
       incomes: TricountIncome[];
       configs: Record<string, MonthlyTricountConfig>;
+      deletedExpenseIds?: string[];
+      deletedIncomeIds?: string[];
     };
   } catch (e) {
     console.warn("Could not fetch tricount data from server:", e);
@@ -176,17 +295,32 @@ export const fetchTricountFromDatabase = async (userId: string = "Romain") => {
   }
 };
 
-export const pushTricountToDatabase = async (userId: string = "Romain") => {
+export const pushTricountToDatabase = async (userId: string) => {
+  const profile = requireProfile(userId, "aux données Tricount");
   try {
-    const expenses = getStoredExpenses();
-    const incomes = getStoredIncomes();
-    const configs = getStoredConfigs();
+    const expenses = getStoredExpenses(profile);
+    const incomes = getStoredIncomes(profile);
+    const configs = getStoredConfigs(profile);
+    const tombstones = readTricountTombstones(profile);
+    const deletedExpenseIds = Object.keys(tombstones.expenses);
+    const deletedIncomeIds = Object.keys(tombstones.incomes);
     const res = await fetch(`${API_BASE}/sync`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expenses, incomes, configs, userId }),
+      body: JSON.stringify({
+        expenses,
+        incomes,
+        configs,
+        userId: profile,
+        deletedExpenseIds,
+        deletedIncomeIds,
+      }),
     });
+    if (res.ok) {
+      clearPushedTombstones(profile, "expenses", tombstones.expenses);
+      clearPushedTombstones(profile, "incomes", tombstones.incomes);
+    }
     return res.ok;
   } catch (e) {
     console.warn("Could not push tricount data to server:", e);
@@ -194,37 +328,65 @@ export const pushTricountToDatabase = async (userId: string = "Romain") => {
   }
 };
 
-export const syncTricountWithDatabase = async (userId: string = "Romain") => {
+export const syncTricountWithDatabase = async (userId: string) => {
+  const profile = requireProfile(userId, "aux données Tricount");
   try {
-    const serverData = await fetchTricountFromDatabase(userId);
-    const localExpenses = getStoredExpenses();
-    const localIncomes = getStoredIncomes();
-    const localConfigs = getStoredConfigs();
+    const serverData = await fetchTricountFromDatabase(profile);
+    const localExpenses = getStoredExpenses(profile);
+    const localIncomes = getStoredIncomes(profile);
+    const localConfigs = getStoredConfigs(profile);
 
     if (!serverData) {
       if (localExpenses.length > 0 || localIncomes.length > 0) {
-        pushTricountToDatabase(userId);
+        await enqueueTricountWrite(profile, () =>
+          pushTricountToDatabase(profile),
+        );
       }
       return;
     }
 
-    const serverExpenses = serverData.expenses || [];
-    const serverIncomes = serverData.incomes || [];
+    const localTombstones = readTricountTombstones(profile);
+    const deletedExpenseIds = new Set<string>([
+      ...Object.keys(localTombstones.expenses),
+      ...(Array.isArray(serverData.deletedExpenseIds)
+        ? serverData.deletedExpenseIds
+        : []),
+    ]);
+    const deletedIncomeIds = new Set<string>([
+      ...Object.keys(localTombstones.incomes),
+      ...(Array.isArray(serverData.deletedIncomeIds)
+        ? serverData.deletedIncomeIds
+        : []),
+    ]);
+
+    const serverExpenses = (serverData.expenses || []).filter(
+      (e) => !deletedExpenseIds.has(e.id),
+    );
+    const serverIncomes = (serverData.incomes || []).filter(
+      (i) => !deletedIncomeIds.has(i.id),
+    );
+    const keptLocalExpenses = localExpenses.filter(
+      (e) => !deletedExpenseIds.has(e.id),
+    );
+    const keptLocalIncomes = localIncomes.filter(
+      (i) => !deletedIncomeIds.has(i.id),
+    );
+    const keyExpenses = expensesKey(profile);
+    const keyIncomes = incomesKey(profile);
+    const keyConfigs = configsKey(profile);
 
     let changed = false;
 
-    // 1. Fusion des dépenses : prise en compte des mises à jour serveur (rattachement bancaire)
-    if (localExpenses.length === 0 && serverExpenses.length > 0) {
-      localStorage.setItem(
-        STORAGE_KEY_EXPENSES,
-        JSON.stringify(serverExpenses),
-      );
+    // 1. Fusion des dépenses : mises à jour serveur (rattachement bancaire),
+    // nouveautés serveur, et tombstones (une suppression ne ressuscite pas).
+    if (keptLocalExpenses.length === 0 && serverExpenses.length > 0) {
+      localStorage.setItem(keyExpenses, JSON.stringify(serverExpenses));
       changed = true;
     } else if (serverExpenses.length > 0) {
       const serverMap = new Map(serverExpenses.map((e) => [e.id, e]));
       let expensesUpdated = false;
 
-      const updatedLocal = localExpenses.map((loc) => {
+      const updatedLocal = keptLocalExpenses.map((loc) => {
         const srv = serverMap.get(loc.id);
         if (srv) {
           if (
@@ -244,26 +406,27 @@ export const syncTricountWithDatabase = async (userId: string = "Romain") => {
 
       const existingIds = new Set(updatedLocal.map((e) => e.id));
       const newFromServer = serverExpenses.filter((e) => !existingIds.has(e.id));
+      const removedLocally = keptLocalExpenses.length !== localExpenses.length;
 
-      if (newFromServer.length > 0 || expensesUpdated) {
+      if (newFromServer.length > 0 || expensesUpdated || removedLocally) {
         const merged = [...updatedLocal, ...newFromServer];
-        localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(merged));
+        localStorage.setItem(keyExpenses, JSON.stringify(merged));
         changed = true;
       }
+    } else if (keptLocalExpenses.length !== localExpenses.length) {
+      localStorage.setItem(keyExpenses, JSON.stringify(keptLocalExpenses));
+      changed = true;
     }
 
-    // 2. Fusion des revenus : prise en compte des mises à jour serveur (rattachement bancaire)
-    if (localIncomes.length === 0 && serverIncomes.length > 0) {
-      localStorage.setItem(
-        STORAGE_KEY_INCOMES,
-        JSON.stringify(serverIncomes),
-      );
+    // 2. Fusion des revenus : même logique avec tombstones.
+    if (keptLocalIncomes.length === 0 && serverIncomes.length > 0) {
+      localStorage.setItem(keyIncomes, JSON.stringify(serverIncomes));
       changed = true;
     } else if (serverIncomes.length > 0) {
       const serverIncMap = new Map(serverIncomes.map((i) => [i.id, i]));
       let incomesUpdated = false;
 
-      const updatedLocalInc = localIncomes.map((loc) => {
+      const updatedLocalInc = keptLocalIncomes.map((loc) => {
         const srv = serverIncMap.get(loc.id);
         if (srv) {
           if (
@@ -283,21 +446,22 @@ export const syncTricountWithDatabase = async (userId: string = "Romain") => {
 
       const existingIncIds = new Set(updatedLocalInc.map((i) => i.id));
       const newIncFromServer = serverIncomes.filter((i) => !existingIncIds.has(i.id));
+      const removedLocally = keptLocalIncomes.length !== localIncomes.length;
 
-      if (newIncFromServer.length > 0 || incomesUpdated) {
+      if (newIncFromServer.length > 0 || incomesUpdated || removedLocally) {
         const merged = [...updatedLocalInc, ...newIncFromServer];
-        localStorage.setItem(STORAGE_KEY_INCOMES, JSON.stringify(merged));
+        localStorage.setItem(keyIncomes, JSON.stringify(merged));
         changed = true;
       }
+    } else if (keptLocalIncomes.length !== localIncomes.length) {
+      localStorage.setItem(keyIncomes, JSON.stringify(keptLocalIncomes));
+      changed = true;
     }
 
     // 3. Fusion des configurations
     if (serverData.configs && Object.keys(serverData.configs).length > 0) {
       const mergedConfigs = { ...serverData.configs, ...localConfigs };
-      localStorage.setItem(
-        STORAGE_KEY_CONFIGS,
-        JSON.stringify(mergedConfigs),
-      );
+      localStorage.setItem(keyConfigs, JSON.stringify(mergedConfigs));
       changed = true;
     }
 
@@ -305,21 +469,12 @@ export const syncTricountWithDatabase = async (userId: string = "Romain") => {
       window.dispatchEvent(new Event("tricount_data_updated"));
     }
 
-    // Sauvegarde miroir après fusion pour garantir la parité client-serveur
-    pushTricountToDatabase(userId);
+    // Sauvegarde miroir après fusion, sérialisée avec les autres écritures.
+    await enqueueTricountWrite(profile, () => pushTricountToDatabase(profile));
   } catch (e) {
     console.error("Erreur lors de la synchronisation Tricount:", e);
   }
 };
-
-
-
-if (typeof window !== "undefined") {
-  // Synchronisation initiale automatique avec la base de données
-  setTimeout(() => {
-    syncTricountWithDatabase();
-  }, 50);
-}
 
 export const getCurrentMonthKey = (): string => {
   const now = new Date();
@@ -341,10 +496,11 @@ export const formatMonthLabel = (monthKey: string): string => {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 };
 
-export const getStoredExpenses = (): TricountExpense[] => {
+export const getStoredExpenses = (userId: string): TricountExpense[] => {
   if (typeof window === "undefined") return [];
+  const key = expensesKey(userId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_EXPENSES);
+    const raw = readScopedRaw(STORAGE_KEY_EXPENSES, key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -358,33 +514,52 @@ export const getStoredExpenses = (): TricountExpense[] => {
   return [];
 };
 
-export const saveStoredExpenses = (expenses: TricountExpense[]): void => {
+const writeStoredExpenses = (expenses: TricountExpense[], userId: string): void => {
   if (typeof window === "undefined") return;
+  localStorage.setItem(expensesKey(userId), JSON.stringify(expenses));
+  window.dispatchEvent(new Event("tricount_data_updated"));
+};
+
+export const saveStoredExpenses = (
+  expenses: TricountExpense[],
+  userId: string,
+): void => {
+  if (typeof window === "undefined") return;
+  const profile = requireProfile(userId, "aux dépenses Tricount");
   try {
-    localStorage.setItem(STORAGE_KEY_EXPENSES, JSON.stringify(expenses));
-    window.dispatchEvent(new Event("tricount_data_updated"));
-    pushTricountToDatabase();
+    writeStoredExpenses(expenses, profile);
+    removeTombstonesForSavedItems(profile, "expenses", expenses);
+    void enqueueTricountWrite(profile, () =>
+      pushTricountToDatabase(profile),
+    );
   } catch (e) {
     console.error("Erreur lors de la sauvegarde des dépenses Tricount:", e);
   }
 };
 
-export const getExpensesForMonth = (monthKey: string): TricountExpense[] => {
-  const all = getStoredExpenses();
+export const getExpensesForMonth = (
+  monthKey: string,
+  userId: string,
+): TricountExpense[] => {
+  const all = getStoredExpenses(userId);
   return all
     .filter((e) => e.month === monthKey)
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 };
 
-export const addOrUpdateExpense = (expense: TricountExpense): void => {
-  const all = getStoredExpenses();
+export const addOrUpdateExpense = (
+  expense: TricountExpense,
+  userId: string,
+): void => {
+  const profile = requireProfile(userId, "aux dépenses Tricount");
+  const all = getStoredExpenses(profile);
   const existingIdx = all.findIndex((e) => e.id === expense.id);
   if (existingIdx >= 0) {
     all[existingIdx] = expense;
   } else {
     all.push(expense);
   }
-  saveStoredExpenses(all);
+  saveStoredExpenses(all, profile);
 };
 
 export interface TricountSettlementInput {
@@ -454,24 +629,37 @@ export const buildSettlementExpense = (
   };
 };
 
-export const deleteExpense = (id: string, userId: string = "Romain"): void => {
-  const all = getStoredExpenses();
-  const filtered = all.filter((e) => e.id !== id);
-  saveStoredExpenses(filtered);
+export const deleteExpense = (id: string, userId: string): Promise<void> => {
+  const profile = requireProfile(userId, "aux dépenses Tricount");
   try {
-    fetch(`${API_BASE}/expenses/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId)}`, {
-      method: "DELETE",
-      credentials: "include",
-    }).catch(() => {});
-  } catch {
-    // ignore
+    const all = getStoredExpenses(profile);
+    writeStoredExpenses(
+      all.filter((e) => e.id !== id),
+      profile,
+    );
+  } catch (e) {
+    console.error("Erreur lors de la suppression de la dépense Tricount:", e);
   }
+  addTricountTombstone(profile, "expenses", id);
+  // Sérialisé par profil : DELETE serveur puis POST /sync, jamais en parallèle.
+  return enqueueTricountWrite(profile, async () => {
+    try {
+      await fetch(
+        `${API_BASE}/expenses/${encodeURIComponent(id)}?user_id=${encodeURIComponent(profile)}`,
+        { method: "DELETE", credentials: "include" },
+      );
+    } catch (e) {
+      console.warn("Could not delete tricount expense on server:", e);
+    }
+    await pushTricountToDatabase(profile);
+  });
 };
 
-export const getStoredIncomes = (): TricountIncome[] => {
+export const getStoredIncomes = (userId: string): TricountIncome[] => {
   if (typeof window === "undefined") return [];
+  const key = incomesKey(userId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_INCOMES);
+    const raw = readScopedRaw(STORAGE_KEY_INCOMES, key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -483,47 +671,77 @@ export const getStoredIncomes = (): TricountIncome[] => {
   return [];
 };
 
-export const saveStoredIncomes = (incomes: TricountIncome[]): void => {
+const writeStoredIncomes = (incomes: TricountIncome[], userId: string): void => {
   if (typeof window === "undefined") return;
+  localStorage.setItem(incomesKey(userId), JSON.stringify(incomes));
+  window.dispatchEvent(new Event("tricount_data_updated"));
+};
+
+export const saveStoredIncomes = (
+  incomes: TricountIncome[],
+  userId: string,
+): void => {
+  if (typeof window === "undefined") return;
+  const profile = requireProfile(userId, "aux revenus Tricount");
   try {
-    localStorage.setItem(STORAGE_KEY_INCOMES, JSON.stringify(incomes));
-    window.dispatchEvent(new Event("tricount_data_updated"));
-    pushTricountToDatabase();
+    writeStoredIncomes(incomes, profile);
+    removeTombstonesForSavedItems(profile, "incomes", incomes);
+    void enqueueTricountWrite(profile, () =>
+      pushTricountToDatabase(profile),
+    );
   } catch (e) {
     console.error("Erreur lors de la sauvegarde des revenus:", e);
   }
 };
 
-export const getIncomesForMonth = (monthKey: string): TricountIncome[] => {
-  const all = getStoredIncomes();
+export const getIncomesForMonth = (
+  monthKey: string,
+  userId: string,
+): TricountIncome[] => {
+  const all = getStoredIncomes(userId);
   return all
     .filter((i) => i.month === monthKey)
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 };
 
-export const addOrUpdateIncome = (income: TricountIncome): void => {
-  const all = getStoredIncomes();
+export const addOrUpdateIncome = (
+  income: TricountIncome,
+  userId: string,
+): void => {
+  const profile = requireProfile(userId, "aux revenus Tricount");
+  const all = getStoredIncomes(profile);
   const existingIdx = all.findIndex((i) => i.id === income.id);
   if (existingIdx >= 0) {
     all[existingIdx] = income;
   } else {
     all.push(income);
   }
-  saveStoredIncomes(all);
+  saveStoredIncomes(all, profile);
 };
 
-export const deleteIncome = (id: string, userId: string = "Romain"): void => {
-  const all = getStoredIncomes();
-  const filtered = all.filter((i) => i.id !== id);
-  saveStoredIncomes(filtered);
+export const deleteIncome = (id: string, userId: string): Promise<void> => {
+  const profile = requireProfile(userId, "aux revenus Tricount");
   try {
-    fetch(`${API_BASE}/incomes/${encodeURIComponent(id)}?user_id=${encodeURIComponent(userId)}`, {
-      method: "DELETE",
-      credentials: "include",
-    }).catch(() => {});
-  } catch {
-    // ignore
+    const all = getStoredIncomes(profile);
+    writeStoredIncomes(
+      all.filter((i) => i.id !== id),
+      profile,
+    );
+  } catch (e) {
+    console.error("Erreur lors de la suppression du revenu Tricount:", e);
   }
+  addTricountTombstone(profile, "incomes", id);
+  return enqueueTricountWrite(profile, async () => {
+    try {
+      await fetch(
+        `${API_BASE}/incomes/${encodeURIComponent(id)}?user_id=${encodeURIComponent(profile)}`,
+        { method: "DELETE", credentials: "include" },
+      );
+    } catch (e) {
+      console.warn("Could not delete tricount income on server:", e);
+    }
+    await pushTricountToDatabase(profile);
+  });
 };
 
 const isNumericIndexSuffix = (suffix: string): boolean => /^\d+$/.test(suffix);
@@ -535,9 +753,11 @@ const isNumericIndexSuffix = (suffix: string): boolean => /^\d+$/.test(suffix);
 export const rebindBankRowIdsAfterCsvRowDelete = (
   uploadId: string,
   deletedIndex: number,
-  deletedReference?: string,
+  deletedReference: string | undefined,
+  userId: string,
 ): void => {
   if (!uploadId || !Number.isFinite(deletedIndex)) return;
+  const profile = requireProfile(userId, "aux opérations Tricount");
   const prefix = `${uploadId}:`;
   const deletedRef = (deletedReference || "").trim();
 
@@ -577,19 +797,22 @@ export const rebindBankRowIdsAfterCsvRowDelete = (
     return changed ? next : items;
   };
 
-  const originalExpenses = getStoredExpenses();
+  const originalExpenses = getStoredExpenses(profile);
   const nextExpenses = patch(originalExpenses);
-  if (nextExpenses !== originalExpenses) saveStoredExpenses(nextExpenses);
+  if (nextExpenses !== originalExpenses) saveStoredExpenses(nextExpenses, profile);
 
-  const originalIncomes = getStoredIncomes();
+  const originalIncomes = getStoredIncomes(profile);
   const nextIncomes = patch(originalIncomes);
-  if (nextIncomes !== originalIncomes) saveStoredIncomes(nextIncomes);
+  if (nextIncomes !== originalIncomes) saveStoredIncomes(nextIncomes, profile);
 };
 
-export const getStoredConfigs = (): Record<string, MonthlyTricountConfig> => {
+export const getStoredConfigs = (
+  userId: string,
+): Record<string, MonthlyTricountConfig> => {
   if (typeof window === "undefined") return {};
+  const key = configsKey(userId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_CONFIGS);
+    const raw = readScopedRaw(STORAGE_KEY_CONFIGS, key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) {
@@ -601,14 +824,20 @@ export const getStoredConfigs = (): Record<string, MonthlyTricountConfig> => {
   return {};
 };
 
-export const saveMonthlyConfig = (config: MonthlyTricountConfig): void => {
+export const saveMonthlyConfig = (
+  config: MonthlyTricountConfig,
+  userId: string,
+): void => {
   if (typeof window === "undefined") return;
+  const profile = requireProfile(userId, "aux configurations Tricount");
   try {
-    const configs = getStoredConfigs();
+    const configs = getStoredConfigs(profile);
     configs[config.month] = config;
-    localStorage.setItem(STORAGE_KEY_CONFIGS, JSON.stringify(configs));
+    localStorage.setItem(configsKey(profile), JSON.stringify(configs));
     window.dispatchEvent(new Event("tricount_data_updated"));
-    pushTricountToDatabase();
+    void enqueueTricountWrite(profile, () =>
+      pushTricountToDatabase(profile),
+    );
   } catch (e) {
     console.error("Erreur lors de la sauvegarde de la config Tricount:", e);
   }
@@ -616,20 +845,21 @@ export const saveMonthlyConfig = (config: MonthlyTricountConfig): void => {
 
 export const getMonthlyConfig = (
   monthKey: string,
+  userId: string,
   strategy?: SavingsStrategy,
 ): MonthlyTricountConfig => {
-  const configs = getStoredConfigs();
+  const configs = getStoredConfigs(userId);
   const cfg = configs[monthKey];
   // Si la config existante a encore les anciens montants factices (3200 / 2300) et qu'on a la vraie stratégie
   if (cfg && cfg.p1Income === 3200 && cfg.p2Income === 2300 && strategy) {
-    return applyStrategyToMonth(monthKey, strategy);
+    return applyStrategyToMonth(monthKey, strategy, userId);
   }
   if (cfg) {
     return cfg;
   }
 
   if (strategy) {
-    return applyStrategyToMonth(monthKey, strategy);
+    return applyStrategyToMonth(monthKey, strategy, userId);
   }
 
   return {
@@ -643,7 +873,9 @@ export const getMonthlyConfig = (
 export const applyStrategyToMonth = (
   monthKey: string,
   strategy: SavingsStrategy,
+  userId: string,
 ): MonthlyTricountConfig => {
+  const profile = requireProfile(userId, "aux configurations Tricount");
   const isSolo = strategy.household?.enabled === false;
   const p1Inc = strategy.incomes
     .filter(
@@ -690,7 +922,7 @@ export const applyStrategyToMonth = (
   // Ne ré-écrire que si la config stockée diffère réellement : sans ce
   // garde-fou, un appel effectué pendant le rendu (via getMonthlyConfig)
   // peut boucler lecture → recalcul → écriture → event → re-rendu → relecture.
-  const existing = getStoredConfigs()[monthKey];
+  const existing = getStoredConfigs(profile)[monthKey];
   const unchanged =
     !!existing &&
     existing.p1Income === newConfig.p1Income &&
@@ -698,7 +930,7 @@ export const applyStrategyToMonth = (
     existing.isStrategyApplied === newConfig.isStrategyApplied &&
     existing.targetSavingsRate === newConfig.targetSavingsRate;
 
-  if (!unchanged) saveMonthlyConfig(newConfig);
+  if (!unchanged) saveMonthlyConfig(newConfig, profile);
   return newConfig;
 };
 
@@ -816,10 +1048,12 @@ export const calculateTricountBalance = (
 export const calculateMonthlyBudgetSummary = (
   monthKey: string,
   strategy: SavingsStrategy,
+  userId: string,
 ): MonthlyBudgetSummary => {
-  const expenses = getExpensesForMonth(monthKey);
-  const config = getMonthlyConfig(monthKey, strategy);
-  const monthlyIncomes = getIncomesForMonth(monthKey);
+  const profile = requireProfile(userId, "au budget Tricount");
+  const expenses = getExpensesForMonth(monthKey, profile);
+  const config = getMonthlyConfig(monthKey, profile, strategy);
+  const monthlyIncomes = getIncomesForMonth(monthKey, profile);
 
   const isSolo = strategy.household?.enabled === false;
   let p1IncomeCents = 0n;
@@ -1322,19 +1556,20 @@ export const calculateMonthlyBudgetSummary = (
   };
 };
 
-export const getAvailableMonths = (): string[] => {
+export const getAvailableMonths = (userId: string): string[] => {
+  const profile = requireProfile(userId, "aux mois Tricount");
   const current = getCurrentMonthKey();
   const set = new Set<string>();
 
   // Le mois en cours est toujours inclus
   set.add(current);
 
-  const allExpenses = getStoredExpenses();
+  const allExpenses = getStoredExpenses(profile);
   for (const exp of allExpenses) {
     if (exp.month) set.add(exp.month);
   }
 
-  const allIncomes = getStoredIncomes();
+  const allIncomes = getStoredIncomes(profile);
   for (const inc of allIncomes) {
     if (inc.month) set.add(inc.month);
   }

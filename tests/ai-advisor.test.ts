@@ -8,10 +8,14 @@ import {
   createBankCsvUpload,
   getStoredWallets,
 } from "../src/utils/storage";
-import { saveSavingsStrategy } from "../src/utils/savingsStorage";
+import {
+  flushSavingsWrites,
+  saveSavingsStrategy,
+} from "../src/utils/savingsStorage";
 import {
   addOrUpdateExpense,
   addOrUpdateIncome,
+  flushTricountWrites,
   getCurrentMonthKey,
 } from "../src/utils/tricountStorage";
 import {
@@ -116,7 +120,7 @@ const buildStrategy = (): SavingsStrategy =>
 
 // Le localStorage est vidé avant chaque test : on re-sème la configuration
 // (paramètres + stratégie + réalité du mois), les CSV et le wallet restent en base.
-const seedUser = () => {
+const seedUser = async () => {
   // Profils de l'outil : la normalisation de la stratégie s'aligne sur ces
   // utilisateurs pour nommer les membres du foyer.
   localStorage.setItem("mage_users", JSON.stringify(["Alex", "Camille"]));
@@ -147,48 +151,61 @@ const seedUser = () => {
   saveUserSettings(USER, settings);
   saveSavingsStrategy(USER, buildStrategy());
 
-  addOrUpdateIncome({
-    id: "ai-inc-real-1",
+  addOrUpdateIncome(
+    {
+      id: "ai-inc-real-1",
     month: MONTH,
     date: `${MONTH}-05`,
-    label: "Salaire Alex",
-    amount: 3000,
-    beneficiaryPersonId: "person1",
-  });
-  addOrUpdateIncome({
-    id: "ai-inc-real-2",
+      label: "Salaire Alex",
+      amount: 3000,
+      beneficiaryPersonId: "person1",
+    },
+    USER,
+  );
+  addOrUpdateIncome(
+    {
+      id: "ai-inc-real-2",
     month: MONTH,
     date: `${MONTH}-05`,
-    label: "Salaire Camille",
-    amount: 2000,
-    beneficiaryPersonId: "person2",
-  });
-  addOrUpdateExpense({
-    id: "ai-exp-1",
+      label: "Salaire Camille",
+      amount: 2000,
+      beneficiaryPersonId: "person2",
+    },
+    USER,
+  );
+  addOrUpdateExpense(
+    {
+      id: "ai-exp-1",
     month: MONTH,
     date: `${MONTH}-03`,
-    label: "Courses",
-    amount: 720,
-    payerPersonId: "person1",
-    pocketId: "ai-pocket-2",
-    pocketName: "Courses du foyer",
-    splitMethod: "proportional",
-    nature: "expense",
-    source: "manual",
-  });
-  addOrUpdateExpense({
-    id: "ai-exp-2",
+      label: "Courses",
+      amount: 720,
+      payerPersonId: "person1",
+      pocketId: "ai-pocket-2",
+      pocketName: "Courses du foyer",
+      splitMethod: "proportional",
+      nature: "expense",
+      source: "manual",
+    },
+    USER,
+  );
+  addOrUpdateExpense(
+    {
+      id: "ai-exp-2",
     month: MONTH,
     date: `${MONTH}-04`,
-    label: "Virement livret",
-    amount: 300,
-    payerPersonId: "person1",
-    pocketId: "ai-pocket-1",
-    pocketName: "Livret de précaution",
-    splitMethod: "proportional",
-    nature: "placement",
-    source: "manual",
-  });
+      label: "Virement livret",
+      amount: 300,
+      payerPersonId: "person1",
+      pocketId: "ai-pocket-1",
+      pocketName: "Livret de précaution",
+      splitMethod: "proportional",
+      nature: "placement",
+      source: "manual",
+    },
+    USER,
+  );
+  await Promise.all([flushTricountWrites(), flushSavingsWrites()]);
 };
 
 beforeAll(async () => {
@@ -240,7 +257,7 @@ afterEach(() => {
 
 describe("aiContext — collecte du contexte patrimonial", () => {
   it("rassemble comptes, lignes, crypto, stratégie et poches réelles", async () => {
-    seedUser();
+    await seedUser();
     const { text, meta } = await collectAiContext(
       USER,
       DEFAULT_AI_CONTEXT_SELECTION,
@@ -297,7 +314,7 @@ describe("aiContext — collecte du contexte patrimonial", () => {
   });
 
   it("respecte la sélection (exclusion des comptes et de la stratégie)", async () => {
-    seedUser();
+    await seedUser();
     const { text, meta } = await collectAiContext(
       USER,
       { accounts: false, crypto: true, strategy: false },
@@ -312,7 +329,7 @@ describe("aiContext — collecte du contexte patrimonial", () => {
   });
 
   it("sans aucune donnée jointe, le contexte le signale", async () => {
-    seedUser();
+    await seedUser();
     const { text } = await collectAiContext(
       USER,
       { accounts: false, crypto: false, strategy: false },
@@ -322,7 +339,7 @@ describe("aiContext — collecte du contexte patrimonial", () => {
   });
 
   it("aperçu des données disponibles pour les cartes de sélection", async () => {
-    seedUser();
+    await seedUser();
     const preview = await getAiContextPreview(USER);
     expect(preview.accounts).toBe("2 enveloppe(s) configurée(s)");
     expect(preview.crypto).toContain("1 wallet(s)");
@@ -361,7 +378,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("envoie contexte + historique + question et renvoie la réponse", async () => {
-    seedUser();
+    await seedUser();
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     vi.stubGlobal(
       "fetch",
@@ -422,7 +439,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("signale une réponse tronquée et ignore la réflexion interne", async () => {
-    seedUser();
+    await seedUser();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -459,7 +476,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("remonte une erreur HTTP proprement après la cascade de modèles", async () => {
-    seedUser();
+    await seedUser();
     const calls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -483,7 +500,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("réessaie automatiquement après une surcharge (503) puis réussit", async () => {
-    seedUser();
+    await seedUser();
     const calls: string[] = [];
     let count = 0;
     vi.stubGlobal(
@@ -522,7 +539,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("bascule sur le modèle de repli si la surcharge persiste", async () => {
-    seedUser();
+    await seedUser();
     const calls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -560,7 +577,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("affiche un message clair si la surcharge touche tous les modèles", async () => {
-    seedUser();
+    await seedUser();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("overloaded", { status: 503 })),
@@ -579,7 +596,7 @@ describe("geminiAI — conseiller contextualisé", () => {
   });
 
   it("gère une réponse vide et le blocage sécurité", async () => {
-    seedUser();
+    await seedUser();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -729,7 +746,7 @@ describe("aiTools — outils et simulations financières", () => {
 
 describe("geminiAI — boucle autonome de Function Calling", () => {
   it("exécute un tool call de Gemini puis renvoie la synthèse finale", async () => {
-    seedUser();
+    await seedUser();
     let callIndex = 0;
     const toolEvents: string[] = [];
 
@@ -817,16 +834,16 @@ describe("aiContext — nouveaux modules de vision totale 360°", () => {
     expect(res.loans).toBeGreaterThanOrEqual(0);
   });
 
-  it("buildBudgetContext analyse les dépenses réelles et le reste à vivre", () => {
-    seedUser();
+  it("buildBudgetContext analyse les dépenses réelles et le reste à vivre", async () => {
+    await seedUser();
     const res = buildBudgetContext(USER, MONTH);
     expect(res.text).toContain("Bilan du budget réel");
     expect(res.text).toContain("Revenus réels perçus");
     expect(res.text).toContain("Dépenses réelles courantes");
   });
 
-  it("buildSavingsRealContext suit les placements enregistrés", () => {
-    seedUser();
+  it("buildSavingsRealContext suit les placements enregistrés", async () => {
+    await seedUser();
     const res = buildSavingsRealContext(USER);
     expect(res.text).toContain("versements");
   });
@@ -847,7 +864,7 @@ describe("aiContext — nouveaux modules de vision totale 360°", () => {
   });
 
   it("getAiContextPreview fournit un aperçu pour les 8 modules", async () => {
-    seedUser();
+    await seedUser();
     const preview = await getAiContextPreview(USER);
     expect(preview.accounts).toBeDefined();
     expect(preview.properties_loans).toBeDefined();

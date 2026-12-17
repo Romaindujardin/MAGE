@@ -552,7 +552,9 @@ export class EnableBankingConnector {
       product: details?.product || null,
       iban,
       currency,
-      balance: balance?.amount ?? 0,
+      // Solde inconnu = null (jamais 0) : un solde absent ne doit pas écraser
+      // le solde précédent ni créer un faux point à zéro.
+      balance: balance?.amount ?? null,
       availableBalance: balance?.amount ?? null,
       type: detectAccountType(details),
       raw: details,

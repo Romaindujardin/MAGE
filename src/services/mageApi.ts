@@ -830,25 +830,44 @@ const rootRequest = async <T>(
   return payload as T;
 };
 
+export interface SetupStatus {
+  needsSetup: boolean;
+  setupCodeRequired: boolean;
+}
+
+export const getSetupStatus = () =>
+  request<SetupStatus>("/setup/status");
+
+export const setupAdmin = (payload: {
+  displayName: string;
+  username: string;
+  password: string;
+  setupCode?: string;
+}) =>
+  request<{
+    success: boolean;
+    username: string;
+    displayName: string;
+    role: "admin" | "member";
+  }>("/setup/admin", json(payload));
+
+export interface AccountSummary {
+  username: string;
+  displayName: string;
+  role: "admin" | "member";
+}
+
+export const getAuthAccounts = () =>
+  request<{ accounts: AccountSummary[] }>("/auth/accounts").then((data) =>
+    Array.isArray(data?.accounts) ? data.accounts : [],
+  );
+
 export const getAuthStatus = (username: string) =>
   request<{
     hasPassword: boolean;
     setup: { enabled: boolean; tokenRequired: boolean };
   }>("/auth/status", {
     query: { username },
-  });
-
-export const setupPassword = (
-  username: string,
-  password: string,
-  setupToken?: string,
-  rememberMe = false,
-) =>
-  request<{ success: boolean; username: string }>("/auth/setup", {
-    ...json({ username, password, rememberMe }),
-    ...(setupToken
-      ? { headers: { "X-Setup-Token": setupToken } }
-      : {}),
   });
 
 export type VerifyPasswordResult =
@@ -973,10 +992,10 @@ export const revokeApiToken = (id: string) =>
     method: "DELETE",
   });
 
-export const deleteUserProfile = (username: string) =>
+export const deleteUserProfile = (username: string, password: string) =>
   request<{ success: boolean; username: string; diskFiles: number }>(
     `/users/${encodeURIComponent(username)}`,
-    { method: "DELETE" },
+    { ...json({ password }), method: "DELETE" },
   );
 
 export interface SecretStatus {

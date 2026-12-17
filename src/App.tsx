@@ -12,7 +12,8 @@ import Patrimoine from "./pages/Patrimoine";
 import Market from "./pages/Market";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AuthModal from "./components/AuthModal";
-import { UserProvider } from "./contexts/UserContext";
+import SetupModal from "./components/SetupModal";
+import { UserProvider, useUser } from "./contexts/UserContext";
 import { CurrencyProvider } from "./contexts/CurrencyContext";
 import { initializeCryptoDatabase } from "./utils/cryptoDatabase";
 import { MageLogo, MageWordmark } from "./components/MageBrand";
@@ -67,34 +68,51 @@ function App() {
     <Router>
       <UserProvider>
         <CurrencyProvider>
-          <AuthModal />
-          <div className="min-h-screen bg-[#0a0a0a]">
-            <Sidebar />
-            <main className="main-content">
-              <TopHeader />
-              <div className="max-w-[1400px] mx-auto px-6 py-8">
-                <ErrorBoundary fallbackTitle="Erreur de chargement de la page">
-                  <Routes>
-                    <Route path="/" element={<Dashboard />} />
-                    <Route path="/investments" element={<Navigate to="/patrimoine?tab=crypto" replace />} />
-                    <Route path="/budget" element={<BudgetTricount />} />
-                    <Route path="/strategy" element={<Strategy />} />
-                    <Route path="/savings" element={<Savings />} />
-                    <Route path="/ai-analysis" element={<AIAnalysis />} />
-                    <Route path="/banking" element={<Navigate to="/patrimoine" replace />} />
-                    <Route path="/patrimoine" element={<Patrimoine />} />
-                    <Route path="/market" element={<Market />} />
-                    <Route path="/marche" element={<Navigate to="/market" replace />} />
-                    <Route path="/settings/:username" element={<Settings />} />
-                  </Routes>
-                </ErrorBoundary>
-              </div>
-            </main>
-          </div>
+          <AppShell />
         </CurrencyProvider>
       </UserProvider>
     </Router>
   );
 }
+
+const AppShell = () => {
+  const { setupRequired, isCheckingAuth } = useUser();
+  // Attendre le premier appel serveur avant d'afficher l'interface ou une
+  // modale : évite un flash de l'écran de connexion sur une instance neuve.
+  if (isCheckingAuth) {
+    return <div className="min-h-screen bg-[#0a0a0a]" aria-busy="true" />;
+  }
+  if (setupRequired) {
+    return <SetupModal />;
+  }
+  return (
+    <>
+      <AuthModal />
+      <div className="min-h-screen bg-[#0a0a0a]">
+        <Sidebar />
+        <main className="main-content">
+          <TopHeader />
+          <div className="max-w-[1400px] mx-auto px-6 py-8">
+            <ErrorBoundary fallbackTitle="Erreur de chargement de la page">
+              <Routes>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/investments" element={<Navigate to="/patrimoine?tab=crypto" replace />} />
+                <Route path="/budget" element={<BudgetTricount />} />
+                <Route path="/strategy" element={<Strategy />} />
+                <Route path="/savings" element={<Savings />} />
+                <Route path="/ai-analysis" element={<AIAnalysis />} />
+                <Route path="/banking" element={<Navigate to="/patrimoine" replace />} />
+                <Route path="/patrimoine" element={<Patrimoine />} />
+                <Route path="/market" element={<Market />} />
+                <Route path="/marche" element={<Navigate to="/market" replace />} />
+                <Route path="/settings/:username" element={<Settings />} />
+              </Routes>
+            </ErrorBoundary>
+          </div>
+        </main>
+      </div>
+    </>
+  );
+};
 
 export default App;

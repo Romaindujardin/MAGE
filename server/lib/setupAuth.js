@@ -1,12 +1,13 @@
-// Protection de la création de profil (/auth/setup).
+// Protection de l'initialisation (premier compte administrateur) et de la
+// création de comptes par l'opérateur (`/auth/setup`).
 //
-// Sans jeton, un visiteur pourrait revendiquer le profil « Romain » avant son
-// propriétaire et obtenir une session sur ses données. En production, la
-// création de profil est donc fermée par défaut : il faut définir
-// AUTH_SETUP_TOKEN (ou pré-créer les identifiants au déploiement).
+// Un code d'installation est toujours exigé :
+//   - `AUTH_SETUP_TOKEN` s'il est défini et assez long (16 caractères min.) ;
+//   - sinon un code aléatoire est généré au démarrage et affiché dans les
+//     journaux du serveur. Il n'est jamais renvoyé par l'API.
 //
-// En développement local (NODE_ENV !== "production"), l'absence de jeton reste
-// tolérée pour ne pas gêner le premier lancement.
+// Le code est comparé en temps constant, même lorsque les chaînes n'ont pas
+// la même longueur.
 
 import crypto from "crypto";
 
@@ -14,28 +15,56 @@ export const SETUP_TOKEN_MIN_LENGTH = 16;
 
 const normalizeToken = (value) => String(value || "").trim();
 
+export const generateInstallationCode = () =>
+  crypto.randomBytes(12).toString("base64url");
+
 /**
  * @param {NodeJS.ProcessEnv} env
+ * @param {{ generate?: boolean }} options
  */
-export function resolveSetupAuth(env = process.env) {
-  const token = normalizeToken(env.AUTH_SETUP_TOKEN);
-  const production = env.NODE_ENV === "production";
-  const configured = token.length > 0;
-  const valid = !configured || token.length >= SETUP_TOKEN_MIN_LENGTH;
+export function resolveSetupAuth(env = process.env, { generate = true } = {}) {
+  const configuredToken = normalizeToken(env.AUTH_SETUP_TOKEN);
+  const configured = configuredToken.length > 0;
+  const valid = !configured || configuredToken.length >= SETUP_TOKEN_MIN_LENGTH;
+
+  if (valid && configured) {
+    return {
+      token: configuredToken,
+      configured: true,
+      valid: true,
+      source: "env",
+      required: true,
+      enabled: true,
+      warning: null,
+    };
+  }
+
+  const generated = generate ? generateInstallationCode() : "";
+  if (configured && !valid) {
+    return {
+      token: generated,
+      configured: true,
+      valid: false,
+      source: "generated",
+      required: true,
+      enabled: Boolean(generated),
+      warning: `AUTH_SETUP_TOKEN doit comporter au moins ${SETUP_TOKEN_MIN_LENGTH} caractères : un code d'installation temporaire a été généré.`,
+    };
+  }
 
   return {
-    token,
-    configured,
-    valid,
-    // Le jeton est obligatoire dès qu'il est configuré, et en production même
-    // s'il est absent (dans ce cas `enabled` vaut false et l'endpoint refuse).
-    required: configured || production,
-    enabled: valid && (!production || configured),
+    token: generated,
+    configured: false,
+    valid: true,
+    source: "generated",
+    required: true,
+    enabled: Boolean(generated),
+    warning: null,
   };
 }
 
 /**
- * Compare le jeton fourni au jeton attendu en temps constant, même lorsque
+ * Compare le code fourni au code attendu en temps constant, même lorsque
  * les deux chaînes n'ont pas la même longueur.
  */
 export function setupTokenMatches(provided, expected) {

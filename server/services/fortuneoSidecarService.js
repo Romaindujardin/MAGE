@@ -10,7 +10,7 @@ import os from "os";
 import path from "path";
 import { randomUUID } from "crypto";
 import { fileURLToPath } from "url";
-import { PROVIDERS } from "../connectors/types.js";
+import { INVESTMENT_TYPES, PROVIDERS } from "../connectors/types.js";
 import { nowIso, round2 } from "../lib/validate.js";
 import {
   deleteUserSecret,
@@ -352,6 +352,9 @@ export const applyFortuneoExport = ({
         throw new Error("Compte Fortuneo sans identifiant.");
       }
       const externalId = `fortuneo-${accountId}`;
+      const snapshotBalance = nullableNumber(rawAccount.balance);
+      const syncAt = nowIso();
+      const accountType = mapFortuneoAccountType(rawAccount);
       const account = repository.upsertSyncedAccount(userId, {
         provider: FORTUNEO_PROVIDER,
         externalId,
@@ -360,11 +363,12 @@ export const applyFortuneoExport = ({
           decodeHtmlEntities(rawAccount.label) ||
           decodeHtmlEntities(rawAccount.typeLabel) ||
           "Compte Fortuneo",
-        type: mapFortuneoAccountType(rawAccount),
+        type: accountType,
         currency: rawAccount.currency || "EUR",
-        balance: finiteNumber(rawAccount.balance, 0),
+        // Solde absent : ne pas écraser avec 0, conserver le solde précédent.
+        balance: snapshotBalance == null ? undefined : snapshotBalance,
         iban: rawAccount.iban || null,
-        lastSyncAt: nowIso(),
+        lastSyncAt: syncAt,
         metadata: {
           fortuneoId: accountId,
           kind: rawAccount.kind || null,
@@ -375,11 +379,12 @@ export const applyFortuneoExport = ({
             : null,
           bankName: rawAccount.bankName || "Fortuneo",
           sidecar: FORTUNEO_PROVIDER,
+          balanceStale: snapshotBalance == null,
+          ...(snapshotBalance == null ? { balanceStaleAt: syncAt } : {}),
         },
       });
       accountsSynced += 1;
       seenExternalIds.add(externalId);
-      const snapshotBalance = nullableNumber(rawAccount.balance);
       if (snapshotBalance != null) {
         repository.saveSnapshot(
           userId,
@@ -389,6 +394,12 @@ export const applyFortuneoExport = ({
           rawAccount.currency || "EUR",
           FORTUNEO_PROVIDER,
         );
+      } else {
+        errors.push({
+          account: account.name,
+          error: "Solde indisponible : le solde précédent est conservé.",
+          code: "BALANCE_MISSING",
+        });
       }
 
       const transactions = Array.isArray(rawAccount.transactions)
@@ -429,7 +440,8 @@ export const applyFortuneoExport = ({
       // uniquement par le cash_balance du compte.
       // Si l'export ne contient pas de liste de positions, on conserve les
       // positions existantes : l'absence de la clé ne prouve pas une vente.
-      for (const existing of repository.listHoldings(account.id, userId)) {
+      const existingHoldings = repository.listHoldings(account.id, userId);
+      for (const existing of existingHoldings) {
         if (String(existing.ticker || "").trim().toLowerCase() === "xx-liquidity") {
           repository.deleteHolding(existing.id, account.id, userId);
           continue;
@@ -439,13 +451,31 @@ export const applyFortuneoExport = ({
         }
       }
 
-      if (positions.length > 0) {
-        const cashPart = Math.max(
-          0,
-          round2(finiteNumber(rawAccount.balance, 0) - totalHoldingsValue),
+      // Liquidités = solde total - valeur des positions, uniquement pour un
+      // compte d'investissement (ou qui détenait déjà des positions). Un
+      // compte courant ne doit pas afficher « dont liquidités » égal au solde.
+      // Un solde absent ne permet pas ce calcul : on conserve les liquidités
+      // précédentes.
+      const tracksCash =
+        INVESTMENT_TYPES.has(account.type) ||
+        investedPositions.length > 0 ||
+        existingHoldings.some(
+          (holding) =>
+            String(holding.ticker || "").trim().toLowerCase() !==
+            "xx-liquidity",
         );
+      if (hasPositions && snapshotBalance != null && tracksCash) {
+        const rawCash = round2(snapshotBalance - totalHoldingsValue);
+        if (rawCash < 0) {
+          errors.push({
+            account: account.name,
+            error:
+              "Liquidités incohérentes : la valeur des positions dépasse le solde du compte.",
+            code: "CASH_INCONSISTENT",
+          });
+        }
         repository.updateAccount(account.id, userId, {
-          cashBalance: cashPart,
+          cashBalance: Math.max(0, rawCash),
         });
       }
     } catch (error) {

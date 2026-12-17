@@ -331,14 +331,20 @@ describe("page BudgetTricount", () => {
     expect(tricountMocks.syncTricountWithDatabase).toHaveBeenCalledWith(
       "Romain",
     );
-    expect(tricountMocks.getExpensesForMonth).toHaveBeenCalledWith("2026-12");
+    expect(    tricountMocks.getExpensesForMonth).toHaveBeenCalledWith(
+      "2026-12",
+      "Romain",
+    );
   });
 
   it("change de mois et recharge les opérations correspondantes", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Novembre 2026" }));
     await waitFor(() =>
-      expect(tricountMocks.getExpensesForMonth).toHaveBeenCalledWith("2026-11"),
+      expect(tricountMocks.getExpensesForMonth).toHaveBeenCalledWith(
+        "2026-11",
+        "Romain",
+      ),
     );
     expect(
       screen.getByRole("heading", {
@@ -382,6 +388,7 @@ describe("page BudgetTricount", () => {
           nature: "expense",
           source: "manual",
         }),
+        "Romain",
       ),
     );
     expect(
@@ -494,6 +501,7 @@ describe("page BudgetTricount", () => {
     );
     expect(tricountMocks.addOrUpdateExpense).toHaveBeenCalledWith(
       expect.objectContaining({ id: "settle-1", source: "settlement" }),
+      "Romain",
     );
     expect(
       await screen.findByText(/Règlement de .* enregistré — Sophie → Romain/),
@@ -516,19 +524,24 @@ describe("page BudgetTricount", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     await waitFor(() =>
-      expect(tricountMocks.saveMonthlyConfig).toHaveBeenCalledWith({
-        month: "2026-12",
-        p1Income: 3200,
-        p2Income: 1200,
-        isStrategyApplied: false,
-        targetSavingsRate: undefined,
-      }),
+      expect(tricountMocks.saveMonthlyConfig).toHaveBeenCalledWith(
+        {
+          month: "2026-12",
+          p1Income: 3200,
+          p2Income: 1200,
+          isStrategyApplied: false,
+          targetSavingsRate: undefined,
+        },
+        "Romain",
+      ),
     );
     expect(tricountMocks.addOrUpdateIncome).toHaveBeenCalledWith(
       expect.objectContaining({ id: "i1", amount: 3200 }),
+      "Romain",
     );
     expect(tricountMocks.addOrUpdateIncome).toHaveBeenCalledWith(
       expect.objectContaining({ id: "i2", amount: 1200 }),
+      "Romain",
     );
     expect(
       await screen.findByText("Revenus du mois enregistrés !"),

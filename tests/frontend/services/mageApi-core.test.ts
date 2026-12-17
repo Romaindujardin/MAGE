@@ -20,6 +20,7 @@ import {
   getAllTransactions,
   getApiTokens,
   getAuditLog,
+  getAuthAccounts,
   getAuthStatus,
   getBnpSidecarJob,
   getBnpSidecarStatus,
@@ -35,6 +36,7 @@ import {
   getQuote,
   getSecretsStatus,
   getSession,
+  getSetupStatus,
   getSessions,
   getTotpStatus,
   getTransactions,
@@ -48,7 +50,7 @@ import {
   saveSecret,
   searchSymbols,
   setOwnership,
-  setupPassword,
+  setupAdmin,
   setupTotp,
   syncAllCryptoAccounts,
   syncCryptoAccount,
@@ -432,16 +434,31 @@ describe("mageApi — marché et sidecars", () => {
 });
 
 describe("mageApi — authentification, sécurité et erreurs", () => {
-  it("gère le statut, le setup et la vérification du mot de passe", async () => {
+  it("gère le statut, l'initialisation, les comptes et la vérification du mot de passe", async () => {
     fetchMock
       .mockResolvedValueOnce(
+        jsonResponse({ needsSetup: true, setupCodeRequired: true }),
+      )
+      .mockResolvedValueOnce(
         jsonResponse({
-          hasPassword: false,
-          setup: { enabled: true, tokenRequired: true },
+          success: true,
+          username: "Camille",
+          displayName: "Camille Martin",
+          role: "admin",
         }),
       )
       .mockResolvedValueOnce(
-        jsonResponse({ success: true, username: "Romain" }),
+        jsonResponse({
+          accounts: [
+            { username: "Camille", displayName: "Camille Martin", role: "admin" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          hasPassword: true,
+          setup: { enabled: true, tokenRequired: true },
+        }),
       )
       .mockResolvedValueOnce(
         jsonResponse({ mfaRequired: true, challenge: "chal" }),
@@ -450,36 +467,50 @@ describe("mageApi — authentification, sécurité et erreurs", () => {
         jsonResponse({ success: true, username: "Romain", method: "totp" }),
       );
 
-    const status = await getAuthStatus("Romain");
-    expect(status.hasPassword).toBe(false);
-    expect(callUrl(fetchMock, 0).pathname).toBe("/api/mage/auth/status");
-    expect(callUrl(fetchMock, 0).searchParams.get("username")).toBe("Romain");
+    const setupStatus = await getSetupStatus();
+    expect(setupStatus.needsSetup).toBe(true);
+    expect(callUrl(fetchMock, 0).pathname).toBe("/api/mage/setup/status");
 
-    await setupPassword("Romain", "password123", "setup-token", true);
-    expect(callInit(fetchMock, 1).headers["X-Setup-Token"]).toBe("setup-token");
-    expect(bodyAsJson(fetchMock, 1)).toEqual({
-      username: "Romain",
+    const created = await setupAdmin({
+      displayName: "Camille Martin",
+      username: "Camille",
       password: "password123",
-      rememberMe: true,
+      setupCode: "code-installation",
     });
+    expect(created.role).toBe("admin");
+    expect(callUrl(fetchMock, 1).pathname).toBe("/api/mage/setup/admin");
+    expect(bodyAsJson(fetchMock, 1)).toEqual({
+      displayName: "Camille Martin",
+      username: "Camille",
+      password: "password123",
+      setupCode: "code-installation",
+    });
+
+    const accounts = await getAuthAccounts();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0].username).toBe("Camille");
+    expect(callUrl(fetchMock, 2).pathname).toBe("/api/mage/auth/accounts");
+
+    const status = await getAuthStatus("Romain");
+    expect(status.hasPassword).toBe(true);
+    expect(callUrl(fetchMock, 3).pathname).toBe("/api/mage/auth/status");
+    expect(callUrl(fetchMock, 3).searchParams.get("username")).toBe("Romain");
 
     const verify = await verifyPassword("Romain", "password123");
     expect(verify).toEqual({ mfaRequired: true, challenge: "chal" });
 
     const mfa = await verifyMfa("chal", "123456", true);
     expect(mfa.method).toBe("totp");
-    expect(bodyAsJson(fetchMock, 3)).toEqual({
+    expect(bodyAsJson(fetchMock, 5)).toEqual({
       challenge: "chal",
       code: "123456",
       rememberMe: true,
     });
   });
 
-  it("n'envoie pas X-Setup-Token si aucun jeton n'est fourni", async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true }));
-    await setupPassword("Romain", "password123");
-    expect(callInit(fetchMock).headers["X-Setup-Token"]).toBeUndefined();
-    expect(bodyAsJson(fetchMock).rememberMe).toBe(false);
+  it("retourne une liste vide si /auth/accounts ne renvoie pas de tableau", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+    expect(await getAuthAccounts()).toEqual([]);
   });
 
   it("gère session, changement de mot de passe, TOTP et sessions révocables", async () => {
@@ -605,10 +636,11 @@ describe("mageApi — authentification, sécurité et erreurs", () => {
     expect(deleted.deleted).toBe(true);
     expect(callInit(fetchMock, 6).method).toBe("DELETE");
 
-    const profile = await deleteUserProfile("Romain D");
+    const profile = await deleteUserProfile("Romain D", "Secret-123!");
     expect(profile.diskFiles).toBe(3);
     expect(callUrl(fetchMock, 7).pathname).toBe("/api/mage/users/Romain%20D");
     expect(callInit(fetchMock, 7).method).toBe("DELETE");
+    expect(bodyAsJson(fetchMock, 7)).toEqual({ password: "Secret-123!" });
 
     expect((await getOidcStatus()).enabled).toBe(true);
     expect(callUrl(fetchMock, 8).pathname).toBe("/api/oidc/status");

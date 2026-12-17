@@ -26,12 +26,15 @@ import {
   OidcError,
 } from "../services/oidcService.js";
 import { establishSession } from "../services/sessionService.js";
+import { isActiveAccount } from "../services/accountService.js";
 import { hasEnabledTotp } from "../services/twoFactorService.js";
 import { getCookieValue } from "../lib/session.js";
+import { setConsentContentSecurityPolicy } from "../lib/securityHeaders.js";
 import { fromCents, subCents, sumCents } from "../lib/decimal.js";
 import { MageRepository } from "../services/mageRepository.js";
 
 const OIDC_STATE_COOKIE = "mage_oidc_state";
+const OIDC_LINK_COOKIE = "mage_oidc_link";
 const OIDC_STATE_COOKIE_MAX_AGE = 10 * 60 * 1000;
 const oidcStateCookieOptions = (req) => ({
   httpOnly: true,
@@ -514,6 +517,9 @@ export function createMcpRouter({
               `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
           )
           .join("");
+        // form-action doit inclure l'origine du client OAuth2 : sinon le
+        // navigateur bloque la redirection qui suit l'envoi du formulaire.
+        setConsentContentSecurityPolicy(res, validated.redirectUri);
         return res.type("html").send(`<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autoriser ${escapeHtml(validated.client.name)}</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#111">
@@ -558,6 +564,7 @@ export function createMcpRouter({
           scopes: validated.scopes,
         },
       });
+      setConsentContentSecurityPolicy(res, validated.redirectUri);
       return res.redirect(302, redirect.toString());
     }
     if (decision === "deny" || decision === "reject") {
@@ -569,6 +576,7 @@ export function createMcpRouter({
         status: "denied",
         metadata: { clientId: validated.client.clientId },
       });
+      setConsentContentSecurityPolicy(res, validated.redirectUri);
       return res.redirect(302, redirect.toString());
     }
     return res.status(400).json({
@@ -774,19 +782,92 @@ export function createMcpRouter({
     }
   });
 
+  // Liaison explicite : l'utilisateur déjà connecté par mot de passe prouve
+  // la possession de l'identité OIDC, puis celle-ci est liée à son profil.
+  // Une connexion OIDC ne crée plus aucune liaison automatiquement.
+  router.get("/api/oidc/link", oidcLimiter, async (req, res) => {
+    const config = getOidcConfig();
+    if (!req.sessionUser) {
+      return res.status(401).json({
+        error: "Authentification requise",
+        code: "AUTH_REQUIRED",
+      });
+    }
+    try {
+      const { url, stateBinding } = await oidcService.createLoginRedirect(config);
+      res.cookie(OIDC_STATE_COOKIE, stateBinding, {
+        ...oidcStateCookieOptions(req),
+        maxAge: OIDC_STATE_COOKIE_MAX_AGE,
+      });
+      res.cookie(OIDC_LINK_COOKIE, req.sessionUser, {
+        ...oidcStateCookieOptions(req),
+        maxAge: OIDC_STATE_COOKIE_MAX_AGE,
+      });
+      return res.redirect(302, url);
+    } catch (error) {
+      return sendOidcError(req, res, config, error);
+    }
+  });
+
   router.get("/api/oidc/callback", oidcLimiter, async (req, res) => {
     const config = getOidcConfig();
     try {
       const stateBinding = getCookieValue(req, OIDC_STATE_COOKIE) || "";
+      const linkTarget = getCookieValue(req, OIDC_LINK_COOKIE) || "";
       res.clearCookie(OIDC_STATE_COOKIE, oidcStateCookieOptions(req));
+      res.clearCookie(OIDC_LINK_COOKIE, oidcStateCookieOptions(req));
       const result = await oidcService.completeCallback(
         db,
         config,
         req.query || {},
         { stateBinding },
       );
+      if (linkTarget) {
+        if (!req.sessionUser || req.sessionUser !== linkTarget) {
+          throw new OidcError("Session requise pour lier cette identité OIDC", {
+            status: 401,
+            code: "link_session_required",
+          });
+        }
+        if (result.username !== req.sessionUser) {
+          throw new OidcError(
+            "Le claim OIDC ne correspond pas au profil connecté",
+            { status: 403, code: "identity_mismatch" },
+          );
+        }
+        oidcService.linkIdentity(db, config, {
+          subject: result.subject,
+          username: result.username,
+          email: result.email,
+        });
+        logAudit(db, {
+          req,
+          username: result.username,
+          action: "auth.oidc_linked",
+          status: "success",
+          metadata: { issuer: result.issuer, subject: result.subject },
+        });
+        const target = new URL(config.appUrl || "http://localhost");
+        return res.redirect(302, target.toString());
+      }
+      // Aucune liaison automatique par claim : seule une identité déjà liée
+      // explicitement peut ouvrir une session.
+      if (!result.linked) {
+        throw new OidcError(
+          "Identité OIDC non liée à un profil MAGE. Connectez-vous avec votre mot de passe puis liez votre compte SSO.",
+          { status: 403, code: "identity_not_linked" },
+        );
+      }
+      // Un compte désactivé ne peut pas ouvrir de session, même via SSO.
+      if (!isActiveAccount(db, result.username)) {
+        throw new OidcError("Ce compte est désactivé.", {
+          status: 403,
+          code: "account_disabled",
+        });
+      }
       // Ne jamais contourner le second facteur : un profil qui a activé la 2FA
-      // doit passer par la connexion mot de passe + code TOTP.
+      // doit passer par la connexion mot de passe + code TOTP. Aucune écriture
+      // (liaison, last_login_at) n'a eu lieu avant ce contrôle.
       if (hasEnabledTotp(db, result.username)) {
         logAudit(db, {
           req,
@@ -799,6 +880,10 @@ export function createMcpRouter({
         target.searchParams.set("oidc_error", "mfa_required");
         return res.redirect(302, target.toString());
       }
+      oidcService.recordLogin(db, config, {
+        subject: result.subject,
+        email: result.email,
+      });
       establishSession(db, req, res, {
         username: result.username,
         sessionVersion: result.sessionVersion,

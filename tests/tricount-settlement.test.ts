@@ -18,6 +18,7 @@ import { buildBudgetContext } from "../src/utils/aiContext";
 import type { TricountExpense, TricountPayer } from "../src/types";
 
 const HOUSEHOLD = { enabled: true } as any;
+const USER = "TestSettleUser";
 
 const expense = (
   id: string,
@@ -265,12 +266,15 @@ describe("neutralité budgétaire du règlement", () => {
       },
     } as any;
 
-    addOrUpdateExpense({
-      ...expense("sep-1", 232, "person2"),
-      month,
-      date: `${month}-10`,
-    });
-    const before = calculateMonthlyBudgetSummary(month, strategy);
+    addOrUpdateExpense(
+      {
+        ...expense("sep-1", 232, "person2"),
+        month,
+        date: `${month}-10`,
+      },
+      USER,
+    );
+    const before = calculateMonthlyBudgetSummary(month, strategy, USER);
     expect(before.totalExpenses).toBe(232);
     expect(before.balance.transferAmount).toBe(116);
 
@@ -280,9 +284,9 @@ describe("neutralité budgétaire du règlement", () => {
       pocketId: "poc-1",
       pocketName: "Loyer & charges fixes",
     }) as TricountExpense;
-    addOrUpdateExpense(settlement);
+    addOrUpdateExpense(settlement, USER);
 
-    const after = calculateMonthlyBudgetSummary(month, strategy);
+    const after = calculateMonthlyBudgetSummary(month, strategy, USER);
     expect(after.totalExpenses).toBe(232);
     expect(after.realSavingsAmount).toBe(before.realSavingsAmount);
     expect(after.p1SavingsAmount).toBe(before.p1SavingsAmount);
@@ -292,7 +296,7 @@ describe("neutralité budgétaire du règlement", () => {
     expect(after.p2BudgetPaid).toBe(232);
     expect(after.balance.transferAmount).toBe(0);
     // Le règlement reste une ligne visible du mois et de sa poche.
-    expect(getExpensesForMonth(month)).toHaveLength(2);
+    expect(getExpensesForMonth(month, USER)).toHaveLength(2);
   });
 });
 
@@ -305,6 +309,7 @@ describe("contexte IA", () => {
         date: `${month}-31`,
         label: "Règlement du solde — Romain → Sophie",
       }) as TricountExpense,
+      USER,
     );
 
     const context = buildBudgetContext("TestSettleUser", month);
@@ -314,18 +319,22 @@ describe("contexte IA", () => {
 
   it("exclut le règlement du compteur et des principales dépenses", () => {
     const month = "2031-11";
-    addOrUpdateExpense({
-      ...expense("nov-1", 80, "person2"),
-      month,
-      date: `${month}-05`,
-      label: "Courses",
-    });
+    addOrUpdateExpense(
+      {
+        ...expense("nov-1", 80, "person2"),
+        month,
+        date: `${month}-05`,
+        label: "Courses",
+      },
+      USER,
+    );
     addOrUpdateExpense(
       settle("person1", "person2", 40, {
         month,
         date: `${month}-30`,
         label: "Règlement du solde — Romain → Sophie",
       }) as TricountExpense,
+      USER,
     );
 
     const context = buildBudgetContext("TestSettleUser", month);
@@ -343,9 +352,9 @@ describe("enregistrement du règlement", () => {
       pocketName: "Vie courante",
     }) as TricountExpense;
 
-    addOrUpdateExpense(settlement);
+    addOrUpdateExpense(settlement, USER);
 
-    const stored = getExpensesForMonth("2031-07");
+    const stored = getExpensesForMonth("2031-07", USER);
     expect(stored).toHaveLength(1);
     expect(stored[0].id).toBe(settlement.id);
     expect(stored[0].amount).toBe(75);
@@ -354,18 +363,21 @@ describe("enregistrement du règlement", () => {
   });
 
   it("ne touche pas aux dépenses des autres mois", () => {
-    addOrUpdateExpense({
-      ...expense("juin-1", 40, "person1"),
-      month: "2031-06",
-      date: "2031-06-12",
-    });
+    addOrUpdateExpense(
+      {
+        ...expense("juin-1", 40, "person1"),
+        month: "2031-06",
+        date: "2031-06-12",
+      },
+      USER,
+    );
 
     const settlement = settle("person1", "person2", 75, {
       month: "2031-07",
     }) as TricountExpense;
-    addOrUpdateExpense(settlement);
+    addOrUpdateExpense(settlement, USER);
 
-    const june = getExpensesForMonth("2031-06");
+    const june = getExpensesForMonth("2031-06", USER);
     expect(june).toHaveLength(1);
     expect(june[0].id).toBe("juin-1");
     expect(june[0].amount).toBe(40);

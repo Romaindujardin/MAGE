@@ -42,7 +42,7 @@ export const setupProfileViaApi = async (
 /**
  * Ouvre un contexte navigateur neuf avec un profil déjà créé et connecté :
  * - cookie de session obtenu via /api/mage/auth/setup (partagé avec le contexte)
- * - localStorage préconfiguré sur ce profil pour que l'interface le charge
+ * - profil courant mémorisé dans le localStorage pour que l'interface le charge
  */
 export const openAuthenticatedApp = async (
   browser: Browser,
@@ -67,9 +67,6 @@ export const openAuthenticatedApp = async (
   });
   await context.addInitScript(({ username }) => {
     try {
-      if (!window.localStorage.getItem("mage_users")) {
-        window.localStorage.setItem("mage_users", JSON.stringify([username]));
-      }
       if (!window.localStorage.getItem("mage_current_user")) {
         window.localStorage.setItem("mage_current_user", username);
       }
@@ -87,7 +84,7 @@ export const openAuthenticatedApp = async (
   return { context, page, profile };
 };
 
-/** Ouvre un contexte sans session avec un profil local ciblé (écran setup/login). */
+/** Ouvre un contexte sans session en ciblant un compte existant (écran de connexion). */
 export const openFreshApp = async (
   browser: Browser,
   username: string,
@@ -95,7 +92,6 @@ export const openFreshApp = async (
   const context = await browser.newContext({ baseURL: BASE_URL });
   await context.addInitScript(({ user }) => {
     try {
-      window.localStorage.setItem("mage_users", JSON.stringify([user]));
       window.localStorage.setItem("mage_current_user", user);
     } catch {
       // ignore

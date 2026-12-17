@@ -7,7 +7,6 @@ const { useUserMock, apiMocks } = vi.hoisted(() => ({
   apiMocks: {
     getOidcStatus: vi.fn(),
     verifyPassword: vi.fn(),
-    setupPassword: vi.fn(),
     verifyMfa: vi.fn(),
   },
 }));
@@ -21,10 +20,10 @@ vi.mock("../../../src/utils/apiBase", () => ({ API_BASE: "/api/mage" }));
 const makeUser = (overrides: Record<string, unknown> = {}) => ({
   currentUser: "Romain",
   availableUsers: ["Romain", "Sophie"],
+  setupRequired: false,
   isLocked: true,
   authTargetUser: null,
   authMode: null,
-  authSetup: { enabled: true, tokenRequired: false },
   unlockUser: vi.fn(),
   cancelAuthModal: vi.fn(),
   requestUserSwitch: vi.fn(),
@@ -220,110 +219,36 @@ describe("AuthModal", () => {
     );
   });
 
-  it("crée un mot de passe en mode setup avec confirmation et code d'initialisation", async () => {
-    apiMocks.setupPassword.mockResolvedValue({ ok: true });
-    const { user } = renderModal({
-      isLocked: false,
-      authMode: "setup",
-      authSetup: { enabled: true, tokenRequired: true },
+  it("ne s'affiche pas pendant l'initialisation du premier compte", () => {
+    const { container } = renderModal({
+      isLocked: true,
+      setupRequired: true,
     });
-    expect(
-      screen.getByRole("heading", { name: "Sécuriser votre profil" }),
-    ).toBeInTheDocument();
-    const submit = screen.getByRole("button", {
-      name: "Définir mon mot de passe",
-    });
-    expect(submit).toBeDisabled();
-
-    fireEvent.change(screen.getByPlaceholderText("Fourni par l'administrateur"), {
-      target: { value: "  token-setup  " },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[0], {
-      target: { value: "Sup3r-Solide!" },
-    });
-    expect(screen.getByText("Force du mot de passe :")).toBeInTheDocument();
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[1], {
-      target: { value: "Autre-chose" },
-    });
-    expect(
-      screen.getByText("Les mots de passe ne correspondent pas."),
-    ).toBeInTheDocument();
-    expect(submit).toBeDisabled();
-
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[1], {
-      target: { value: "Sup3r-Solide!" },
-    });
-    expect(submit).toBeEnabled();
-    fireEvent.click(submit);
-
-    await waitFor(() => expect(user.unlockUser).toHaveBeenCalledWith("Romain"));
-    expect(apiMocks.setupPassword).toHaveBeenCalledWith(
-      "Romain",
-      "Sup3r-Solide!",
-      "token-setup",
-      false,
-    );
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("refuse un mot de passe trop court en mode setup", () => {
+  it("affiche un message quand aucun compte actif n'existe", () => {
     renderModal({
-      isLocked: false,
-      authMode: "setup",
-      authSetup: { enabled: true, tokenRequired: false },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[0], {
-      target: { value: "court" },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[1], {
-      target: { value: "court" },
-    });
-    const submit = screen.getByRole("button", {
-      name: "Définir mon mot de passe",
-    });
-    expect(submit).toBeDisabled();
-    fireEvent.submit(submit.closest("form")!);
-    expect(apiMocks.setupPassword).not.toHaveBeenCalled();
-    expect(submit).toBeDisabled();
-  });
-
-  it("désactive la création de profil si la fonctionnalité est coupée", () => {
-    renderModal({
-      isLocked: false,
-      authMode: "setup",
-      authSetup: { enabled: false, tokenRequired: false },
+      currentUser: "",
+      availableUsers: [],
+      authTargetUser: "",
+      authMode: null,
+      isLocked: true,
     });
     expect(
-      screen.getByText(/la création de profil nécessite un code d'initialisation/),
+      screen.getByRole("heading", { name: "Aucun compte actif" }),
     ).toBeInTheDocument();
-    expect(screen.getAllByPlaceholderText("••••••••")[0]).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Définir mon mot de passe" }),
-    ).toBeDisabled();
-  });
-
-  it("affiche l'erreur de création de mot de passe", async () => {
-    apiMocks.setupPassword.mockRejectedValue(new Error("Code invalide"));
-    renderModal({
-      isLocked: false,
-      authMode: "setup",
-      authSetup: { enabled: true, tokenRequired: false },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[0], {
-      target: { value: "Sup3r-Solide!" },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[1], {
-      target: { value: "Sup3r-Solide!" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Définir mon mot de passe" }),
-    );
-    expect(await screen.findByText("Code invalide")).toBeInTheDocument();
+      screen.getByText(
+        "Aucun compte actif n'est disponible. Contactez l'administrateur du serveur.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("permet d'annuler un changement de profil et de basculer vers un autre", () => {
     const { user } = renderModal({
       isLocked: false,
-      authMode: "login",
+      authMode: "unlock",
       authTargetUser: "Sophie",
     });
     expect(

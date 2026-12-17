@@ -449,7 +449,8 @@ export const consumeRememberToken = (db, rawValue, { req = null } = {}) => {
   const credential = getUserCredential(db, row.username);
   if (
     !credential ||
-    Number(credential.session_version) !== Number(row.session_version)
+    Number(credential.session_version) !== Number(row.session_version) ||
+    (credential.status && credential.status !== "active")
   ) {
     revokeRememberFamily(db, row.family_id, { username: row.username });
     return { ok: false, reason: "session_version_mismatch" };
@@ -508,7 +509,11 @@ export const resolveRequestAuth = (db, req, res) => {
   if (payload?.sessionId) {
     const credential = getUserCredential(db, payload.username);
     const sessionVersion = Number(credential?.session_version) || 1;
-    if (credential && sessionVersion === payload.sessionVersion) {
+    if (
+      credential &&
+      sessionVersion === payload.sessionVersion &&
+      (!credential.status || credential.status === "active")
+    ) {
       const row = validateAuthSession(db, {
         sessionId: payload.sessionId,
         username: payload.username,

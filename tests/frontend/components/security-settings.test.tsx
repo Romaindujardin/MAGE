@@ -17,6 +17,7 @@ const { useUserMock, apiMocks } = vi.hoisted(() => ({
     createApiToken: vi.fn(),
     revokeApiToken: vi.fn(),
     getAuditLog: vi.fn(),
+    getOidcStatus: vi.fn(),
   },
 }));
 
@@ -84,6 +85,7 @@ const makeApiDefaults = () => {
   apiMocks.createApiToken.mockResolvedValue({ token: "mage_secret_value" });
   apiMocks.revokeApiToken.mockResolvedValue({ ok: true });
   apiMocks.getAuditLog.mockResolvedValue({ events: [auditEvent] });
+  apiMocks.getOidcStatus.mockResolvedValue({ enabled: false });
 };
 
 const renderSettings = () => {
@@ -129,6 +131,16 @@ describe("SecuritySettings", () => {
     expect(screen.getByText("success")).toBeInTheDocument();
     expect(screen.getByText(/\/api\/mcp/)).toBeInTheDocument();
     expect(apiMocks.getAuditLog).toHaveBeenCalledWith(50);
+  });
+
+  it("propose la liaison explicite du compte SSO quand OIDC est activé", async () => {
+    apiMocks.getOidcStatus.mockResolvedValue({ enabled: true });
+    renderSettings();
+    expect(
+      await screen.findByRole("heading", { name: "Compte SSO (OIDC)" }),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /Lier mon compte SSO/ });
+    expect(link.getAttribute("href")).toContain("/oidc/link");
   });
 
   it("démarre la configuration TOTP, copie la clé et active le second facteur", async () => {

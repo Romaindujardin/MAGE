@@ -8,6 +8,10 @@ import {
 } from "../types";
 import { getAccentColorDef, getUserAccentColor } from "./theme";
 import { API_BASE } from "./apiBase";
+import { createWriteQueue, requireProfile } from "./profileStorage";
+
+const enqueueSavingsWrite = createWriteQueue();
+export const flushSavingsWrites = () => enqueueSavingsWrite.flush();
 
 export const getToolUsers = (): string[] => {
   if (typeof window === "undefined") return ["Romain"];
@@ -321,26 +325,14 @@ export const DEFAULT_SAVINGS_STRATEGY: SavingsStrategy = {
   horizonYears: 20,
 };
 
-export const getSavingsStrategy = (userId: string = "Romain"): SavingsStrategy => {
+export const getSavingsStrategy = (userId: string): SavingsStrategy => {
+  // Isolation stricte : aucune lecture de la stratégie d'un autre profil.
+  const profile = requireProfile(userId, "à la stratégie d'épargne");
   try {
-    let raw = localStorage.getItem(`savings_strategy_${userId}`);
-    // Si pas de données pour cet utilisateur, vérifier si le partenaire ou un autre profil a déjà un plan couple
-    if (!raw) {
-      const toolUsers = getToolUsers();
-      for (const other of toolUsers) {
-        if (other !== userId) {
-          const otherRaw = localStorage.getItem(`savings_strategy_${other}`);
-          if (otherRaw) {
-            raw = otherRaw;
-            break;
-          }
-        }
-      }
-    }
-
+    const raw = localStorage.getItem(`savings_strategy_${profile}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return normalizeSavingsStrategy(parsed, userId);
+      return normalizeSavingsStrategy(parsed, profile);
     }
   } catch (error) {
     console.error("Erreur lors de la lecture de savings_strategy:", error);
@@ -350,7 +342,7 @@ export const getSavingsStrategy = (userId: string = "Romain"): SavingsStrategy =
 
 export const normalizeSavingsStrategy = (
   parsed: any,
-  userId: string = "Romain"
+  userId: string = ""
 ): SavingsStrategy => {
   if (!parsed || !Array.isArray(parsed.incomes) || !Array.isArray(parsed.pockets)) {
     return DEFAULT_SAVINGS_STRATEGY;
@@ -515,25 +507,83 @@ export const normalizeSavingsStrategy = (
   }
 };
 
+// Métadonnées locales de synchronisation : une modification locale non poussée
+// ne doit jamais être écrasée par une version serveur plus ancienne (SEC-02).
+const SAVINGS_STRATEGY_DIRTY_KEY = "mage_savings_strategy_dirty";
+const SAVINGS_MONTHLY_DIRTY_KEY = "mage_savings_monthly_dirty";
+const strategyDirtyKey = (profile: string) =>
+  `${SAVINGS_STRATEGY_DIRTY_KEY}_${profile}`;
+const monthlyDirtyKey = (profile: string) =>
+  `${SAVINGS_MONTHLY_DIRTY_KEY}_${profile}`;
+
+const createRevisionToken = (): string =>
+  `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+const markDirty = (key: string): void => {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(key, createRevisionToken());
+  } catch {
+    // Best-effort : un quota plein ne doit pas bloquer la sauvegarde locale.
+  }
+};
+
+const isDirty = (key: string): boolean => {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(localStorage.getItem(key));
+  } catch {
+    return false;
+  }
+};
+
+const clearDirtyIfUnchanged = (key: string, token: string | null): void => {
+  if (!token || typeof window === "undefined") return;
+  try {
+    if (localStorage.getItem(key) === token) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Best-effort.
+  }
+};
+
+const pushCurrentSavingsStrategy = async (profile: string): Promise<boolean> => {
+  const key = strategyDirtyKey(profile);
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem(key) : null;
+  const ok = await pushSavingsStrategyToDatabase(profile);
+  if (ok) clearDirtyIfUnchanged(key, token);
+  return ok;
+};
+
+const pushCurrentMonthlyStrategies = async (profile: string): Promise<boolean> => {
+  const key = monthlyDirtyKey(profile);
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem(key) : null;
+  const ok = await pushMonthlyStrategiesToDatabase(profile);
+  if (ok) clearDirtyIfUnchanged(key, token);
+  return ok;
+};
+
 export const saveSavingsStrategy = (
-  userId: string = "Romain",
+  userId: string,
   strategy: SavingsStrategy
 ): void => {
+  const profile = requireProfile(userId, "à la stratégie d'épargne");
   try {
-    localStorage.setItem(`savings_strategy_${userId}`, JSON.stringify(strategy));
-    // Si le mode couple est actif, synchroniser automatiquement avec le profil du partenaire
-    if (strategy.household?.enabled) {
-      const p1 = strategy.household.person1?.name;
-      const p2 = strategy.household.person2?.name;
-      if (p1 && p1 !== userId) {
-        localStorage.setItem(`savings_strategy_${p1}`, JSON.stringify(strategy));
-      }
-      if (p2 && p2 !== userId) {
-        localStorage.setItem(`savings_strategy_${p2}`, JSON.stringify(strategy));
-      }
-    }
-    // Sauvegarder immédiatement sur la base de données SQLite et disque
-    pushSavingsStrategyToDatabase(userId, strategy);
+    // Isolation stricte : on n'écrit jamais la stratégie dans le stockage
+    // d'un autre profil, même en mode couple.
+    localStorage.setItem(
+      `savings_strategy_${profile}`,
+      JSON.stringify(strategy)
+    );
+    markDirty(strategyDirtyKey(profile));
+    // Sauvegarde serveur sérialisée par profil. On pousse la version locale
+    // courante au moment de l'exécution (pas un instantané obsolète).
+    void enqueueSavingsWrite(profile, () =>
+      pushCurrentSavingsStrategy(profile)
+    );
   } catch (error) {
     console.error("Erreur lors de la sauvegarde de savings_strategy:", error);
   }
@@ -548,12 +598,34 @@ export const getCurrentMonthKey = (): string => {
 
 export const STORAGE_KEY_MONTHLY_STRATEGIES = "mage_monthly_savings_strategies";
 
-export const getStoredMonthlyStrategies = (): Record<string, SavingsStrategy> => {
+export const getMonthlyStrategiesStorageKey = (userId: string): string =>
+  `${STORAGE_KEY_MONTHLY_STRATEGIES}_${requireProfile(
+    userId,
+    "aux stratégies mensuelles"
+  )}`;
+
+export const getStoredMonthlyStrategies = (
+  userId: string
+): Record<string, SavingsStrategy> => {
   if (typeof window === "undefined") {
     return {};
   }
+  const key = getMonthlyStrategiesStorageKey(userId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_MONTHLY_STRATEGIES);
+    let raw = localStorage.getItem(key);
+    // Migration unique de l'ancienne clé globale vers le profil courant.
+    if (raw == null) {
+      const legacy = localStorage.getItem(STORAGE_KEY_MONTHLY_STRATEGIES);
+      if (legacy != null) {
+        raw = legacy;
+        try {
+          localStorage.setItem(key, legacy);
+          localStorage.removeItem(STORAGE_KEY_MONTHLY_STRATEGIES);
+        } catch {
+          // Migration best-effort : la lecture continue avec la valeur lue.
+        }
+      }
+    }
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
@@ -568,16 +640,19 @@ export const getStoredMonthlyStrategies = (): Record<string, SavingsStrategy> =>
 
 export const saveStoredMonthlyStrategies = (
   strategies: Record<string, SavingsStrategy>,
-  userId: string = "Romain"
+  userId: string
 ): void => {
   if (typeof window === "undefined") return;
+  const profile = requireProfile(userId, "aux stratégies mensuelles");
   try {
     localStorage.setItem(
-      STORAGE_KEY_MONTHLY_STRATEGIES,
+      getMonthlyStrategiesStorageKey(profile),
       JSON.stringify(strategies)
     );
-    // Sauvegarder immédiatement sur la base de données SQLite et disque
-    pushMonthlyStrategiesToDatabase(userId, strategies);
+    markDirty(monthlyDirtyKey(profile));
+    void enqueueSavingsWrite(profile, () =>
+      pushCurrentMonthlyStrategies(profile)
+    );
   } catch (e) {
     console.error("Erreur lors de la sauvegarde des stratégies mensuelles:", e);
   }
@@ -587,11 +662,12 @@ export const saveStoredMonthlyStrategies = (
 const SAVINGS_API_BASE = `${API_BASE}/database/savings`;
 
 export const fetchSavingsStrategyFromDatabase = async (
-  userId: string = "Romain"
+  userId: string
 ): Promise<SavingsStrategy | null> => {
+  const profile = requireProfile(userId, "aux données d'épargne");
   try {
     const res = await fetch(
-      `${SAVINGS_API_BASE}/strategy?user_id=${encodeURIComponent(userId)}`,
+      `${SAVINGS_API_BASE}/strategy?user_id=${encodeURIComponent(profile)}`,
       { credentials: "include" }
     );
     if (!res.ok) return null;
@@ -604,16 +680,17 @@ export const fetchSavingsStrategyFromDatabase = async (
 };
 
 export const pushSavingsStrategyToDatabase = async (
-  userId: string = "Romain",
+  userId: string,
   strategy?: SavingsStrategy
 ): Promise<boolean> => {
+  const profile = requireProfile(userId, "aux données d'épargne");
   try {
-    const strat = strategy || getSavingsStrategy(userId);
+    const strat = strategy || getSavingsStrategy(profile);
     const res = await fetch(`${SAVINGS_API_BASE}/strategy`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ strategy: strat, userId }),
+      body: JSON.stringify({ strategy: strat, userId: profile }),
     });
     return res.ok;
   } catch (e) {
@@ -623,11 +700,12 @@ export const pushSavingsStrategyToDatabase = async (
 };
 
 export const fetchMonthlyStrategiesFromDatabase = async (
-  userId: string = "Romain"
+  userId: string
 ): Promise<Record<string, SavingsStrategy> | null> => {
+  const profile = requireProfile(userId, "aux données d'épargne");
   try {
     const res = await fetch(
-      `${SAVINGS_API_BASE}/monthly?user_id=${encodeURIComponent(userId)}`,
+      `${SAVINGS_API_BASE}/monthly?user_id=${encodeURIComponent(profile)}`,
       { credentials: "include" }
     );
     if (!res.ok) return null;
@@ -640,16 +718,17 @@ export const fetchMonthlyStrategiesFromDatabase = async (
 };
 
 export const pushMonthlyStrategiesToDatabase = async (
-  userId: string = "Romain",
+  userId: string,
   strategies?: Record<string, SavingsStrategy>
 ): Promise<boolean> => {
+  const profile = requireProfile(userId, "aux données d'épargne");
   try {
-    const strats = strategies || getStoredMonthlyStrategies();
+    const strats = strategies || getStoredMonthlyStrategies(profile);
     const res = await fetch(`${SAVINGS_API_BASE}/monthly/batch`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ strategies: strats, userId }),
+      body: JSON.stringify({ strategies: strats, userId: profile }),
     });
     return res.ok;
   } catch (e) {
@@ -659,56 +738,58 @@ export const pushMonthlyStrategiesToDatabase = async (
 };
 
 export const syncSavingsWithDatabase = async (
-  userId: string = "Romain"
+  userId: string
 ): Promise<void> => {
+  const profile = requireProfile(userId, "aux données d'épargne");
   try {
-    // 1. Synchroniser la stratégie générale
-    const serverStrat = await fetchSavingsStrategyFromDatabase(userId);
+    // 1. Synchroniser la stratégie générale. Une modification locale encore
+    // marquée dirty est poussée en priorité et n'est jamais écrasée.
+    const serverStrat = await fetchSavingsStrategyFromDatabase(profile);
+    const strategyKey = `savings_strategy_${profile}`;
     const localStratRaw =
-      typeof window !== "undefined"
-        ? localStorage.getItem(`savings_strategy_${userId}`)
-        : null;
+      typeof window !== "undefined" ? localStorage.getItem(strategyKey) : null;
+    const strategyIsDirty = isDirty(strategyDirtyKey(profile));
 
-    if (serverStrat) {
-      localStorage.setItem(
-        `savings_strategy_${userId}`,
-        JSON.stringify(serverStrat)
+    if (strategyIsDirty && localStratRaw) {
+      await enqueueSavingsWrite(profile, () =>
+        pushCurrentSavingsStrategy(profile)
       );
+    } else if (serverStrat) {
+      localStorage.setItem(strategyKey, JSON.stringify(serverStrat));
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("savings_strategy_updated"));
       }
     } else if (localStratRaw) {
-      pushSavingsStrategyToDatabase(userId);
+      await enqueueSavingsWrite(profile, () =>
+        pushCurrentSavingsStrategy(profile)
+      );
     }
 
-    // 2. Synchroniser les stratégies mensuelles
-    const serverMonthly = await fetchMonthlyStrategiesFromDatabase(userId);
+    // 2. Synchroniser les stratégies mensuelles (même règle de conflit).
+    const serverMonthly = await fetchMonthlyStrategiesFromDatabase(profile);
+    const monthlyKey = getMonthlyStrategiesStorageKey(profile);
     const localMonthlyRaw =
-      typeof window !== "undefined"
-        ? localStorage.getItem(STORAGE_KEY_MONTHLY_STRATEGIES)
-        : null;
+      typeof window !== "undefined" ? localStorage.getItem(monthlyKey) : null;
+    const monthlyIsDirty = isDirty(monthlyDirtyKey(profile));
 
-    if (serverMonthly && Object.keys(serverMonthly).length > 0) {
-      localStorage.setItem(
-        STORAGE_KEY_MONTHLY_STRATEGIES,
-        JSON.stringify(serverMonthly)
+    if (monthlyIsDirty && localMonthlyRaw) {
+      await enqueueSavingsWrite(profile, () =>
+        pushCurrentMonthlyStrategies(profile)
       );
+    } else if (serverMonthly && Object.keys(serverMonthly).length > 0) {
+      localStorage.setItem(monthlyKey, JSON.stringify(serverMonthly));
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("savings_strategy_updated"));
       }
     } else if (localMonthlyRaw) {
-      pushMonthlyStrategiesToDatabase(userId);
+      await enqueueSavingsWrite(profile, () =>
+        pushCurrentMonthlyStrategies(profile)
+      );
     }
   } catch (e) {
     console.error("Erreur lors de la synchronisation de l'épargne avec le serveur:", e);
   }
 };
-
-if (typeof window !== "undefined") {
-  setTimeout(() => {
-    syncSavingsWithDatabase();
-  }, 100);
-}
 
 /**
  * Récupère la stratégie d'épargne d'un mois spécifique.
@@ -719,13 +800,14 @@ if (typeof window !== "undefined") {
  */
 export const getSavingsStrategyForMonth = (
   monthKey: string,
-  userId: string = "Romain"
+  userId: string
 ): SavingsStrategy => {
+  const profile = requireProfile(userId, "à la stratégie d'épargne");
   try {
-    const monthlyMap = getStoredMonthlyStrategies();
+    const monthlyMap = getStoredMonthlyStrategies(profile);
     // 1. Stratégie explicite pour ce mois
     if (monthlyMap[monthKey]) {
-      return normalizeSavingsStrategy(monthlyMap[monthKey], userId);
+      return normalizeSavingsStrategy(monthlyMap[monthKey], profile);
     }
 
     // 2. Cascade : mois antérieur le plus proche
@@ -737,15 +819,15 @@ export const getSavingsStrategyForMonth = (
       const mostRecentEarlierMonth = earlierMonths[earlierMonths.length - 1];
       const inherited = monthlyMap[mostRecentEarlierMonth];
       if (inherited) {
-        return normalizeSavingsStrategy(inherited, userId);
+        return normalizeSavingsStrategy(inherited, profile);
       }
     }
 
-    // 3. Fallback : stratégie générale active
-    return getSavingsStrategy(userId);
+    // 3. Fallback : stratégie générale active du même profil
+    return getSavingsStrategy(profile);
   } catch (error) {
     console.error("Erreur lors de la récupération de la stratégie pour le mois:", monthKey, error);
-    return getSavingsStrategy(userId);
+    return getSavingsStrategy(profile);
   }
 };
 
@@ -755,15 +837,16 @@ export const getSavingsStrategyForMonth = (
 export const saveSavingsStrategyForMonth = (
   monthKey: string,
   strategy: SavingsStrategy,
-  userId: string = "Romain"
+  userId: string
 ): void => {
+  const profile = requireProfile(userId, "à la stratégie d'épargne");
   try {
-    const monthlyMap = getStoredMonthlyStrategies();
+    const monthlyMap = getStoredMonthlyStrategies(profile);
     monthlyMap[monthKey] = strategy;
-    saveStoredMonthlyStrategies(monthlyMap, userId);
+    saveStoredMonthlyStrategies(monthlyMap, profile);
 
     // Mettre également à jour la stratégie globale de référence
-    saveSavingsStrategy(userId, strategy);
+    saveSavingsStrategy(profile, strategy);
 
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -780,8 +863,11 @@ export const saveSavingsStrategyForMonth = (
 /**
  * Indique si le mois possède une stratégie expressément personnalisée.
  */
-export const hasCustomStrategyForMonth = (monthKey: string): boolean => {
-  const map = getStoredMonthlyStrategies();
+export const hasCustomStrategyForMonth = (
+  monthKey: string,
+  userId: string
+): boolean => {
+  const map = getStoredMonthlyStrategies(userId);
   return Boolean(map[monthKey]);
 };
 
@@ -791,8 +877,11 @@ export const hasCustomStrategyForMonth = (monthKey: string): boolean => {
  * - Le mois antérieur dont elle hérite
  * - null si elle vient de la configuration générale par défaut
  */
-export const getSourceStrategyMonthFor = (monthKey: string): string | null => {
-  const map = getStoredMonthlyStrategies();
+export const getSourceStrategyMonthFor = (
+  monthKey: string,
+  userId: string
+): string | null => {
+  const map = getStoredMonthlyStrategies(userId);
   if (map[monthKey]) return monthKey;
   const earlier = Object.keys(map)
     .filter((m) => m < monthKey)
@@ -807,19 +896,20 @@ export const getSourceStrategyMonthFor = (monthKey: string): string | null => {
 export const copySavingsStrategyFromMonth = (
   sourceMonthKey: string,
   targetMonthKey: string,
-  userId: string = "Romain"
+  userId: string
 ): SavingsStrategy => {
-  const sourceStrategy = getSavingsStrategyForMonth(sourceMonthKey, userId);
+  const profile = requireProfile(userId, "à la stratégie d'épargne");
+  const sourceStrategy = getSavingsStrategyForMonth(sourceMonthKey, profile);
   const cloned: SavingsStrategy = JSON.parse(JSON.stringify(sourceStrategy));
-  saveSavingsStrategyForMonth(targetMonthKey, cloned, userId);
+  saveSavingsStrategyForMonth(targetMonthKey, cloned, profile);
   return cloned;
 };
 
 /**
  * Liste tous les mois pour lesquels une stratégie a été explicitement enregistrée.
  */
-export const getAllConfiguredStrategyMonths = (): string[] => {
-  const map = getStoredMonthlyStrategies();
+export const getAllConfiguredStrategyMonths = (userId: string): string[] => {
+  const map = getStoredMonthlyStrategies(userId);
   return Object.keys(map).sort();
 };
 

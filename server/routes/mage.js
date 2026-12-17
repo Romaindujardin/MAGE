@@ -75,6 +75,17 @@ import {
   resolveSetupAuth,
   setupTokenMatches,
 } from "../lib/setupAuth.js";
+import {
+  ROLE_ADMIN,
+  ROLE_MEMBER,
+  STATUS_ACTIVE,
+  countActiveAdmins,
+  createAccountAsync,
+  createFirstAdminAsync,
+  getAccount,
+  listPublicAccounts,
+  needsSetup,
+} from "../services/accountService.js";
 import { encryptJson } from "../lib/secrets.js";
 import {
   SECRET_KEYS,
@@ -122,7 +133,6 @@ import {
   changeUserPasswordAsync,
   getUserCredential,
   hasUserPassword,
-  setUserPasswordAsync,
   validateUsername,
   verifyUserPasswordAsync,
 } from "../services/authService.js";
@@ -271,7 +281,6 @@ export function createMageRouter({
   db,
   enableBankingBaseUrl = null,
   setupAuth = resolveSetupAuth(),
-  adminUsers = null,
   authRateLimits = {},
 } = {}) {
   if (!db) throw new Error("Base de données requise pour le routeur patrimoine");
@@ -293,7 +302,7 @@ export function createMageRouter({
 
   const integrationStatus = (userId) => ({
     ...connector.getStatus(),
-    canManage: isAdminUser(db, userId, { adminUsers }),
+    canManage: isAdminUser(db, userId),
   });
 
   // Précharge les taux de change des devises réellement utilisées par les
@@ -311,7 +320,7 @@ export function createMageRouter({
   };
 
   const requireIntegrationAdmin = (userId) => {
-    if (!isAdminUser(db, userId, { adminUsers })) {
+    if (!isAdminUser(db, userId)) {
       throw new HttpError(
         403,
         "Seul un administrateur peut modifier la configuration Enable Banking globale.",
@@ -338,6 +347,23 @@ export function createMageRouter({
     return null;
   };
 
+  /**
+   * Contrôle SEC-01 : les mutations d'un compte (paramètres, transactions,
+   * positions, parts, synchronisation) sont réservées à son propriétaire
+   * direct. Un co-propriétaire ne dispose que de la lecture partagée.
+   */
+  const requireOwnerAccount = (accountId, userId) => {
+    const account = repository.getAccount(accountId, userId);
+    if (!account) throw new HttpError(404, "Compte introuvable");
+    if (account.userId !== userId) {
+      throw new HttpError(
+        403,
+        "Seul le propriétaire du compte peut effectuer cette action.",
+      );
+    }
+    return account;
+  };
+
   // ─── Santé / diagnostic ────────────────────────────────────────────────────
 
   router.get(
@@ -353,6 +379,122 @@ export function createMageRouter({
         counts: overview.counts,
         fx: overview.fx,
         timestamp: nowIso(),
+      });
+    }),
+  );
+
+  // ─── Initialisation (premier compte administrateur) ──────────────────────
+
+  const setupLimiter = createRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    max: 20,
+    keyPrefix: "setup",
+  });
+  const setupStatusLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 60,
+    keyPrefix: "setup-status",
+  });
+
+  const extractSetupCode = (req) => {
+    const raw =
+      req.get("X-Setup-Token") ??
+      req.body?.setupCode ??
+      req.body?.setupToken ??
+      "";
+    return String(raw || "").trim();
+  };
+
+  router.use("/setup", (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    res.set("Pragma", "no-cache");
+    next();
+  });
+
+  router.get(
+    "/setup/status",
+    setupStatusLimiter,
+    asyncHandler(async (req, res) => {
+      const pending = needsSetup(db);
+      res.json({
+        needsSetup: pending,
+        setupCodeRequired: pending,
+      });
+    }),
+  );
+
+  router.post(
+    "/setup/admin",
+    setupLimiter,
+    asyncHandler(async (req, res) => {
+      if (!needsSetup(db)) {
+        throw httpErrorWithCode(
+          410,
+          "L'initialisation est déjà terminée.",
+          "SETUP_COMPLETE",
+        );
+      }
+      if (!setupAuth.enabled || !setupAuth.token) {
+        throw httpErrorWithCode(
+          503,
+          "Initialisation indisponible : code d'installation manquant.",
+          "SETUP_UNAVAILABLE",
+        );
+      }
+      const providedCode = extractSetupCode(req);
+      if (!providedCode) {
+        throw httpErrorWithCode(
+          403,
+          "Code d'installation requis.",
+          "SETUP_CODE_REQUIRED",
+        );
+      }
+      if (!setupTokenMatches(providedCode, setupAuth.token)) {
+        throw httpErrorWithCode(
+          403,
+          "Code d'installation invalide.",
+          "SETUP_CODE_INVALID",
+        );
+      }
+
+      const { username, password } = req.body || {};
+      let cleanUsername;
+      try {
+        cleanUsername = validateUsername(username);
+      } catch (err) {
+        throw new HttpError(400, err.message);
+      }
+      let account;
+      try {
+        account = await createFirstAdminAsync(db, {
+          username: cleanUsername,
+          password,
+          displayName: req.body?.displayName,
+        });
+      } catch (err) {
+        if (err.code === "SETUP_ALREADY_CLAIMED") {
+          throw httpErrorWithCode(
+            410,
+            "L'initialisation est déjà terminée.",
+            "SETUP_COMPLETE",
+          );
+        }
+        throw new HttpError(400, err.message);
+      }
+      const credential = getUserCredential(db, cleanUsername);
+      establishSession(db, req, res, {
+        username: cleanUsername,
+        sessionVersion: credential?.session_version,
+        rememberMe: false,
+      });
+      auditEvent(req, cleanUsername, "setup.admin.created", "success", {
+        role: ROLE_ADMIN,
+      });
+      res.status(201).json({
+        success: true,
+        username: account.username,
+        displayName: account.displayName,
+        role: account.role,
       });
     }),
   );
@@ -407,6 +549,20 @@ export function createMageRouter({
     max: 12,
     keyPrefix: "auth-mfa",
   });
+  // La suppression de profil exige le mot de passe : on limite aussi les
+  // tentatives pour freiner le bourrage d'identifiants sur cette route.
+  const profileDeleteLimiter = createRateLimiter({
+    windowMs: authWindowMs,
+    max: authMax,
+    keyPrefix: "profile-delete",
+    keyGenerator: (req) =>
+      `${req.ip || req.socket?.remoteAddress || "unknown"}:${String(
+        req.params?.username || "",
+      )
+        .trim()
+        .slice(0, 64)
+        .toLowerCase()}`,
+  });
   const twoFactorLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     max: 15,
@@ -449,6 +605,14 @@ export function createMageRouter({
   });
 
   router.get(
+    "/auth/accounts",
+    statusLimiter,
+    asyncHandler(async (req, res) => {
+      res.json({ accounts: listPublicAccounts(db) });
+    }),
+  );
+
+  router.get(
     "/auth/status",
     statusLimiter,
     asyncHandler(async (req, res) => {
@@ -477,34 +641,35 @@ export function createMageRouter({
     }),
   );
 
+  // Provisionnement opérateur : crée un compte membre. Toujours protégé par
+  // le code d'installation ; le premier administrateur passe uniquement par
+  // /setup/admin et l'interface admin créera les comptes (étape suivante).
   router.post(
     "/auth/setup",
     authIpLimiter,
     authLimiter,
     asyncHandler(async (req, res) => {
-      if (!setupAuth.enabled) {
+      if (!setupAuth.enabled || !setupAuth.token) {
         throw httpErrorWithCode(
           403,
           "La création de profil est désactivée sur ce serveur.",
           "SETUP_DISABLED",
         );
       }
-      if (setupAuth.required) {
-        const providedToken = req.get("X-Setup-Token");
-        if (!providedToken) {
-          throw httpErrorWithCode(
-            403,
-            "Code d'initialisation requis pour créer un profil.",
-            "SETUP_TOKEN_REQUIRED",
-          );
-        }
-        if (!setupTokenMatches(providedToken, setupAuth.token)) {
-          throw httpErrorWithCode(
-            403,
-            "Code d'initialisation invalide.",
-            "SETUP_TOKEN_INVALID",
-          );
-        }
+      const providedToken = req.get("X-Setup-Token");
+      if (!providedToken) {
+        throw httpErrorWithCode(
+          403,
+          "Code d'initialisation requis pour créer un profil.",
+          "SETUP_TOKEN_REQUIRED",
+        );
+      }
+      if (!setupTokenMatches(providedToken, setupAuth.token)) {
+        throw httpErrorWithCode(
+          403,
+          "Code d'initialisation invalide.",
+          "SETUP_TOKEN_INVALID",
+        );
       }
 
       const { username, password } = req.body || {};
@@ -515,15 +680,24 @@ export function createMageRouter({
         throw new HttpError(400, err.message);
       }
       try {
-        const result = await setUserPasswordAsync(db, cleanUsername, password);
+        await createAccountAsync(db, {
+          username: cleanUsername,
+          password,
+          displayName: req.body?.displayName,
+          role: ROLE_MEMBER,
+          status: STATUS_ACTIVE,
+          createdBy: "operator",
+        });
         const credential = getUserCredential(db, cleanUsername);
         establishSession(db, req, res, {
           username: cleanUsername,
           sessionVersion: credential?.session_version,
           rememberMe: req.body?.rememberMe === true,
         });
-        auditEvent(req, cleanUsername, "auth.setup", "success");
-        res.status(201).json(result);
+        auditEvent(req, cleanUsername, "auth.setup", "success", {
+          role: ROLE_MEMBER,
+        });
+        res.status(201).json({ success: true, username: cleanUsername });
       } catch (err) {
         throw new HttpError(400, err.message);
       }
@@ -553,6 +727,17 @@ export function createMageRouter({
         });
         throw new HttpError(401, "Mot de passe incorrect");
       }
+      const credential = getUserCredential(db, cleanUsername);
+      if (credential?.status && credential.status !== STATUS_ACTIVE) {
+        auditEvent(req, cleanUsername, "auth.login", "failure", {
+          reason: "account_disabled",
+        });
+        throw httpErrorWithCode(
+          403,
+          "Ce compte est désactivé.",
+          "ACCOUNT_DISABLED",
+        );
+      }
       if (hasEnabledTotp(db, cleanUsername)) {
         auditEvent(req, cleanUsername, "auth.login_password_ok", "success", {
           mfaRequired: true,
@@ -563,7 +748,6 @@ export function createMageRouter({
         });
         return;
       }
-      const credential = getUserCredential(db, cleanUsername);
       establishSession(db, req, res, {
         username: cleanUsername,
         sessionVersion: credential?.session_version,
@@ -596,7 +780,10 @@ export function createMageRouter({
       }
       const cleanUsername = payload.u;
       const credential = getUserCredential(db, cleanUsername);
-      if (!credential) {
+      if (
+        !credential ||
+        (credential.status && credential.status !== STATUS_ACTIVE)
+      ) {
         throw httpErrorWithCode(
           401,
           "Challenge de vérification invalide ou expiré",
@@ -921,13 +1108,53 @@ export function createMageRouter({
 
   router.delete(
     "/users/:username",
+    profileDeleteLimiter,
     asyncHandler(async (req, res) => {
       const sessionUser = requireSessionUserId(req);
       const username = String(req.params.username || "").trim();
       if (username !== sessionUser) {
         throw new HttpError(403, "Accès interdit à ce profil");
       }
+      const password = req.body?.password ?? req.body?.currentPassword;
+      if (typeof password !== "string" || password.length === 0) {
+        throw httpErrorWithCode(
+          400,
+          "Mot de passe requis pour supprimer le profil",
+          "PASSWORD_REQUIRED",
+        );
+      }
+      if (password.length > 1024) {
+        throw new HttpError(400, "Mot de passe invalide");
+      }
+      const verified = await verifyUserPasswordAsync(db, username, password);
+      if (!verified) {
+        auditEvent(req, username, "auth.profile_delete", "failure", {
+          reason: "invalid_password",
+        });
+        throw httpErrorWithCode(
+          401,
+          "Mot de passe incorrect",
+          "INVALID_PASSWORD",
+        );
+      }
+      const account = getAccount(db, username);
+      if (
+        account?.role === ROLE_ADMIN &&
+        countActiveAdmins(db) <= 1
+      ) {
+        auditEvent(req, username, "auth.profile_delete", "failure", {
+          reason: "last_admin",
+        });
+        throw httpErrorWithCode(
+          403,
+          "Impossible de supprimer le dernier administrateur.",
+          "LAST_ADMIN",
+        );
+      }
       const result = deleteUserData(db, username);
+      // Journalisé après la purge : la ligne de suppression du profil reste
+      // dans la chaîne d'audit pour tracer l'opération.
+      auditEvent(req, username, "auth.profile_deleted", "success");
       clearAuthCookies(req, res);
       res.json(result);
     }),
@@ -1329,6 +1556,7 @@ export function createMageRouter({
       if (items.length === 0) {
         throw new HttpError(400, "Aucune ligne à importer.");
       }
+      if (accountId) requireOwnerAccount(accountId, userId);
 
       const connectors = new Map(
         repository.listConnectors(userId).map((c) => [c.id, c]),
@@ -1356,8 +1584,7 @@ export function createMageRouter({
     "/accounts/:id",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
-      const existing = repository.getAccount(req.params.id, userId);
-      if (!existing) throw new HttpError(404, "Compte introuvable");
+      const existing = requireOwnerAccount(req.params.id, userId);
       const source = managedAccountSource(userId, existing);
       if (source) {
         throw new HttpError(
@@ -1410,8 +1637,7 @@ export function createMageRouter({
     "/accounts/:id",
     asyncHandler(async (req, res) => {
       const userId = queryUserId(req);
-      const account = repository.getAccount(req.params.id, userId);
-      if (!account) throw new HttpError(404, "Compte introuvable");
+      const account = requireOwnerAccount(req.params.id, userId);
       const source = managedAccountSource(userId, account);
       if (source) {
         throw new HttpError(
@@ -1431,8 +1657,7 @@ export function createMageRouter({
     "/accounts/:id/sync",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
-      const account = repository.getAccount(req.params.id, userId);
-      if (!account) throw new HttpError(404, "Compte introuvable");
+      const account = requireOwnerAccount(req.params.id, userId);
       if (account.connectionId) {
         const result = await syncService.syncConnection(account.connectionId, userId, { force: true });
         return res.json({
@@ -1515,8 +1740,7 @@ export function createMageRouter({
       );
       let cleaned = 0;
       if (accountId) {
-        const account = repository.getAccount(accountId, userId);
-        if (!account) throw new HttpError(404, "Compte introuvable");
+        const account = requireOwnerAccount(accountId, userId);
         cleaned = repository.cleanAuthorizationDuplicates(account.id, userId);
       } else {
         cleaned = repository.cleanAllAuthorizationDuplicates(userId);
@@ -1529,8 +1753,7 @@ export function createMageRouter({
     "/accounts/:id/transactions",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
-      const account = repository.getAccount(req.params.id, userId);
-      if (!account) throw new HttpError(404, "Compte introuvable");
+      const account = requireOwnerAccount(req.params.id, userId);
       const date = asDate(req.body?.date);
       if (!date) throw new HttpError(400, "Date invalide (YYYY-MM-DD attendu)");
       const amount = asNumber(req.body?.amount, { fallback: NaN });
@@ -1585,8 +1808,7 @@ export function createMageRouter({
     "/accounts/:id/holdings",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
-      const account = repository.getAccount(req.params.id, userId);
-      if (!account) throw new HttpError(404, "Compte introuvable");
+      const account = requireOwnerAccount(req.params.id, userId);
       if (!INVESTMENT_TYPES.has(account.type)) {
         throw new HttpError(
           409,
@@ -1657,13 +1879,14 @@ export function createMageRouter({
     "/accounts/:id/holdings/:holdingId",
     asyncHandler(async (req, res) => {
       const userId = queryUserId(req);
+      const account = requireOwnerAccount(req.params.id, userId);
       const deleted = repository.deleteHolding(
         req.params.holdingId,
-        req.params.id,
+        account.id,
         userId,
       );
       if (!deleted) throw new HttpError(404, "Position introuvable");
-      market.recomputeInvestmentAccount(req.params.id, userId);
+      market.recomputeInvestmentAccount(account.id, userId);
       res.json({ deleted: true });
     }),
   );
@@ -1684,9 +1907,25 @@ export function createMageRouter({
     "/accounts/:id/ownership",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
+      requireOwnerAccount(req.params.id, userId);
       const shares = normalizeShares(req.body?.shares);
+      // Une part ne peut être attribuée qu'à un profil MAGE existant et
+      // protégé par mot de passe.
+      for (const share of shares) {
+        if (!hasUserPassword(db, share.ownerName)) {
+          throw httpErrorWithCode(
+            400,
+            `Le profil « ${share.ownerName} » n'existe pas ou n'a pas de mot de passe.`,
+            "OWNERSHIP_ERROR",
+          );
+        }
+      }
       const ownerships = repository.replaceOwnerships(req.params.id, userId, shares);
       if (ownerships == null) throw new HttpError(404, "Compte introuvable");
+      auditEvent(req, userId, "auth.ownership_updated", "success", {
+        accountId: req.params.id,
+        owners: shares.map((share) => share.ownerName),
+      });
       res.json({ ownerships });
     }),
   );

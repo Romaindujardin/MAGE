@@ -32,6 +32,13 @@ const close = (server: http.Server) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
 
+const cookieHeaderFrom = (response: Response, name: string): string => {
+  const header = getSetCookies(response).find((value) =>
+    value.startsWith(`${name}=`),
+  );
+  return header ? header.split(";")[0] : "";
+};
+
 const getSetCookies = (response: Response): string[] => {
   const headers = response.headers as Headers & {
     getSetCookie?: () => string[];
@@ -167,6 +174,7 @@ describe("SSO OIDC", () => {
     const db = new Database(":memory:");
     initializeMageSchema(db);
     setUserPassword(db, "OidcUser", "Oidc-Password-123!");
+    setUserPassword(db, "OidcAutre", "Oidc-Password-123!");
 
     const env: Record<string, string | undefined> = {
       OIDC_ISSUER: mockBase,
@@ -176,6 +184,14 @@ describe("SSO OIDC", () => {
       APP_URL: "https://mage.test",
     };
     const app = express();
+    // Simule le middleware de session global de server.js pour /api/oidc/link.
+    app.use((req, _res, next) => {
+      const testUser = req.header("x-test-user");
+      if (testUser) {
+        (req as unknown as { sessionUser?: string }).sessionUser = testUser;
+      }
+      next();
+    });
     app.use(createMcpRouter({ db, env, appUrl: "https://mage.test" }));
     const appServer = http.createServer(app);
     const appPort = await listen(appServer);
@@ -257,7 +273,147 @@ describe("SSO OIDC", () => {
       expect((await unknownProfile.json()).error).toBe("profile_not_found");
       claimUsername = "OidcUser";
 
-      // Flux réussi : cookie de session + identité liée + audit.
+      // Connexion OIDC sans identité liée : refusée, aucune écriture, aucune session.
+      const unlinkedState = await startLogin();
+      const unlinked = await fetch(
+        `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(unlinkedState)}`,
+        {
+          redirect: "manual",
+          headers: { Cookie: stateCookie, Accept: "application/json" },
+        },
+      );
+      expect(unlinked.status).toBe(403);
+      expect((await unlinked.json()).error).toBe("identity_not_linked");
+      expect(
+        getSetCookies(unlinked).some((header) =>
+          header.startsWith("mage_session="),
+        ),
+      ).toBe(false);
+      expect(
+        (
+          db
+            .prepare("SELECT COUNT(*) AS count FROM oidc_identities")
+            .get() as { count: number }
+        ).count,
+      ).toBe(0);
+
+      // Liaison explicite : session obligatoire.
+      const linkWithoutSession = await fetch(`${appBase}/api/oidc/link`, {
+        redirect: "manual",
+      });
+      expect(linkWithoutSession.status).toBe(401);
+      expect((await linkWithoutSession.json()).code).toBe("AUTH_REQUIRED");
+
+      const startLink = async (sessionUser: string) => {
+        const response = await fetch(`${appBase}/api/oidc/link`, {
+          redirect: "manual",
+          headers: { "x-test-user": sessionUser },
+        });
+        expect(response.status).toBe(302);
+        const stateHeader = getSetCookies(response).find((header) =>
+          header.startsWith("mage_oidc_state="),
+        );
+        const linkHeader = getSetCookies(response).find((header) =>
+          header.startsWith("mage_oidc_link="),
+        );
+        expect(stateHeader).toBeTruthy();
+        expect(stateHeader).toMatch(/HttpOnly/i);
+        expect(linkHeader).toBeTruthy();
+        expect(linkHeader).toMatch(/HttpOnly/i);
+        const location = response.headers.get("location") || "";
+        expect(location.startsWith(`${mockBase}/authorize`)).toBe(true);
+        const url = new URL(location);
+        expectedNonce = url.searchParams.get("nonce") || "";
+        expectedChallenge = url.searchParams.get("code_challenge") || "";
+        return {
+          state: url.searchParams.get("state") || "",
+          cookie: `${cookieHeaderFrom(response, "mage_oidc_state")}; ${cookieHeaderFrom(response, "mage_oidc_link")}`,
+        };
+      };
+
+      // Liaison explicite : l'identité est enregistrée sans ouvrir de session.
+      const linkFlow = await startLink("OidcUser");
+      const linkCallback = await fetch(
+        `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(linkFlow.state)}`,
+        {
+          redirect: "manual",
+          headers: { Cookie: linkFlow.cookie, "x-test-user": "OidcUser" },
+        },
+      );
+      expect(linkCallback.status).toBe(302);
+      expect(linkCallback.headers.get("location")).toBe("https://mage.test/");
+      expect(
+        getSetCookies(linkCallback).some((header) =>
+          header.startsWith("mage_session="),
+        ),
+      ).toBe(false);
+      const linkedIdentity = db
+        .prepare(
+          "SELECT subject, username, last_login_at FROM oidc_identities WHERE issuer = ? AND subject = ?",
+        )
+        .get(mockBase, "sub-oidc-123") as
+        | { subject: string; username: string; last_login_at: string | null }
+        | undefined;
+      expect(linkedIdentity).toEqual({
+        subject: "sub-oidc-123",
+        username: "OidcUser",
+        last_login_at: null,
+      });
+      const linkAudit = db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM audit_log WHERE username = ? AND action = ? AND status = 'success'",
+        )
+        .get("OidcUser", "auth.oidc_linked") as { count: number };
+      expect(linkAudit.count).toBeGreaterThanOrEqual(1);
+
+      // Le cookie de liaison n'est valable que pour la session qui l'a émis.
+      const sessionMismatch = await startLink("OidcAutre");
+      const sessionMismatchCallback = await fetch(
+        `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(sessionMismatch.state)}`,
+        {
+          redirect: "manual",
+          headers: {
+            Cookie: sessionMismatch.cookie,
+            "x-test-user": "OidcUser",
+            Accept: "application/json",
+          },
+        },
+      );
+      expect(sessionMismatchCallback.status).toBe(401);
+      expect((await sessionMismatchCallback.json()).error).toBe(
+        "link_session_required",
+      );
+
+      // Un même sujet OIDC ne peut pas être lié à un second profil.
+      claimUsername = "OidcAutre";
+      const identityMismatch = await startLink("OidcAutre");
+      const identityMismatchCallback = await fetch(
+        `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(identityMismatch.state)}`,
+        {
+          redirect: "manual",
+          headers: {
+            Cookie: identityMismatch.cookie,
+            "x-test-user": "OidcAutre",
+            Accept: "application/json",
+          },
+        },
+      );
+      expect(identityMismatchCallback.status).toBe(403);
+      expect((await identityMismatchCallback.json()).error).toBe(
+        "identity_mismatch",
+      );
+      expect(
+        (
+          db
+            .prepare(
+              "SELECT COUNT(*) AS count FROM oidc_identities WHERE username = ?",
+            )
+            .get("OidcAutre") as { count: number }
+        ).count,
+      ).toBe(0);
+      claimUsername = "OidcUser";
+
+      // Connexion normale après liaison : session + last_login_at + audit.
       const successState = await startLogin();
       const callback = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(successState)}`,
@@ -281,18 +437,12 @@ describe("SSO OIDC", () => {
           sessionVersion: sessionUser!.sessionVersion,
         }),
       ).toBeTruthy();
-
-      const identity = db
+      const loginIdentity = db
         .prepare(
-          "SELECT subject, username FROM oidc_identities WHERE issuer = ? AND subject = ?",
+          "SELECT last_login_at FROM oidc_identities WHERE issuer = ? AND subject = ?",
         )
-        .get(mockBase, "sub-oidc-123") as
-        | { subject: string; username: string }
-        | undefined;
-      expect(identity).toEqual({
-        subject: "sub-oidc-123",
-        username: "OidcUser",
-      });
+        .get(mockBase, "sub-oidc-123") as { last_login_at: string | null };
+      expect(loginIdentity.last_login_at).toBeTruthy();
       const audit = db
         .prepare(
           "SELECT COUNT(*) AS count FROM audit_log WHERE username = ? AND action = ? AND status = 'success'",
@@ -303,6 +453,12 @@ describe("SSO OIDC", () => {
       // Un profil avec 2FA active ne peut pas contourner le second facteur via OIDC.
       const setup = startTotpSetup(db, "OidcUser");
       enableTotp(db, "OidcUser", totp(setup.secret));
+      const lastLoginBeforeMfa = loginIdentity.last_login_at;
+      const identityCountBeforeMfa = (
+        db
+          .prepare("SELECT COUNT(*) AS count FROM oidc_identities")
+          .get() as { count: number }
+      ).count;
       const mfaState = await startLogin();
       const mfaCallback = await fetch(
         `${appBase}/api/oidc/callback?code=mock-auth-code&state=${encodeURIComponent(mfaState)}`,
@@ -317,6 +473,19 @@ describe("SSO OIDC", () => {
           header.startsWith("mage_session="),
         ),
       ).toBe(false);
+      const afterMfa = db
+        .prepare(
+          "SELECT last_login_at FROM oidc_identities WHERE issuer = ? AND subject = ?",
+        )
+        .get(mockBase, "sub-oidc-123") as { last_login_at: string | null };
+      expect(afterMfa.last_login_at).toBe(lastLoginBeforeMfa);
+      expect(
+        (
+          db
+            .prepare("SELECT COUNT(*) AS count FROM oidc_identities")
+            .get() as { count: number }
+        ).count,
+      ).toBe(identityCountBeforeMfa);
 
       // Refus explicite du fournisseur.
       const denied = await fetch(
@@ -338,7 +507,10 @@ describe("SSO OIDC", () => {
         exp: now + 300,
       });
       const [h, p, s] = token.split(".");
-      const tampered = `${h}.${p}.${s.slice(0, -2)}AA`;
+      // On altère le premier caractère de la signature : modifier la fin
+      // pourrait ne changer que les bits de bourrage base64url.
+      const flipped = s.startsWith("A") ? "B" : "A";
+      const tampered = `${h}.${p}.${flipped}${s.slice(1)}`;
       expect(() =>
         verifyIdTokenSignature(config, tampered, { keys: [publicJwk] }),
       ).toThrow();

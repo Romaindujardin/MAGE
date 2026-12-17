@@ -31,6 +31,36 @@ export const buildContentSecurityPolicy = (directives = CSP_DIRECTIVES) =>
     .map(([name, values]) => `${name} ${values.join(" ")}`)
     .join("; ");
 
+/**
+ * CSP d'une page de consentement OAuth2. `form-action 'self'` seul bloque la
+ * redirection qui suit l'envoi du formulaire vers le client OAuth2 (les
+ * navigateurs vérifient la cible de redirection). On autorise donc
+ * explicitement l'origine déjà validée du `redirect_uri` du client.
+ */
+export const buildConsentContentSecurityPolicy = (redirectUri) => {
+  let origin = null;
+  try {
+    const parsed = new URL(String(redirectUri));
+    if (parsed.origin && parsed.origin !== "null") origin = parsed.origin;
+  } catch {
+    origin = null;
+  }
+  if (!origin) return buildContentSecurityPolicy();
+  return buildContentSecurityPolicy({
+    ...CSP_DIRECTIVES,
+    "form-action": ["'self'", origin],
+  });
+};
+
+/** Remplace la CSP de la réponse courante par la CSP de consentement. */
+export const setConsentContentSecurityPolicy = (res, redirectUri) => {
+  const enforced = res.getHeader("Content-Security-Policy") != null;
+  const header = enforced
+    ? "Content-Security-Policy"
+    : "Content-Security-Policy-Report-Only";
+  res.setHeader(header, buildConsentContentSecurityPolicy(redirectUri));
+};
+
 export const resolveCspMode = (env = process.env) => {
   const explicit = String(env.CSP_MODE || "").trim().toLowerCase();
   if (explicit === "enforce") return "enforce";

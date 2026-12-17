@@ -144,27 +144,27 @@ export const Savings: React.FC = () => {
   // 1. Tous les mois ordonnés chronologiquement (croissant)
   const allMonthsChrono = useMemo(() => {
     const set = new Set<string>();
-    const exps = getStoredExpenses();
+    const exps = getStoredExpenses(currentUser);
     for (const e of exps) {
       const m = e.month || e.date.slice(0, 7);
       if (m) set.add(m);
     }
-    const incs = getStoredIncomes();
+    const incs = getStoredIncomes(currentUser);
     for (const i of incs) {
       if (i.month) set.add(i.month);
     }
-    const configuredStratMonths = getAllConfiguredStrategyMonths();
+    const configuredStratMonths = getAllConfiguredStrategyMonths(currentUser);
     for (const m of configuredStratMonths) {
       set.add(m);
     }
     set.add(currentMonth);
 
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [refreshKey, currentMonth]);
+  }, [refreshKey, currentMonth, currentUser]);
 
   // 2. Extraire toutes les opérations de placements réelles
   const allPlacements = useMemo(() => {
-    const exps = getStoredExpenses();
+    const exps = getStoredExpenses(currentUser);
     const list: (TricountExpense & {
       monthKey: string;
       pocketName: string;
@@ -227,7 +227,7 @@ export const Savings: React.FC = () => {
       });
 
       // Scanner tous les mois historiques pour découvrir des poches qui auraient existé ou reçu des fonds
-      const allConfiguredMap = getStoredMonthlyStrategies();
+      const allConfiguredMap = getStoredMonthlyStrategies(currentUser);
       Object.entries(allConfiguredMap).forEach(([mKey, strat]) => {
         strat.pockets.filter(isPlacementPocket).forEach((poc, idx) => {
           if (!map.has(poc.id)) {
@@ -389,7 +389,7 @@ export const Savings: React.FC = () => {
 
   // Taux d'épargne réel moyen calculé sur les mois ayant des revenus
   const averageRealSavingsRate = useMemo(() => {
-    const allIncs = getStoredIncomes();
+    const allIncs = getStoredIncomes(currentUser);
     const incomeByMonth: Record<string, number> = {};
     allIncs.forEach((i) => {
       if (i.month) {

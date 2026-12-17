@@ -195,6 +195,14 @@ class DatabaseManager {
         notes TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS tricount_tombstones (
+        user_id TEXT NOT NULL,
+        item_type TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        deleted_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, item_type, item_id)
+      );
+
       -- ===== PLAN D'ÉPARGNE & STRATÉGIE =====
       CREATE TABLE IF NOT EXISTS savings_strategies (
         user_id TEXT PRIMARY KEY,
@@ -225,6 +233,7 @@ class DatabaseManager {
       CREATE INDEX IF NOT EXISTS idx_tricount_expenses_user_month ON tricount_expenses (user_id, month);
       CREATE INDEX IF NOT EXISTS idx_tricount_incomes_user_month ON tricount_incomes (user_id, month);
       CREATE INDEX IF NOT EXISTS idx_tricount_configs_user_month ON tricount_configs (user_id, month);
+      CREATE INDEX IF NOT EXISTS idx_tricount_tombstones_user ON tricount_tombstones (user_id, item_type);
       CREATE INDEX IF NOT EXISTS idx_savings_monthly_user ON savings_monthly_strategies (user_id);
       CREATE INDEX IF NOT EXISTS idx_savings_monthly_user_month ON savings_monthly_strategies (user_id, month);
     `);
@@ -773,7 +782,50 @@ class DatabaseManager {
         `DELETE FROM tricount_expenses WHERE id = ? AND (user_id IN (${placeholders}) OR user_id IS NULL)`,
       )
       .run(id, ...members);
+    this.recordTricountTombstone("expense", id, userId);
     return result.changes > 0;
+  }
+
+  recordTricountTombstone(itemType, id, userId = "Romain") {
+    if (!id) return false;
+    const normalizedType = itemType === "income" ? "income" : "expense";
+    const db = this.getDatabase();
+    const members = this.getHouseholdMembers(userId);
+    const now = new Date().toISOString();
+    const stmt = db.prepare(`
+      INSERT INTO tricount_tombstones (user_id, item_type, item_id, deleted_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id, item_type, item_id) DO UPDATE SET
+        deleted_at = excluded.deleted_at
+    `);
+    const runAll = db.transaction((list) => {
+      for (const m of list) {
+        stmt.run(m, normalizedType, String(id), now);
+      }
+    });
+    runAll(members);
+    return true;
+  }
+
+  getTricountTombstones(userId = "Romain") {
+    const db = this.getDatabase();
+    const members = this.getHouseholdMembers(userId);
+    const placeholders = members.map(() => "?").join(", ");
+    const rows = db
+      .prepare(
+        `SELECT item_type, item_id FROM tricount_tombstones WHERE user_id IN (${placeholders})`,
+      )
+      .all(...members);
+    const deletedExpenseIds = new Set();
+    const deletedIncomeIds = new Set();
+    for (const row of rows) {
+      if (row.item_type === "income") deletedIncomeIds.add(row.item_id);
+      else deletedExpenseIds.add(row.item_id);
+    }
+    return {
+      deletedExpenseIds: Array.from(deletedExpenseIds),
+      deletedIncomeIds: Array.from(deletedIncomeIds),
+    };
   }
 
   getAllTricountIncomes(userId = "Romain") {
@@ -872,6 +924,7 @@ class DatabaseManager {
         `DELETE FROM tricount_incomes WHERE id = ? AND (user_id IN (${placeholders}) OR user_id IS NULL)`,
       )
       .run(id, ...members);
+    this.recordTricountTombstone("income", id, userId);
     return result.changes > 0;
   }
 
