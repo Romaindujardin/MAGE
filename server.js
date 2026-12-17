@@ -8,6 +8,9 @@ import DatabaseManager from "./src/utils/database/database.js";
 import { initializeMageSchema } from "./server/db/mageSchema.js";
 import { createMageRouter } from "./server/routes/mage.js";
 import { createMcpRouter } from "./server/routes/mcp.js";
+import { createAdminAccountsRouter } from "./server/routes/adminAccounts.js";
+import { createSharingRouter } from "./server/routes/sharing.js";
+import { createTricountRouter } from "./server/routes/tricount.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
@@ -21,7 +24,12 @@ import {
   resolveSetupAuth,
   SETUP_TOKEN_MIN_LENGTH,
 } from "./server/lib/setupAuth.js";
-import { needsSetup } from "./server/services/accountService.js";
+import {
+  createAccountToken,
+  getAccount,
+  needsSetup,
+  resetAccountSecurity,
+} from "./server/services/accountService.js";
 import {
   getUserSecret,
   migrateLegacyUserSecrets,
@@ -255,12 +263,39 @@ dbManager.initializeTables();
 // strictement inchangée.
 initializeMageSchema(dbManager.getDatabase());
 
+// Récupération administrateur : si MAGE_ADMIN_RECOVERY_USER est défini, un
+// lien de réinitialisation à usage unique est généré au démarrage et écrit
+// uniquement dans les journaux du serveur. La 2FA et les sessions du compte
+// sont révoquées au passage.
+const recoveryUser = String(process.env.MAGE_ADMIN_RECOVERY_USER || "").trim();
+if (recoveryUser) {
+  const recoveryDb = dbManager.getDatabase();
+  const recoveryAccount = getAccount(recoveryDb, recoveryUser);
+  if (recoveryAccount) {
+    resetAccountSecurity(recoveryDb, recoveryAccount.username);
+    const token = createAccountToken(recoveryDb, {
+      username: recoveryAccount.username,
+      purpose: "password_reset",
+      createdBy: "recovery",
+    });
+    console.warn(
+      `[RÉCUPÉRATION ADMIN] Lien de réinitialisation pour ${recoveryAccount.username} : ` +
+        `${APP_URL}/activate/${token.token} (valable 24 h, usage unique).`,
+    );
+  } else {
+    console.warn(
+      `[RÉCUPÉRATION ADMIN] Compte introuvable : ${recoveryUser}`,
+    );
+  }
+}
+
 // Sessions serveur : toutes les routes /api sont protégées, sauf les routes
 // d'authentification, le callback bancaire (navigation OAuth) et la santé.
 const PUBLIC_AUTH_PATHS = new Set([
   "/api/mage/auth/status",
   "/api/mage/auth/accounts",
   "/api/mage/auth/setup",
+  "/api/mage/auth/activate",
   "/api/mage/auth/verify",
   "/api/mage/auth/mfa/verify",
   "/api/mage/auth/me",
@@ -296,6 +331,7 @@ const isPublicApiRequest = (req) => {
   if (pathname === "/api/health" || pathname === "/api/csp-report") return true;
   if (pathname.startsWith("/api/health/") || pathname === "/healthz") return true;
   if (PUBLIC_AUTH_PATHS.has(pathname)) return true;
+  if (pathname.startsWith("/api/mage/auth/account-token/")) return true;
   if (pathname.startsWith("/.well-known/")) return true;
   if (
     req.method === "GET" &&
@@ -1452,6 +1488,21 @@ app.use(
     env: process.env,
     appUrl: APP_URL,
   }),
+);
+
+app.use(
+  "/api/mage/admin",
+  createAdminAccountsRouter({ db: dbManager.getDatabase() }),
+);
+
+app.use(
+  "/api/mage/tricount",
+  createTricountRouter({ db: dbManager.getDatabase() }),
+);
+
+app.use(
+  "/api/mage",
+  createSharingRouter({ db: dbManager.getDatabase() }),
 );
 
 app.use(

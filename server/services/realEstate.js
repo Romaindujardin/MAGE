@@ -413,6 +413,12 @@ export class RealEstateService {
   async geocodeProperty(propertyId, userId) {
     const property = this.repository.getProperty(propertyId, userId);
     if (!property) throw new ValuationError("Bien introuvable", { status: 404 });
+    if (!this.repository.getOwnedProperty(propertyId, userId)) {
+      throw new ValuationError(
+        "Seul le propriétaire du bien peut effectuer cette action.",
+        { status: 403, code: "FORBIDDEN" },
+      );
+    }
     const geocode = await geocodeAddress({
       address: property.address,
       postalCode: property.postalCode,
@@ -438,6 +444,12 @@ export class RealEstateService {
     if (!this.repository) throw new Error("Repository requis");
     let property = this.repository.getProperty(propertyId, userId);
     if (!property) throw new ValuationError("Bien introuvable", { status: 404 });
+    if (!this.repository.getOwnedProperty(propertyId, userId)) {
+      throw new ValuationError(
+        "Seul le propriétaire du bien peut effectuer cette action.",
+        { status: 403, code: "FORBIDDEN" },
+      );
+    }
 
     if (!["HOUSE", "APARTMENT"].includes(property.propertyType)) {
       throw new ValuationError(
@@ -571,6 +583,12 @@ export class RealEstateService {
   valuateManually(propertyId, userId, { value, date = new Date() }) {
     const property = this.repository.getProperty(propertyId, userId);
     if (!property) throw new ValuationError("Bien introuvable", { status: 404 });
+    if (!this.repository.getOwnedProperty(propertyId, userId)) {
+      throw new ValuationError(
+        "Seul le propriétaire du bien peut effectuer cette action.",
+        { status: 403, code: "FORBIDDEN" },
+      );
+    }
     const amount = Number(value);
     if (!Number.isFinite(amount) || amount < 0) {
       throw new ValuationError("Valeur manuelle invalide", { code: "INVALID_VALUE" });

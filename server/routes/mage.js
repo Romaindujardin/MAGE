@@ -79,10 +79,12 @@ import {
   ROLE_ADMIN,
   ROLE_MEMBER,
   STATUS_ACTIVE,
+  completeAccountActivationAsync,
   countActiveAdmins,
   createAccountAsync,
   createFirstAdminAsync,
   getAccount,
+  getAccountTokenInfo,
   listPublicAccounts,
   needsSetup,
 } from "../services/accountService.js";
@@ -364,6 +366,32 @@ export function createMageRouter({
     return account;
   };
 
+  /** Contrôle SEC-01 pour l'immobilier : lecture partagée, écriture propriétaire. */
+  const requireOwnerProperty = (propertyId, userId) => {
+    const property = repository.getProperty(propertyId, userId);
+    if (!property) throw new HttpError(404, "Bien introuvable");
+    if (!repository.getOwnedProperty(propertyId, userId)) {
+      throw new HttpError(
+        403,
+        "Seul le propriétaire du bien peut effectuer cette action.",
+      );
+    }
+    return property;
+  };
+
+  /** Contrôle SEC-01 pour les prêts : lecture partagée, écriture propriétaire. */
+  const requireOwnerLoan = (loanId, userId) => {
+    const loan = repository.getLoan(loanId, userId);
+    if (!loan) throw new HttpError(404, "Prêt introuvable");
+    if (!repository.getOwnedLoan(loanId, userId)) {
+      throw new HttpError(
+        403,
+        "Seul le propriétaire du prêt peut effectuer cette action.",
+      );
+    }
+    return loan;
+  };
+
   // ─── Santé / diagnostic ────────────────────────────────────────────────────
 
   router.get(
@@ -392,7 +420,7 @@ export function createMageRouter({
   });
   const setupStatusLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    max: 60,
+    max: 300,
     keyPrefix: "setup-status",
   });
 
@@ -544,10 +572,22 @@ export function createMageRouter({
     max: statusMax,
     keyPrefix: "auth-status",
   });
+  // La liste des comptes est appelée à chaque chargement de l'application :
+  // limite par IP plus large que le statut d'un profil, mais toujours bornée.
+  const accountsLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 300,
+    keyPrefix: "auth-accounts",
+  });
   const mfaLimiter = createRateLimiter({
     windowMs: 5 * 60 * 1000,
     max: 12,
     keyPrefix: "auth-mfa",
+  });
+  const activationLimiter = createRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    max: 20,
+    keyPrefix: "account-activation",
   });
   // La suppression de profil exige le mot de passe : on limite aussi les
   // tentatives pour freiner le bourrage d'identifiants sur cette route.
@@ -606,7 +646,7 @@ export function createMageRouter({
 
   router.get(
     "/auth/accounts",
-    statusLimiter,
+    accountsLimiter,
     asyncHandler(async (req, res) => {
       res.json({ accounts: listPublicAccounts(db) });
     }),
@@ -701,6 +741,66 @@ export function createMageRouter({
       } catch (err) {
         throw new HttpError(400, err.message);
       }
+    }),
+  );
+
+  router.get(
+    "/auth/account-token/:token",
+    activationLimiter,
+    asyncHandler(async (req, res) => {
+      res.json(getAccountTokenInfo(db, String(req.params.token || "")));
+    }),
+  );
+
+  router.post(
+    "/auth/activate",
+    activationLimiter,
+    asyncHandler(async (req, res) => {
+      const token = typeof req.body?.token === "string" ? req.body.token : "";
+      const result = await completeAccountActivationAsync(
+        db,
+        token,
+        req.body?.password,
+      );
+      if (!result.ok) {
+        if (result.reason === "weak_password") {
+          throw new HttpError(400, result.message || "Mot de passe trop faible");
+        }
+        if (result.reason === "used") {
+          throw httpErrorWithCode(
+            410,
+            "Ce lien d'activation a déjà été utilisé.",
+            "ACTIVATION_TOKEN_USED",
+          );
+        }
+        if (result.reason === "expired") {
+          throw httpErrorWithCode(
+            410,
+            "Ce lien d'activation a expiré.",
+            "ACTIVATION_TOKEN_EXPIRED",
+          );
+        }
+        throw httpErrorWithCode(
+          400,
+          "Lien d'activation invalide.",
+          "ACTIVATION_TOKEN_INVALID",
+        );
+      }
+      const credential = getUserCredential(db, result.username);
+      establishSession(db, req, res, {
+        username: result.username,
+        sessionVersion: credential?.session_version,
+        rememberMe: false,
+      });
+      auditEvent(req, result.username, "auth.account_activated", "success", {
+        purpose: result.purpose,
+      });
+      res.json({
+        success: true,
+        username: result.username,
+        displayName: result.account?.displayName || result.username,
+        purpose: result.purpose,
+      });
     }),
   );
 
@@ -2544,8 +2644,7 @@ export function createMageRouter({
     "/properties/:id",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
-      const existing = repository.getProperty(req.params.id, userId);
-      if (!existing) throw new HttpError(404, "Bien introuvable");
+      const existing = requireOwnerProperty(req.params.id, userId);
       const patch = { id: existing.id };
       const map = {
         name: ["name", (v) => asString(v, { max: 160 })],
@@ -2627,6 +2726,7 @@ export function createMageRouter({
     "/properties/:id",
     asyncHandler(async (req, res) => {
       const userId = queryUserId(req);
+      requireOwnerProperty(req.params.id, userId);
       if (!repository.deleteProperty(req.params.id, userId)) {
         throw new HttpError(404, "Bien introuvable");
       }
@@ -2638,6 +2738,7 @@ export function createMageRouter({
     "/properties/:id/geocode",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
+      requireOwnerProperty(req.params.id, userId);
       const property = await realEstate.geocodeProperty(req.params.id, userId);
       res.json({ property });
     }),
@@ -2647,6 +2748,7 @@ export function createMageRouter({
     "/properties/:id/valuate",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
+      requireOwnerProperty(req.params.id, userId);
       if (req.body?.mode === "manual") {
         const value = asOptionalNumber(req.body?.value, { min: 0 });
         if (value == null) throw new HttpError(400, "Valeur manuelle requise");
@@ -2753,8 +2855,7 @@ export function createMageRouter({
     "/loans/:id",
     asyncHandler(async (req, res) => {
       const userId = bodyUserId(req);
-      const existing = repository.getLoan(req.params.id, userId);
-      if (!existing) throw new HttpError(404, "Prêt introuvable");
+      const existing = requireOwnerLoan(req.params.id, userId);
 
       const patch = { id: existing.id };
       const numericFields = {
@@ -2798,6 +2899,7 @@ export function createMageRouter({
     "/loans/:id",
     asyncHandler(async (req, res) => {
       const userId = queryUserId(req);
+      requireOwnerLoan(req.params.id, userId);
       if (!repository.deleteLoan(req.params.id, userId)) {
         throw new HttpError(404, "Prêt introuvable");
       }

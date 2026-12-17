@@ -31,7 +31,7 @@ const TABLES_WITH_USER_ID = [
 // ne doit pas empêcher la suppression d'un profil.
 const OPTIONAL_TABLES_WITH_USER_ID = ["investments", "watchlist"];
 
-const BACKUP_FILE_RE = /^mage-(?:backup|before-restore)-.+\.db$/;
+const BACKUP_FILE_RE = /^mage-(?:backup|before-restore|pre-migration)-.+\.db$/;
 
 const resolveBackupDir = (backupDir) =>
   path.resolve(backupDir || process.env.BACKUP_DIR || path.join(process.cwd(), "backups"));
@@ -185,6 +185,89 @@ const deleteUserRows = (db, userId, counts = {}) => {
       .run(userId).changes;
   }
 
+  // Partages explicites : supprimer ceux reçus par le profil et ceux des
+  // comptes dont il est propriétaire.
+  if (tableExists(db, "account_shares")) {
+    counts.account_shares = db
+      .prepare(
+        "DELETE FROM account_shares WHERE member_username = ? OR account_id IN (SELECT id FROM accounts WHERE user_id = ?)",
+      )
+      .run(userId, userId).changes;
+  }
+
+  // Tricount multi-membres : dans les groupes d'autres membres, retirer les
+  // dépenses/revenus liés au profil supprimé pour que les soldes restants
+  // restent cohérents, puis supprimer ses appartenances et ses groupes.
+  if (
+    tableExists(db, "tricount_group_expenses") &&
+    tableExists(db, "tricount_groups")
+  ) {
+    const rows = db
+      .prepare(
+        `SELECT e.id, e.payer_username, e.shares_json, e.created_by
+           FROM tricount_group_expenses e
+           JOIN tricount_groups g ON g.id = e.group_id
+          WHERE g.created_by <> ?`,
+      )
+      .all(userId);
+    const deleteExpense = db.prepare(
+      "DELETE FROM tricount_group_expenses WHERE id = ?",
+    );
+    let removedExpenses = 0;
+    for (const row of rows) {
+      let shares = [];
+      try {
+        const parsed = JSON.parse(row.shares_json || "[]");
+        if (Array.isArray(parsed)) shares = parsed;
+      } catch {}
+      const involvesUser =
+        row.created_by === userId ||
+        row.payer_username === userId ||
+        shares.some((share) => share?.username === userId);
+      if (involvesUser) {
+        removedExpenses += deleteExpense.run(row.id).changes;
+      }
+    }
+    counts.tricount_group_expenses = removedExpenses;
+  }
+  if (
+    tableExists(db, "tricount_group_incomes") &&
+    tableExists(db, "tricount_groups")
+  ) {
+    counts.tricount_group_incomes = db
+      .prepare(
+        `DELETE FROM tricount_group_incomes
+          WHERE (beneficiary_username = ? OR created_by = ?)
+            AND group_id IN (SELECT id FROM tricount_groups WHERE created_by <> ?)`,
+      )
+      .run(userId, userId, userId).changes;
+  }
+
+  // Tricount multi-membres : retirer le profil des groupes et supprimer les
+  // groupes qu'il a créés, ainsi que ses invitations et demandes de migration.
+  if (tableExists(db, "tricount_group_invitations")) {
+    counts.tricount_group_invitations = db
+      .prepare(
+        "DELETE FROM tricount_group_invitations WHERE username = ? OR invited_by = ? OR group_id IN (SELECT id FROM tricount_groups WHERE created_by = ?)",
+      )
+      .run(userId, userId, userId).changes;
+  }
+  if (tableExists(db, "tricount_group_members")) {
+    counts.tricount_group_members = db
+      .prepare("DELETE FROM tricount_group_members WHERE username = ?")
+      .run(userId).changes;
+    counts.tricount_groups = db
+      .prepare("DELETE FROM tricount_groups WHERE created_by = ?")
+      .run(userId).changes;
+  }
+  if (tableExists(db, "tricount_legacy_migrations")) {
+    counts.tricount_legacy_migrations = db
+      .prepare(
+        "DELETE FROM tricount_legacy_migrations WHERE requester = ? OR partner = ?",
+      )
+      .run(userId, userId).changes;
+  }
+
   const tables = [
     ...TABLES_WITH_USER_ID,
     ...OPTIONAL_TABLES_WITH_USER_ID.filter((table) => tableExists(db, table)),
@@ -236,6 +319,10 @@ const backupContainsUser = (db, userId) => {
     ...TABLES_WITH_USER_ID.map((table) => [table, "user_id"]),
     ...OPTIONAL_TABLES_WITH_USER_ID.map((table) => [table, "user_id"]),
     ["account_ownerships", "owner_name"],
+    ["account_shares", "member_username"],
+    ["tricount_group_members", "username"],
+    ["tricount_group_invitations", "username"],
+    ["tricount_legacy_migrations", "requester"],
     ["auth_sessions", "username"],
     ["remember_tokens", "username"],
     ["account_tokens", "username"],

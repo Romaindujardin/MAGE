@@ -14,17 +14,29 @@ const enqueueSavingsWrite = createWriteQueue();
 export const flushSavingsWrites = () => enqueueSavingsWrite.flush();
 
 export const getToolUsers = (): string[] => {
-  if (typeof window === "undefined") return ["Romain"];
+  if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem("mage_users");
+    // Liste des comptes actifs fournie par le serveur via UserContext.
+    // La clé héritée `mage_users` reste lue pour compatibilité tant qu'elle
+    // existe, mais aucun nom n'est inventé par défaut.
+    const raw =
+      localStorage.getItem("mage_account_usernames") ||
+      localStorage.getItem("mage_users");
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, 2);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((name): name is string => typeof name === "string" && name.length > 0)
+          .slice(0, 2);
+      }
     }
+    // Repli neutre : uniquement le compte courant, jamais de noms implicites.
+    const current = localStorage.getItem("mage_current_user");
+    return current ? [current] : [];
   } catch (e) {
     console.error("Erreur lors de la lecture des utilisateurs pour la stratégie:", e);
+    return [];
   }
-  return ["Romain", "Sophie"];
 };
 
 export const DEFAULT_HOUSEHOLD_CONFIG: HouseholdConfig = {
@@ -358,16 +370,25 @@ export const normalizeSavingsStrategy = (
 
     // Détecter automatiquement Personne 1 et Personne 2 depuis les profils de l'outil
     const toolUsers = getToolUsers();
-    let p1Name = parsed.household?.person1?.name;
-    if (!p1Name || !toolUsers.includes(p1Name)) {
-      p1Name = toolUsers.includes(userId) ? userId : toolUsers[0] || "Romain";
+    const declaredP1 = parsed.household?.person1?.name;
+    const declaredP2 = parsed.household?.person2?.name;
+    let p1Name =
+      toolUsers.includes(userId)
+        ? userId
+        : toolUsers[0] ||
+          (declaredP1 && toolUsers.includes(declaredP1) ? declaredP1 : declaredP1 || userId) ||
+          "Personne 1";
+    if (toolUsers.length > 0 && !toolUsers.includes(p1Name)) {
+      p1Name = toolUsers.includes(userId) ? userId : toolUsers[0];
     }
 
-    let p2Name = parsed.household?.person2?.name;
     const otherToolUsers = toolUsers.filter((u) => u !== p1Name);
-    if (!p2Name || p2Name === "Ma copine" || !toolUsers.includes(p2Name)) {
-      p2Name = otherToolUsers.length > 0 ? otherToolUsers[0] : "Sophie";
-    }
+    const p2Name =
+      otherToolUsers[0] ||
+      (declaredP2 && declaredP2 !== "Ma copine" && toolUsers.includes(declaredP2)
+        ? declaredP2
+        : null) ||
+      "Personne 2";
 
     const p1Color = getAccentColorDef(getUserAccentColor(p1Name)).hex;
     const p2Color = getAccentColorDef(getUserAccentColor(p2Name)).hex;
@@ -1449,8 +1470,8 @@ export const calculateSavingsProjection = (
   const totalIncome = household.totalMonthlyIncome;
   const totalMonths = Math.max(1, Math.round(years * 12));
 
-  const p1Name = strategy.household?.person1?.name || "Romain";
-  const p2Name = strategy.household?.person2?.name || "Sophie";
+  const p1Name = strategy.household?.person1?.name || "Personne 1";
+  const p2Name = strategy.household?.person2?.name || "Personne 2";
   const isHouseholdEnabled = strategy.household?.enabled ?? true;
 
   type ProjectionEntry = {

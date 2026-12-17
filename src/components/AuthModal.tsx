@@ -143,11 +143,11 @@ export const AuthModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md transition-all duration-300"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md transition-all duration-300 overflow-y-auto"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200">
+      <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200">
         {/* Header avec Avatar */}
         <div className="text-center mb-6">
           <div className="flex flex-col items-center gap-2 mb-4">
@@ -335,7 +335,7 @@ export const AuthModal: React.FC = () => {
             <p className="text-xs text-[#8a8a8a] mb-2.5">
               Ce n'est pas vous ?
             </p>
-            <div className="flex flex-wrap justify-center gap-2">
+            <div className="flex flex-wrap justify-center gap-2 max-h-40 overflow-y-auto">
               {otherUsers.map((u) => (
                 <button
                   key={u}

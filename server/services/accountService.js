@@ -19,6 +19,7 @@ import {
   validateUsername,
 } from "./authService.js";
 import { revokeAllSessions } from "./sessionService.js";
+import { disableTotp } from "./twoFactorService.js";
 
 export const ROLE_ADMIN = "admin";
 export const ROLE_MEMBER = "member";
@@ -230,6 +231,33 @@ export const createAccountAsync = async (
 };
 
 /**
+ * Crée un compte invité (sans mot de passe utilisable) et un jeton
+ * d'activation à usage unique. Le lien n'est renvoyé qu'à l'admin créateur.
+ */
+export const createInvitedAccountAsync = async (
+  db,
+  { username, displayName = null, role = ROLE_MEMBER, createdBy = null },
+) => {
+  // Mot de passe aléatoire jamais communiqué : la connexion reste impossible
+  // tant que le titulaire n'a pas défini son mot de passe via le jeton.
+  const randomPassword = `Inv-${crypto.randomBytes(24).toString("base64url")}-Aa1!`;
+  const account = await createAccountAsync(db, {
+    username,
+    password: randomPassword,
+    displayName,
+    role,
+    status: STATUS_INVITED,
+    createdBy,
+  });
+  const invite = createAccountToken(db, {
+    username: account.username,
+    purpose: "activation",
+    createdBy: createdBy || "admin",
+  });
+  return { account, token: invite.token, expiresAt: invite.expiresAt };
+};
+
+/**
  * Crée le premier compte administrateur de façon atomique : si un compte est
  * apparu entre-temps (course au premier admin), la transaction est annulée.
  */
@@ -279,8 +307,8 @@ const lastActiveAdminError = () => {
 };
 
 /** Révoque tous les accès d'un compte qui n'est plus actif. */
-const revokeAccountAccess = (db, username) => {
-  revokeAllSessions(db, username, { bumpSessionVersion: true });
+const revokeAccountAccess = (db, username, { bumpSessionVersion = true } = {}) => {
+  revokeAllSessions(db, username, { bumpSessionVersion });
   revokeAccountTokens(db, username);
   const now = nowIso();
   db.prepare(
@@ -343,6 +371,20 @@ export const setAccountRole = (db, username, role) => {
     "UPDATE user_credentials SET role = ?, updated_at = ? WHERE username = ?",
   ).run(role, nowIso(), clean);
   revokeAllSessions(db, clean, { bumpSessionVersion: true });
+  return getAccount(db, clean);
+};
+
+/**
+ * Réinitialise la sécurité d'un compte (2FA, sessions, jetons d'API/OAuth et
+ * jetons d'action en attente). Utilisé par l'admin avant un lien de reset.
+ */
+export const resetAccountSecurity = (db, username) => {
+  const clean = validateUsername(username);
+  if (!getAccount(db, clean)) throw new Error("Compte introuvable");
+  disableTotp(db, clean);
+  db.transaction(() => {
+    revokeAccountAccess(db, clean);
+  })();
   return getAccount(db, clean);
 };
 
@@ -423,6 +465,93 @@ export const revokeAccountTokens = (db, username) => {
     .run(nowIso(), clean).changes;
 };
 
+const findAccountTokenRow = (db, rawToken) => {
+  if (typeof rawToken !== "string" || rawToken.trim().length === 0) return null;
+  return (
+    db
+      .prepare(
+        `SELECT id, username, purpose, expires_at, used_at
+           FROM account_tokens WHERE token_hash = ?`,
+      )
+      .get(sha256(rawToken.trim())) || null
+  );
+};
+
+/** Informations publiques minimales sur un jeton (sans le consommer). */
+export const getAccountTokenInfo = (db, rawToken, { nowMs = Date.now() } = {}) => {
+  const row = findAccountTokenRow(db, rawToken);
+  if (!row || row.used_at) return { valid: false };
+  if (new Date(row.expires_at).getTime() <= nowMs) return { valid: false };
+  const account = getAccount(db, row.username);
+  if (!account || account.status === STATUS_DISABLED) return { valid: false };
+  return {
+    valid: true,
+    username: account.username,
+    displayName: account.displayName,
+    purpose: row.purpose,
+  };
+};
+
+/**
+ * Active un compte invité ou applique une réinitialisation de mot de passe à
+ * partir d'un jeton à usage unique. Révoque toutes les sessions et jetons.
+ */
+export const completeAccountActivationAsync = async (
+  db,
+  rawToken,
+  password,
+) => {
+  const row = findAccountTokenRow(db, rawToken);
+  if (!row) return { ok: false, reason: "invalid" };
+  if (row.used_at) return { ok: false, reason: "used" };
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    return { ok: false, reason: "expired" };
+  }
+  const account = getAccount(db, row.username);
+  if (!account) return { ok: false, reason: "invalid" };
+  let cleanPassword;
+  try {
+    validatePassword(password);
+    cleanPassword = String(password);
+  } catch (error) {
+    return { ok: false, reason: "weak_password", message: error.message };
+  }
+  const salt = generateSalt();
+  const passwordHash = await hashPasswordAsync(cleanPassword, salt);
+  const now = nowIso();
+  try {
+    db.transaction(() => {
+      const claimed = db
+        .prepare(
+          "UPDATE account_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL",
+        )
+        .run(now, row.id);
+      if (claimed.changes !== 1) {
+        const error = new Error("Jeton déjà utilisé");
+        error.code = "TOKEN_USED";
+        throw error;
+      }
+      db.prepare(
+        `UPDATE user_credentials
+            SET password_hash = ?, salt = ?, status = 'active',
+                activated_at = COALESCE(activated_at, ?), disabled_at = NULL,
+                updated_at = ?, session_version = session_version + 1
+          WHERE username = ?`,
+      ).run(passwordHash, salt, now, now, row.username);
+      revokeAccountAccess(db, row.username, { bumpSessionVersion: false });
+    })();
+  } catch (error) {
+    if (error?.code === "TOKEN_USED") return { ok: false, reason: "used" };
+    throw error;
+  }
+  return {
+    ok: true,
+    username: row.username,
+    purpose: row.purpose,
+    account: getAccount(db, row.username),
+  };
+};
+
 export default {
   ROLE_ADMIN,
   ROLE_MEMBER,
@@ -445,6 +574,10 @@ export default {
   createAccountToken,
   consumeAccountToken,
   revokeAccountTokens,
+  getAccountTokenInfo,
+  completeAccountActivationAsync,
+  createInvitedAccountAsync,
+  resetAccountSecurity,
   normalizeDisplayName,
   validateDisplayName,
 };

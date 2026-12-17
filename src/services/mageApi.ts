@@ -1022,5 +1022,365 @@ export const deleteSecret = (key: string) =>
     { method: "DELETE" },
   );
 
+// ─── Administration des comptes (étape 2) ──────────────────────────────────
 
+export interface AdminAccount {
+  username: string;
+  displayName: string;
+  role: "admin" | "member";
+  status: "active" | "invited" | "disabled";
+  createdAt: string | null;
+  updatedAt: string | null;
+  createdBy: string | null;
+  twoFactorEnabled?: boolean;
+}
 
+export const getAdminAccounts = () =>
+  request<{ accounts: AdminAccount[] }>("/admin/accounts").then((data) =>
+    Array.isArray(data?.accounts) ? data.accounts : [],
+  );
+
+export const createAdminAccount = (payload: {
+  username: string;
+  displayName?: string;
+  mode: "invite" | "password";
+  password?: string;
+}) =>
+  request<{
+    account: AdminAccount;
+    activationPath: string | null;
+    expiresAt?: string;
+  }>("/admin/accounts", json(payload));
+
+export const updateAdminAccountRole = (
+  username: string,
+  role: "admin" | "member",
+) =>
+  request<{ account: AdminAccount }>(
+    `/admin/accounts/${encodeURIComponent(username)}/role`,
+    { method: "PATCH", body: JSON.stringify({ role }) },
+  ).then((data) => data.account);
+
+export const updateAdminAccountStatus = (
+  username: string,
+  status: "active" | "disabled",
+) =>
+  request<{ account: AdminAccount }>(
+    `/admin/accounts/${encodeURIComponent(username)}/status`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
+  ).then((data) => data.account);
+
+export const resetAdminAccount = (username: string) =>
+  request<{
+    success: boolean;
+    activationPath: string;
+    expiresAt: string;
+    purpose: string;
+  }>(`/admin/accounts/${encodeURIComponent(username)}/reset`, {
+    method: "POST",
+    body: "{}",
+  });
+
+export const deleteAdminAccount = (username: string) =>
+  request<{ success: boolean; username: string; diskFiles: number }>(
+    `/admin/accounts/${encodeURIComponent(username)}`,
+    {
+      method: "DELETE",
+      body: JSON.stringify({ confirmUsername: username }),
+    },
+  );
+
+export interface AccountTokenInfo {
+  valid: boolean;
+  username?: string;
+  displayName?: string;
+  purpose?: "activation" | "password_reset";
+}
+
+export const getAccountTokenInfo = (token: string) =>
+  request<AccountTokenInfo>(
+    `/auth/account-token/${encodeURIComponent(token)}`,
+  );
+
+export const activateAccount = (token: string, password: string) =>
+  request<{
+    success: boolean;
+    username: string;
+    displayName: string;
+    purpose: string;
+  }>("/auth/activate", json({ token, password }));
+
+// ─── Partage explicite et foyer (étape 3) ──────────────────────────────────
+
+export interface AccountShare {
+  accountId: string;
+  memberUsername: string;
+  permission: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface HouseholdAccount {
+  id: string;
+  name: string;
+  type: string;
+  balance: number;
+  currency: string;
+  ownerId: string;
+  ownerName: string;
+  access: "owner" | "shared";
+}
+
+export interface HouseholdOverview {
+  scope: string;
+  accounts: HouseholdAccount[];
+  totals: {
+    count: number;
+    sharedCount: number;
+    byCurrency: Array<{ currency: string; balance: number }>;
+  };
+}
+
+export const getHouseholdOverview = () =>
+  request<HouseholdOverview>("/household/overview");
+
+export const getAccountShares = (accountId: string) =>
+  request<{
+    shares: AccountShare[];
+    members: Array<{ username: string; displayName: string; role: string }>;
+  }>(`/accounts/${encodeURIComponent(accountId)}/shares`);
+
+export const setAccountShares = (accountId: string, members: string[]) =>
+  request<{ shares: AccountShare[] }>(
+    `/accounts/${encodeURIComponent(accountId)}/shares`,
+    { method: "PUT", body: JSON.stringify({ members }) },
+  ).then((data) => data.shares);
+
+// ─── Tricount multi-membres (étape 4) ──────────────────────────────────────
+
+export type TricountSplitMode = "equal" | "proportional" | "fixed" | "full";
+
+export interface TricountMember {
+  groupId: string;
+  username: string;
+  displayName: string;
+  role: "owner" | "member";
+  status: string;
+  invitedBy: string | null;
+  createdAt: string;
+  joinedAt: string | null;
+}
+
+export interface TricountBalance {
+  username: string;
+  balanceCents: number;
+  balance: number;
+}
+
+export interface TricountSettlementSuggestion {
+  from: string;
+  to: string;
+  amount: number;
+  amountCents: number;
+}
+
+export interface TricountExpense {
+  id: string;
+  groupId: string;
+  month: string;
+  date: string;
+  label: string;
+  amount: number;
+  amountCents: number;
+  payerUsername: string;
+  splitMode: TricountSplitMode;
+  shares: Array<{ username: string; amount: number; amountCents: number }>;
+  pocketId: string;
+  pocketName: string | null;
+  nature: string;
+  source: string;
+  notes: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface TricountIncome {
+  id: string;
+  groupId: string;
+  month: string;
+  date: string;
+  label: string;
+  amount: number;
+  amountCents: number;
+  beneficiaryUsername: string;
+  source: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface TricountInvitation {
+  id: string;
+  groupId: string;
+  groupName?: string;
+  username: string;
+  invitedBy: string;
+  inviterName?: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface TricountGroupDetail {
+  group: {
+    id: string;
+    name: string;
+    createdBy: string;
+    createdAt: string;
+    updatedAt: string;
+  };
+  members: TricountMember[];
+  invitations: TricountInvitation[];
+  balances: TricountBalance[];
+  settlements: TricountSettlementSuggestion[];
+  myRole?: "owner" | "member";
+  memberCount?: number;
+}
+
+export interface TricountLegacyMigration {
+  id: string;
+  requester: string;
+  partner: string;
+  groupName: string;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+  respondedAt: string | null;
+  groupId: string | null;
+}
+
+export const getTricountGroups = () =>
+  request<{ groups: TricountGroupDetail[] }>("/tricount/groups").then(
+    (data) => data.groups || [],
+  );
+
+export const createTricountGroup = (payload: {
+  name: string;
+  members?: string[];
+}) =>
+  request<TricountGroupDetail>("/tricount/groups", json(payload));
+
+export const getTricountGroup = (groupId: string) =>
+  request<TricountGroupDetail>(
+    `/tricount/groups/${encodeURIComponent(groupId)}`,
+  );
+
+export const deleteTricountGroup = (groupId: string) =>
+  request<{ success: boolean }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}`,
+    { method: "DELETE" },
+  );
+
+export const getTricountExpenses = (groupId: string, month?: string) =>
+  request<{ expenses: TricountExpense[] }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/expenses`,
+    { query: { month } },
+  ).then((data) => data.expenses || []);
+
+export const addTricountExpense = (
+  groupId: string,
+  payload: {
+    label: string;
+    amount: number;
+    date: string;
+    payerUsername: string;
+    splitMode: TricountSplitMode;
+    shares?: Array<{ username: string; amount?: number; weight?: number }>;
+    notes?: string;
+  },
+) =>
+  request<{ expense: TricountExpense }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/expenses`,
+    json(payload),
+  ).then((data) => data.expense);
+
+export const addTricountSettlement = (
+  groupId: string,
+  payload: {
+    fromUsername: string;
+    toUsername: string;
+    amount: number;
+    date: string;
+    notes?: string;
+  },
+) =>
+  request<{ expense: TricountExpense; detail: TricountGroupDetail }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/settlements`,
+    json(payload),
+  );
+
+export const getTricountIncomes = (groupId: string, month?: string) =>
+  request<{ incomes: TricountIncome[] }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/incomes`,
+    { query: { month } },
+  ).then((data) => data.incomes || []);
+
+export const addTricountIncome = (
+  groupId: string,
+  payload: {
+    label: string;
+    amount: number;
+    date: string;
+    beneficiaryUsername: string;
+  },
+) =>
+  request<{ income: TricountIncome }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/incomes`,
+    json(payload),
+  ).then((data) => data.income);
+
+export const inviteTricountMember = (groupId: string, username: string) =>
+  request<{ invitation: TricountInvitation }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/invitations`,
+    json({ username }),
+  ).then((data) => data.invitation);
+
+export const removeTricountMember = (groupId: string, username: string) =>
+  request<{ success: boolean }>(
+    `/tricount/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(username)}`,
+    { method: "DELETE" },
+  );
+
+export const getTricountInvitations = () =>
+  request<{ invitations: TricountInvitation[] }>("/tricount/invitations").then(
+    (data) => data.invitations || [],
+  );
+
+export const acceptTricountInvitation = (invitationId: string) =>
+  request<{ invitation: TricountInvitation }>(
+    `/tricount/invitations/${encodeURIComponent(invitationId)}/accept`,
+    { method: "POST", body: "{}" },
+  ).then((data) => data.invitation);
+
+export const declineTricountInvitation = (invitationId: string) =>
+  request<{ invitation: TricountInvitation }>(
+    `/tricount/invitations/${encodeURIComponent(invitationId)}/decline`,
+    { method: "POST", body: "{}" },
+  ).then((data) => data.invitation);
+
+export const getTricountLegacyMigrations = () =>
+  request<{ migrations: TricountLegacyMigration[] }>(
+    "/tricount/legacy-migration",
+  ).then((data) => data.migrations || []);
+
+export const requestTricountLegacyMigration = (partner: string, groupName = "Foyer") =>
+  request<{ migration: TricountLegacyMigration }>(
+    "/tricount/legacy-migration",
+    json({ partner, groupName }),
+  ).then((data) => data.migration);
+
+export const respondTricountLegacyMigration = (
+  migrationId: string,
+  accept: boolean,
+) =>
+  request<{ migration: TricountLegacyMigration }>(
+    `/tricount/legacy-migration/${encodeURIComponent(migrationId)}/respond`,
+    json({ accept }),
+  ).then((data) => data.migration);

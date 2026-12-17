@@ -177,6 +177,31 @@ export const runMigrations = (
        (namespace, version, name, checksum, applied_at)
      VALUES (?, ?, ?, ?, ?)`,
   );
+  const pending = migrations.filter(
+    (migration) => !appliedByVersion.has(migration.version),
+  );
+  // Sauvegarde automatique du fichier SQLite avant toute migration en attente
+  // sur une base déjà initialisée (version ≥ 1). Une base neuve n'a aucune
+  // donnée à protéger et ne crée pas de sauvegarde inutile.
+  const fromVersion = currentVersion(db, namespace);
+  if (pending.length > 0 && fromVersion > 0 && db.name && db.name !== ":memory:") {
+    try {
+      if (!db.memory) db.pragma("wal_checkpoint(PASSIVE)");
+      const backupDir = process.env.BACKUP_DIR
+        ? path.resolve(process.env.BACKUP_DIR)
+        : path.join(path.dirname(db.name), "backups");
+      fs.mkdirSync(backupDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const backupPath = path.join(
+        backupDir,
+        `mage-pre-migration-v${fromVersion}-to-v${migrations.length}-${stamp}.db`,
+      );
+      fs.copyFileSync(db.name, backupPath);
+      if (logger) logger(`💾 Sauvegarde avant migration : ${backupPath}`);
+    } catch (error) {
+      if (logger) logger(`⚠️ Sauvegarde avant migration impossible : ${error.message}`);
+    }
+  }
   const appliedVersions = [];
   for (const migration of migrations) {
     if (appliedByVersion.has(migration.version)) continue;

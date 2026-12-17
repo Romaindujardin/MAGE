@@ -61,15 +61,23 @@ describe("savingsStorage", () => {
   });
 
   describe("utilisateurs et stratégie par défaut", () => {
-    it("lit les profils de l'outil avec repli sur les profils par défaut", () => {
-      expect(mod.getToolUsers()).toEqual(["Romain", "Sophie"]);
-      localStorage.setItem("mage_users", JSON.stringify(["Alice", "Bob", "Charlie"]));
+    it("lit les profils de l'outil sans inventer de noms implicites", () => {
+      expect(mod.getToolUsers()).toEqual([]);
+      localStorage.setItem("mage_account_usernames", JSON.stringify(["Alice", "Bob", "Charlie"]));
       expect(mod.getToolUsers()).toEqual(["Alice", "Bob"]);
+      // La clé serveur est prioritaire sur l'ancienne clé locale.
+      localStorage.setItem("mage_users", JSON.stringify(["Zoe"]));
+      expect(mod.getToolUsers()).toEqual(["Alice", "Bob"]);
+      localStorage.removeItem("mage_account_usernames");
+      expect(mod.getToolUsers()).toEqual(["Zoe"]);
       localStorage.setItem("mage_users", JSON.stringify([]));
-      expect(mod.getToolUsers()).toEqual(["Romain", "Sophie"]);
+      expect(mod.getToolUsers()).toEqual([]);
+      localStorage.removeItem("mage_users");
+      localStorage.setItem("mage_current_user", "Romain");
+      expect(mod.getToolUsers()).toEqual(["Romain"]);
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       localStorage.setItem("mage_users", "{invalide");
-      expect(mod.getToolUsers()).toEqual(["Romain", "Sophie"]);
+      expect(mod.getToolUsers()).toEqual([]);
       expect(errorSpy).toHaveBeenCalled();
     });
 
@@ -175,7 +183,7 @@ describe("savingsStorage", () => {
       expect(solo.household).toMatchObject({
         enabled: false,
         person1: { name: "Alice" },
-        person2: { name: "Sophie" },
+        person2: { name: "Personne 2" },
         splitMode: "proportional",
       });
     });

@@ -220,12 +220,14 @@ export class MageRepository {
       ? `SELECT DISTINCT a.* FROM accounts a
          LEFT JOIN account_ownerships o ON o.account_id = a.id
          WHERE a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+            OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?)
          ORDER BY a.type, a.name`
       : `SELECT DISTINCT a.* FROM accounts a
          LEFT JOIN account_ownerships o ON o.account_id = a.id
-         WHERE (a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)) AND a.is_archived = 0
+         WHERE (a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+            OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?)) AND a.is_archived = 0
          ORDER BY a.type, a.name`;
-    return this.db.prepare(sql).all(userId, userId).map(mapAccount);
+    return this.db.prepare(sql).all(userId, userId, userId).map(mapAccount);
   }
 
   getAccount(id, userId) {
@@ -233,9 +235,10 @@ export class MageRepository {
       .prepare(
         `SELECT DISTINCT a.* FROM accounts a
          LEFT JOIN account_ownerships o ON o.account_id = a.id
-         WHERE a.id = ? AND (a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0))`,
+         WHERE a.id = ? AND (a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?))`,
       )
-      .get(id, userId, userId);
+      .get(id, userId, userId, userId);
     return mapAccount(row);
   }
 
@@ -367,9 +370,9 @@ export class MageRepository {
   listTransactions(accountId, userId, { from, to, limit = 500 } = {}) {
     const clauses = [
       "t.account_id = ?",
-      "(t.user_id = ? OR EXISTS (SELECT 1 FROM account_ownerships o WHERE o.account_id = t.account_id AND o.owner_name = ? AND o.share_percent > 0))",
+      "(t.user_id = ? OR EXISTS (SELECT 1 FROM account_ownerships o WHERE o.account_id = t.account_id AND o.owner_name = ? AND o.share_percent > 0) OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = t.account_id AND s.member_username = ?))",
     ];
-    const values = [accountId, userId, userId];
+    const values = [accountId, userId, userId, userId];
     if (from) {
       clauses.push("t.date >= ?");
       values.push(from);
@@ -390,9 +393,9 @@ export class MageRepository {
 
   listAllTransactions(userId, { from, to, limit = 2000 } = {}) {
     const clauses = [
-      "(t.user_id = ? OR EXISTS (SELECT 1 FROM account_ownerships o WHERE o.account_id = t.account_id AND o.owner_name = ? AND o.share_percent > 0))",
+      "(t.user_id = ? OR EXISTS (SELECT 1 FROM account_ownerships o WHERE o.account_id = t.account_id AND o.owner_name = ? AND o.share_percent > 0) OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = t.account_id AND s.member_username = ?))",
     ];
-    const values = [userId, userId];
+    const values = [userId, userId, userId];
     if (from) {
       clauses.push("t.date >= ?");
       values.push(from);
@@ -728,6 +731,9 @@ export class MageRepository {
   // ─── Snapshots ────────────────────────────────────────────────────────────
 
   saveSnapshot(userId, accountId, date, balance, currency = "EUR", source = "sync") {
+    // Défense en profondeur : un simple lecteur partagé n'écrit jamais de
+    // snapshot sur le compte d'autrui.
+    if (!this.getOwnedAccount(accountId, userId)) return;
     this.db
       .prepare(
         `INSERT INTO balance_snapshots (
@@ -742,8 +748,11 @@ export class MageRepository {
   }
 
   listSnapshots(accountId, userId, { from, to } = {}) {
-    const clauses = ["account_id = ?", "user_id = ?"];
-    const values = [accountId, userId];
+    // Lecture complète pour le propriétaire, un co-owner ou un membre avec
+    // partage explicite ; rien pour un compte étranger.
+    if (!this.getAccount(accountId, userId)) return [];
+    const clauses = ["account_id = ?"];
+    const values = [accountId];
     if (from) {
       clauses.push("date >= ?");
       values.push(from);
@@ -776,10 +785,11 @@ export class MageRepository {
         `SELECT DISTINCT h.* FROM holdings h
          JOIN accounts a ON a.id = h.account_id
          LEFT JOIN account_ownerships o ON o.account_id = a.id
-         WHERE h.account_id = ? AND (h.user_id = ? OR a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0))
+         WHERE h.account_id = ? AND (h.user_id = ? OR a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?))
          ORDER BY h.name`,
       )
-      .all(accountId, userId, userId, userId)
+      .all(accountId, userId, userId, userId, userId)
       .map(mapHolding);
   }
 
@@ -790,9 +800,10 @@ export class MageRepository {
          JOIN accounts a ON a.id = h.account_id
          LEFT JOIN account_ownerships o ON o.account_id = a.id
          WHERE h.user_id = ? OR a.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?)
          ORDER BY h.account_id, h.name`,
       )
-      .all(userId, userId, userId)
+      .all(userId, userId, userId, userId)
       .map(mapHolding);
   }
 
@@ -1132,9 +1143,10 @@ export class MageRepository {
          LEFT JOIN accounts a ON a.id = p.account_id
          LEFT JOIN account_ownerships o ON o.account_id = a.id
          WHERE p.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = p.account_id AND s.member_username = ?)
          ORDER BY p.created_at DESC`,
       )
-      .all(userId, userId)
+      .all(userId, userId, userId)
       .map(mapProperty);
   }
 
@@ -1145,10 +1157,19 @@ export class MageRepository {
           `SELECT DISTINCT p.* FROM properties p
            LEFT JOIN accounts a ON a.id = p.account_id
            LEFT JOIN account_ownerships o ON o.account_id = a.id
-           WHERE p.id = ? AND (p.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0))`,
+           WHERE p.id = ? AND (p.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+             OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = p.account_id AND s.member_username = ?))`,
         )
-        .get(id, userId, userId),
+        .get(id, userId, userId, userId),
     );
+  }
+
+  /** Bien dont userId est le propriétaire direct (écriture uniquement). */
+  getOwnedProperty(id, userId) {
+    const row = this.db
+      .prepare("SELECT * FROM properties WHERE id = ? AND user_id = ?")
+      .get(id, userId);
+    return mapProperty(row);
   }
 
   saveProperty(userId, data) {
@@ -1279,7 +1300,7 @@ export class MageRepository {
   }
 
   deleteProperty(id, userId) {
-    const property = this.getProperty(id, userId);
+    const property = this.getOwnedProperty(id, userId);
     if (!property) return false;
     const result = this.db
       .prepare("DELETE FROM properties WHERE id = ? AND user_id = ?")
@@ -1293,6 +1314,8 @@ export class MageRepository {
   }
 
   saveValuation(userId, propertyId, data) {
+    // Seul le propriétaire direct du bien peut créer ou écraser une valorisation.
+    if (!this.getOwnedProperty(propertyId, userId)) return null;
     this.db
       .prepare(
         `INSERT INTO property_valuations (
@@ -1332,14 +1355,16 @@ export class MageRepository {
   }
 
   listValuations(propertyId, userId) {
+    // Un bien partagé en lecture donne accès à tout son historique de
+    // valorisations ; un bien étranger reste invisible.
+    if (!this.getProperty(propertyId, userId)) return [];
     return this.db
       .prepare(
         `SELECT v.* FROM property_valuations v
-         JOIN properties p ON p.id = v.property_id
-         WHERE v.property_id = ? AND p.user_id = ?
+         WHERE v.property_id = ?
          ORDER BY v.valued_at DESC`,
       )
-      .all(propertyId, userId)
+      .all(propertyId)
       .map(mapValuation);
   }
 
@@ -1352,9 +1377,10 @@ export class MageRepository {
          LEFT JOIN accounts a ON a.id = l.account_id
          LEFT JOIN account_ownerships o ON o.account_id = a.id
          WHERE l.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = l.account_id AND s.member_username = ?)
          ORDER BY l.created_at DESC`,
       )
-      .all(userId, userId)
+      .all(userId, userId, userId)
       .map(mapLoan);
   }
 
@@ -1365,10 +1391,19 @@ export class MageRepository {
           `SELECT DISTINCT l.* FROM loans l
            LEFT JOIN accounts a ON a.id = l.account_id
            LEFT JOIN account_ownerships o ON o.account_id = a.id
-           WHERE l.id = ? AND (l.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0))`,
+           WHERE l.id = ? AND (l.user_id = ? OR (o.owner_name = ? AND o.share_percent > 0)
+             OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = l.account_id AND s.member_username = ?))`,
         )
-        .get(id, userId, userId),
+        .get(id, userId, userId, userId),
     );
+  }
+
+  /** Prêt dont userId est le propriétaire direct (écriture uniquement). */
+  getOwnedLoan(id, userId) {
+    const row = this.db
+      .prepare("SELECT * FROM loans WHERE id = ? AND user_id = ?")
+      .get(id, userId);
+    return mapLoan(row);
   }
 
   saveLoan(userId, data) {
@@ -1438,7 +1473,7 @@ export class MageRepository {
   }
 
   deleteLoan(id, userId) {
-    const loan = this.getLoan(id, userId);
+    const loan = this.getOwnedLoan(id, userId);
     if (!loan) return false;
     const result = this.db
       .prepare("DELETE FROM loans WHERE id = ? AND user_id = ?")
@@ -1459,10 +1494,11 @@ export class MageRepository {
         `SELECT DISTINCT o.* FROM account_ownerships o
          JOIN accounts a ON a.id = o.account_id
          LEFT JOIN account_ownerships o2 ON o2.account_id = a.id
-         WHERE o.account_id = ? AND (a.user_id = ? OR (o2.owner_name = ? AND o2.share_percent > 0))
+         WHERE o.account_id = ? AND (a.user_id = ? OR (o2.owner_name = ? AND o2.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?))
          ORDER BY o.share_percent DESC`,
       )
-      .all(accountId, userId, userId)
+      .all(accountId, userId, userId, userId)
       .map(mapOwnership);
   }
 
@@ -1472,9 +1508,10 @@ export class MageRepository {
         `SELECT DISTINCT o.* FROM account_ownerships o
          JOIN accounts a ON a.id = o.account_id
          LEFT JOIN account_ownerships o2 ON o2.account_id = a.id
-         WHERE a.user_id = ? OR (o2.owner_name = ? AND o2.share_percent > 0)`,
+         WHERE a.user_id = ? OR (o2.owner_name = ? AND o2.share_percent > 0)
+           OR EXISTS (SELECT 1 FROM account_shares s WHERE s.account_id = a.id AND s.member_username = ?)`,
       )
-      .all(userId, userId)
+      .all(userId, userId, userId)
       .map(mapOwnership);
   }
 

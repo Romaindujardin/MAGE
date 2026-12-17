@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import TopHeader from "./components/TopHeader";
 import Dashboard from "./pages/Dashboard";
 import BudgetTricount from "./pages/BudgetTricount";
+import TricountGroups from "./pages/TricountGroups";
+import Household from "./pages/Household";
+import AdminAccounts from "./pages/AdminAccounts";
+import ActivateAccount from "./pages/ActivateAccount";
 import Strategy from "./pages/Strategy";
 import Savings from "./pages/Savings";
 import AIAnalysis from "./pages/AIAnalysis";
@@ -77,10 +81,16 @@ function App() {
 
 const AppShell = () => {
   const { setupRequired, isCheckingAuth } = useUser();
+  const location = useLocation();
   // Attendre le premier appel serveur avant d'afficher l'interface ou une
   // modale : évite un flash de l'écran de connexion sur une instance neuve.
   if (isCheckingAuth) {
     return <div className="min-h-screen bg-[#0a0a0a]" aria-busy="true" />;
+  }
+  // Page publique d'activation / réinitialisation : hors coquille et hors
+  // modale de connexion, le lien portant son propre jeton à usage unique.
+  if (/^\/activate\/[^/]+\/?$/.test(location.pathname)) {
+    return <ActivateAccount />;
   }
   if (setupRequired) {
     return <SetupModal />;
@@ -98,6 +108,9 @@ const AppShell = () => {
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/investments" element={<Navigate to="/patrimoine?tab=crypto" replace />} />
                 <Route path="/budget" element={<BudgetTricount />} />
+                <Route path="/tricount" element={<TricountGroups />} />
+                <Route path="/household" element={<Household />} />
+                <Route path="/admin/accounts" element={<AdminAccounts />} />
                 <Route path="/strategy" element={<Strategy />} />
                 <Route path="/savings" element={<Savings />} />
                 <Route path="/ai-analysis" element={<AIAnalysis />} />

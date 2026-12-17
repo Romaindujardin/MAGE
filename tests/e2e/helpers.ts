@@ -1,4 +1,10 @@
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
 import {
   BASE_URL,
   E2E_DEFAULT_PASSWORD,
@@ -28,10 +34,11 @@ export interface TestProfile {
  * Retourne aussi la réponse brute pour les assertions.
  */
 export const setupProfileViaApi = async (
-  context: BrowserContext,
+  context: Pick<BrowserContext, "request"> | APIRequestContext,
   profile: TestProfile,
 ) => {
-  const response = await context.request.post("/api/mage/auth/setup", {
+  const request = "request" in context ? context.request : context;
+  const response = await request.post("/api/mage/auth/setup", {
     headers: { "X-Setup-Token": SETUP_TOKEN },
     data: { username: profile.username, password: profile.password },
   });

@@ -173,6 +173,12 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
         account.username.length > 0,
     );
     setAvailableAccounts(clean);
+    try {
+      localStorage.setItem(
+        "mage_account_usernames",
+        JSON.stringify(clean.map((account) => account.username)),
+      );
+    } catch {}
     return clean;
   }, []);
 

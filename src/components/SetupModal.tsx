@@ -85,12 +85,13 @@ export const SetupModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[60] overflow-y-auto bg-black/85 backdrop-blur-md p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="setup-title"
     >
-      <div className="w-full max-w-lg bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 my-8">
+      <div className="min-h-full flex items-center justify-center">
+        <div className="w-full max-w-lg bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 my-4">
         <div className="text-center mb-6">
           <div className="flex flex-col items-center gap-2 mb-3">
             <MageLogo variant="hero" height={80} />
@@ -322,6 +323,7 @@ export const SetupModal: React.FC = () => {
             )}
           </button>
         </form>
+        </div>
       </div>
     </div>
   );

@@ -51,11 +51,11 @@ test.describe("Épargne et stratégie", () => {
     await context.close();
   });
 
-  test("la stratégie d'épargne permet de sauvegarder le plan et de passer en mode couple", async ({ browser }) => {
+  test("la stratégie d'épargne permet de sauvegarder le plan et de passer en mode couple", async ({ browser, request }) => {
     const { context, page } = await openAuthenticatedApp(browser, { prefix: "strategy" });
     // Un second compte membre est nécessaire pour activer le mode Couple :
-    // il est créé côté serveur (l'ajout libre depuis le menu a disparu).
-    await setupProfileViaApi(context, {
+    // il est créé côté serveur sans écraser la session du navigateur.
+    await setupProfileViaApi(request, {
       username: uniqueUsername("partenaire"),
       password: DEFAULT_PASSWORD,
     });
@@ -69,6 +69,11 @@ test.describe("Épargne et stratégie", () => {
     await page.getByRole("button", { name: "Sauvegarder le plan" }).click();
     await expect(page.getByText("Plan sauvegardé !")).toBeVisible();
 
+    // Avec deux comptes actifs, la stratégie démarre en mode Couple :
+    // ouvrir le menu, passer en Solo, puis revenir en Couple.
+    await page.getByRole("button", { name: "Mode Couple" }).click();
+    await page.getByRole("button", { name: "Mode Solo" }).click();
+    await expect(page.getByRole("button", { name: "Mode Solo" })).toBeVisible();
     await page.getByRole("button", { name: "Mode Solo" }).click();
     await page.getByRole("button", { name: "Mode Couple" }).click();
     await expect(page.getByRole("button", { name: "Mode Couple" })).toBeVisible();

@@ -11,6 +11,9 @@ import {
   Menu,
   TrendingUp,
   Lock,
+  Users,
+  HandCoins,
+  ShieldCheck,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { MageLogo, MageWordmark } from "./MageBrand";
@@ -58,6 +61,16 @@ const navItems: NavItem[] = [
     icon: PiggyBank,
   },
   {
+    name: "Foyer",
+    path: "/household",
+    icon: Users,
+  },
+  {
+    name: "Tricount",
+    path: "/tricount",
+    icon: HandCoins,
+  },
+  {
     name: "Mage",
     path: "/ai-analysis",
     logoSrc: "/mage-chapeau-outline.svg",
@@ -75,7 +88,18 @@ const Sidebar: React.FC = () => {
     deleteUser,
     lockUser,
     requestUserSwitch,
+    isAdmin,
   } = useUser();
+  const visibleNavItems: NavItem[] = isAdmin
+    ? [
+        ...navItems,
+        {
+          name: "Administration",
+          path: "/admin/accounts",
+          icon: ShieldCheck,
+        },
+      ]
+    : navItems;
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const displayNameFor = (username: string) =>
@@ -172,7 +196,7 @@ const Sidebar: React.FC = () => {
 
       {/* Navigation */}
       <nav className="flex-1 px-3 py-2 space-y-1">
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const isActive = location.pathname === item.path;
           const Icon = item.icon;
           const hasLogo = Boolean(item.logoSrc);
