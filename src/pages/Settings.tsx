@@ -31,6 +31,7 @@ import {
 } from "../services/mageApi";
 import { scorePassword } from "../utils/passwordStrength";
 import SecuritySettings from "../components/SecuritySettings";
+import AdminAccountsSettings from "../components/AdminAccountsSettings";
 
 type StringSettingKeys = {
   [K in keyof UserSettings]-?: UserSettings[K] extends string ? K : never;
@@ -39,7 +40,7 @@ type StringSettingKeys = {
 const Settings: React.FC = () => {
   const { username } = useParams<{ username: string }>();
   const navigate = useNavigate();
-  const { currentUser, lockUser, isUnlocked } = useUser();
+  const { currentUser, lockUser, isUnlocked, isAdmin } = useUser();
   const [settings, setSettings] = useState<UserSettings>({
     customApiEndpoint: "",
     accountSections: [
@@ -455,6 +456,8 @@ const Settings: React.FC = () => {
           {secretMessage}
         </div>
       )}
+
+      {isAdmin && username === currentUser && <AdminAccountsSettings />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Colonne de gauche */}

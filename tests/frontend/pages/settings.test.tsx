@@ -11,6 +11,7 @@ const apiMocks = vi.hoisted(() => ({
 const userMocks = vi.hoisted(() => ({
   lockUser: vi.fn(),
   isUnlocked: true,
+  isAdmin: false,
 }));
 const settingsMocks = vi.hoisted(() => ({
   getUserSettings: vi.fn(),
@@ -39,11 +40,15 @@ const themeMocks = vi.hoisted(() => ({
 vi.mock("../../../src/components/SecuritySettings", () => ({
   default: () => <div data-testid="security-settings" />,
 }));
+vi.mock("../../../src/components/AdminAccountsSettings", () => ({
+  default: () => <div data-testid="admin-accounts-settings" />,
+}));
 vi.mock("../../../src/contexts/UserContext", () => ({
   useUser: () => ({
     currentUser: "Romain",
     isUnlocked: userMocks.isUnlocked,
     lockUser: userMocks.lockUser,
+    isAdmin: userMocks.isAdmin,
   }),
 }));
 vi.mock("../../../src/services/mageApi", () => apiMocks);
@@ -85,6 +90,7 @@ Object.defineProperty(navigator, "clipboard", {
 beforeEach(() => {
   vi.clearAllMocks();
   userMocks.isUnlocked = true;
+  userMocks.isAdmin = false;
   settingsMocks.getUserSettings.mockReturnValue({ ...baseSettings });
   settingsMocks.saveUserSettings.mockReturnValue(undefined);
   apiMocks.getSecretsStatus.mockResolvedValue({
@@ -143,6 +149,23 @@ describe("page Settings", () => {
     expect(screen.getByText("Configurée")).toBeInTheDocument();
     expect(screen.getAllByText("Non configurée").length).toBeGreaterThan(0);
     expect(screen.getByTestId("security-settings")).toBeInTheDocument();
+  });
+
+  it("affiche l'administration des comptes uniquement pour un administrateur", async () => {
+    userMocks.isAdmin = true;
+    renderSettings();
+    expect(screen.getByTestId("admin-accounts-settings")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("masque l'administration des comptes pour un membre", async () => {
+    renderSettings();
+    expect(screen.queryByTestId("admin-accounts-settings")).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
   });
 
   it("ne charge pas les secrets quand la session est verrouillée", async () => {

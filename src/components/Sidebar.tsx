@@ -13,7 +13,6 @@ import {
   Lock,
   Users,
   HandCoins,
-  ShieldCheck,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { MageLogo, MageWordmark } from "./MageBrand";
@@ -88,18 +87,7 @@ const Sidebar: React.FC = () => {
     deleteUser,
     lockUser,
     requestUserSwitch,
-    isAdmin,
   } = useUser();
-  const visibleNavItems: NavItem[] = isAdmin
-    ? [
-        ...navItems,
-        {
-          name: "Administration",
-          path: "/admin/accounts",
-          icon: ShieldCheck,
-        },
-      ]
-    : navItems;
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const displayNameFor = (username: string) =>
@@ -196,7 +184,7 @@ const Sidebar: React.FC = () => {
 
       {/* Navigation */}
       <nav className="flex-1 px-3 py-2 space-y-1">
-        {visibleNavItems.map((item) => {
+        {navItems.map((item) => {
           const isActive = location.pathname === item.path;
           const Icon = item.icon;
           const hasLogo = Boolean(item.logoSrc);
@@ -329,21 +317,21 @@ const Sidebar: React.FC = () => {
                   {availableUsers.map((user) => (
                     <div
                       key={user}
-                      className="flex items-center justify-between px-3 py-2 hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
+                      className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
                     >
                       <button
                         onClick={() => {
                           requestUserSwitch(user);
                           setIsUserMenuOpen(false);
                         }}
-                        className={`flex items-center gap-2 flex-1 text-left text-sm transition-colors duration-200 ${
+                        className={`flex min-w-0 flex-1 items-center gap-2 text-left text-sm transition-colors duration-200 ${
                           currentUser === user
                             ? "text-[#c8a55e]"
                             : "text-[#8a8a8a] hover:text-[#f5f5f5]"
                         }`}
                       >
                         <div
-                          className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold"
+                          className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[10px] font-semibold"
                           style={
                             currentUser === user
                               ? { background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }
@@ -352,12 +340,10 @@ const Sidebar: React.FC = () => {
                         >
                           {getInitials(displayNameFor(user))}
                         </div>
-                        <span className="flex-1 truncate">{displayNameFor(user)}</span>
-                        {currentUser === user ? (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#c8a55e]/15 text-[#c8a55e] font-medium">Actif</span>
-                        ) : (
+                        <span className="min-w-0 flex-1 truncate">{displayNameFor(user)}</span>
+                        {currentUser !== user && (
                           <span
-                            className="flex items-center gap-1 text-[11px] text-[#666666]"
+                            className="flex shrink-0 items-center text-[11px] text-[#666666]"
                             title="Mot de passe requis pour accéder à ce compte"
                           >
                             <Lock className="w-3 h-3 text-[#8a8a8a]" />
@@ -365,19 +351,23 @@ const Sidebar: React.FC = () => {
                         )}
                       </button>
                       {currentUser === user && (
-                        <div className="flex items-center gap-1 ml-1.5">
+                        <div className="ml-1 flex shrink-0 items-center gap-0.5">
                           <Link
                             to={`/settings/${user}`}
-                            onClick={() => setIsUserMenuOpen(false)}
-                            className="p-1 text-[#555555] hover:text-[#f5f5f5] transition-colors duration-200"
+                            onClick={() => {
+                              setIsUserMenuOpen(false);
+                              setIsMobileOpen(false);
+                            }}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#555555] hover:bg-[rgba(255,255,255,0.06)] hover:text-[#f5f5f5] transition-colors duration-200"
                             title={`Paramètres de mon profil (${user})`}
                           >
                             <Settings className="h-3.5 w-3.5" />
                           </Link>
                           {availableUsers.length > 1 && (
                             <button
+                              type="button"
                               onClick={() => handleDeleteUser(user)}
-                              className="p-1 text-[#555555] hover:text-[#ef4444] transition-colors duration-200"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#555555] hover:bg-red-500/10 hover:text-[#ef4444] transition-colors duration-200"
                               title={`Supprimer mon profil (${user})`}
                             >
                               <X className="h-3.5 w-3.5" />

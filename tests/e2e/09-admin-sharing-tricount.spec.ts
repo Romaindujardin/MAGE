@@ -28,21 +28,47 @@ test.describe("Étapes 2 à 4 — administration, partage et Tricount", () => {
     const { context, page } = await openFreshApp(browser, E2E_ADMIN_USER);
     await loginAs(page, DEFAULT_PASSWORD);
 
-    await page.getByRole("link", { name: "Administration" }).click();
+    // L'administration est maintenant dans les paramètres de l'admin.
     await expect(
-      page.getByRole("heading", { name: "Comptes & accès" }),
+      page.getByRole("link", { name: "Administration" }),
+    ).toHaveCount(0);
+    await page.locator("aside").getByRole("button", { name: /Romain/ }).click();
+    await page.getByTitle(`Paramètres de mon profil (${E2E_ADMIN_USER})`).click();
+    await expect(page).toHaveURL(new RegExp(`/settings/${E2E_ADMIN_USER}$`));
+    await expect(
+      page.getByRole("heading", { name: "Administration des comptes" }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Créer un compte" }).click();
+    const createDialog = page.getByRole("dialog");
+    await expect(
+      createDialog.getByRole("heading", { name: "Créer un compte" }),
     ).toBeVisible();
 
     const username = uniqueUsername("invite");
-    await page.getByLabel("Identifiant").fill(username);
-    await page.getByLabel("Nom affiché").fill("Invité E2E");
-    await page.getByRole("button", { name: "Créer le compte" }).click();
+    await createDialog.getByLabel("Identifiant").fill(username);
+    await createDialog.getByLabel("Nom affiché").fill("Invité E2E");
+    await createDialog
+      .getByRole("button", { name: "Créer le compte" })
+      .click();
 
     await expect(
-      page.getByText(`Compte ${username} créé`, { exact: false }),
+      createDialog.getByText(`Compte ${username} créé`, { exact: false }),
     ).toBeVisible();
-    const link = await page.locator("code").first().innerText();
+    const link = await createDialog.locator("code").first().innerText();
     expect(link).toContain("/activate/");
+    await createDialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(createDialog).toHaveCount(0);
+
+    // La modale de gestion liste bien le compte créé.
+    await page.getByRole("button", { name: "Gérer les comptes" }).click();
+    const manageDialog = page.getByRole("dialog");
+    await expect(
+      manageDialog.getByRole("heading", { name: "Comptes & accès" }),
+    ).toBeVisible();
+    await expect(manageDialog.getByText(username)).toBeVisible();
+    await manageDialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(manageDialog).toHaveCount(0);
     await context.close();
 
     // Ouverture du lien d'activation dans un navigateur vierge.
@@ -67,9 +93,16 @@ test.describe("Étapes 2 à 4 — administration, partage et Tricount", () => {
       username,
     });
 
-    // Un membre ne voit pas le lien d'administration.
+    // Un membre ne voit ni lien d'administration ni section admin dans ses paramètres.
     await expect(
       activationPage.getByRole("link", { name: "Administration" }),
+    ).toHaveCount(0);
+    await activationPage.goto(`/settings/${username}`);
+    await expect(
+      activationPage.getByRole("heading", { name: `Paramètres de ${username}` }),
+    ).toBeVisible();
+    await expect(
+      activationPage.getByRole("heading", { name: "Administration des comptes" }),
     ).toHaveCount(0);
     await activationContext.close();
   });

@@ -112,4 +112,12 @@ test.describe("Redirections des anciennes routes", () => {
     await expect(page.getByRole("heading", { name: "Actifs Crypto & Web3" })).toBeVisible();
     await context.close();
   });
+
+  test("/admin/accounts redirige vers les paramètres du compte", async ({ browser }) => {
+    const { context, page } = await openAuthenticatedApp(browser, { prefix: "rediradmin" });
+    await page.goto("/admin/accounts");
+    await expect(page).toHaveURL(/\/settings\/[^/]+$/);
+    await expect(page.getByRole("heading", { name: /Paramètres de/ })).toBeVisible();
+    await context.close();
+  });
 });

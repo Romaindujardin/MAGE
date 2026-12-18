@@ -16,6 +16,7 @@ const defaultUser = () => ({
   deleteUser: vi.fn(),
   lockUser: vi.fn(),
   requestUserSwitch: vi.fn(),
+  isAdmin: false,
 });
 
 const renderSidebar = (path = "/", user = defaultUser()) => {
@@ -110,14 +111,31 @@ describe("Sidebar", () => {
     const { user } = renderSidebar("/");
     fireEvent.click(screen.getByText("Romain"));
     expect(screen.getByText("Sophie")).toBeInTheDocument();
-    expect(screen.getByText("Actif")).toBeInTheDocument();
-    expect(
-      screen.getByTitle("Paramètres de mon profil (Romain)"),
-    ).toHaveAttribute("href", "/settings/Romain");
+    expect(screen.queryByText("Actif")).toBeNull();
+    const settingsLink = screen.getByTitle("Paramètres de mon profil (Romain)");
+    const deleteButton = screen.getByTitle("Supprimer mon profil (Romain)");
+    expect(settingsLink).toHaveAttribute("href", "/settings/Romain");
+    expect(settingsLink).toHaveClass("h-6", "w-6", "items-center", "justify-center");
+    expect(deleteButton).toHaveClass("h-6", "w-6", "items-center", "justify-center");
     expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
     // Deux profils existent déjà : l'ajout est masqué (limite de 2 profils).
     expect(screen.queryByText("Ajouter un utilisateur")).toBeNull();
     expect(user.requestUserSwitch).not.toHaveBeenCalled();
+  });
+
+  it("n'affiche plus de lien Administration dans la sidebar, même pour un admin", () => {
+    renderSidebar("/", { ...defaultUser(), isAdmin: true });
+    expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+  });
+
+  it("ferme la sidebar mobile quand on ouvre les paramètres depuis le menu utilisateur", () => {
+    const { container } = renderSidebar("/");
+    const aside = container.querySelector("aside")!;
+    fireEvent.click(container.querySelector("button.md\\:hidden")!);
+    expect(aside).toHaveClass("open");
+    fireEvent.click(screen.getByText("Romain"));
+    fireEvent.click(screen.getByTitle("Paramètres de mon profil (Romain)"));
+    expect(aside).not.toHaveClass("open");
   });
 
   it("change d'utilisateur, verrouille la session et ferme le menu", () => {

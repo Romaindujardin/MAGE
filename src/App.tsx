@@ -6,7 +6,6 @@ import Dashboard from "./pages/Dashboard";
 import BudgetTricount from "./pages/BudgetTricount";
 import TricountGroups from "./pages/TricountGroups";
 import Household from "./pages/Household";
-import AdminAccounts from "./pages/AdminAccounts";
 import ActivateAccount from "./pages/ActivateAccount";
 import Strategy from "./pages/Strategy";
 import Savings from "./pages/Savings";
@@ -80,7 +79,7 @@ function App() {
 }
 
 const AppShell = () => {
-  const { setupRequired, isCheckingAuth } = useUser();
+  const { setupRequired, isCheckingAuth, currentUser } = useUser();
   const location = useLocation();
   // Attendre le premier appel serveur avant d'afficher l'interface ou une
   // modale : évite un flash de l'écran de connexion sur une instance neuve.
@@ -110,7 +109,15 @@ const AppShell = () => {
                 <Route path="/budget" element={<BudgetTricount />} />
                 <Route path="/tricount" element={<TricountGroups />} />
                 <Route path="/household" element={<Household />} />
-                <Route path="/admin/accounts" element={<AdminAccounts />} />
+                <Route
+                  path="/admin/accounts"
+                  element={
+                    <Navigate
+                      to={currentUser ? `/settings/${currentUser}` : "/"}
+                      replace
+                    />
+                  }
+                />
                 <Route path="/strategy" element={<Strategy />} />
                 <Route path="/savings" element={<Savings />} />
                 <Route path="/ai-analysis" element={<AIAnalysis />} />
