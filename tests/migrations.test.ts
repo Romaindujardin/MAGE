@@ -167,6 +167,10 @@ describe("migrateur de schéma", () => {
         "4ede584670b61b0e76f5475de30c3379ed52249125eb28f8d973b260f135ebd2",
       "003_auth_lookup_indexes.cjs":
         "2d23dee732ac94d124b15d0ccd56b0ecc73c57ae5f1413b924ade7139d05f7a0",
+      "004_accounts_setup.cjs":
+        "d3128f31d8e9070c12866d0c5e0ac6541f751403edc3badf5cfb1de58c6b0679",
+      "005_sharing_tricount_groups.cjs":
+        "ac59439eda4655efcefe83ad887d6dde7c4a410fa7120c7ef520d46fdc4bbef2",
     };
     for (const [file, expected] of Object.entries(expectedChecksums)) {
       const checksum = crypto
@@ -174,6 +178,95 @@ describe("migrateur de schéma", () => {
         .update(fs.readFileSync(path.join(dir, file)))
         .digest("hex");
       expect(checksum, file).toBe(expected);
+    }
+  });
+
+  it("répare la migration 5 appliquée avec l'ancien checksum de développement", () => {
+    const tmpDir = makeTempDir();
+    const dbPath = path.join(tmpDir, "legacy.db");
+    const db = new Database(dbPath);
+    try {
+      initializeMageSchema(db);
+      const migration5 = listMigrations().find((m) => m.version === 5)!;
+      const legacyChecksum =
+        "cc13ef77bcf34e9c542c124d6a3aef2c0861e39a21241b39daf239a761fc4889";
+      // Simule une base migrée avant la publication du fichier 005 :
+      // ancienne empreinte enregistrée, table des revenus absente et
+      // données métier existantes à préserver.
+      db.prepare(
+        `INSERT INTO accounts
+           (id, user_id, provider, name, type, currency, balance, is_manual, is_archived, created_at, updated_at)
+         VALUES ('acc-keep', 'romain', 'manual', 'Compte conservé', 'CHECKING', 'EUR', 1500, 1, 0, '2026-01-01', '2026-01-01')`,
+      ).run();
+      db.exec("DROP TABLE tricount_group_incomes");
+      db.prepare(
+        "UPDATE schema_migrations SET checksum = ? WHERE namespace = 'mage' AND version = 5",
+      ).run(legacyChecksum);
+      fs.rmSync(path.join(tmpDir, "backups"), { recursive: true, force: true });
+
+      const result = runMigrations(db);
+      expect(result.repairedVersions).toEqual([5]);
+      expect(result.repaired).toBe(1);
+      expect(result.applied).toBe(0);
+      expect(
+        getAppliedMigrations(db).find((item) => item.version === 5)?.checksum,
+      ).toBe(migration5.checksum);
+      expect(
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tricount_group_incomes'",
+          )
+          .get(),
+      ).toBeTruthy();
+      expect(
+        db
+          .prepare("SELECT name, balance FROM accounts WHERE id = 'acc-keep'")
+          .get(),
+      ).toEqual({ name: "Compte conservé", balance: 1500 });
+
+      // La sauvegarde automatique conserve l'état antérieur à la réparation.
+      const backupDir = path.join(tmpDir, "backups");
+      const backups = fs
+        .readdirSync(backupDir)
+        .filter((name) => name.startsWith("mage-pre-migration-v5-to-v5-"));
+      expect(backups).toHaveLength(1);
+      const backupDb = new Database(path.join(backupDir, backups[0]), {
+        readonly: true,
+      });
+      try {
+        expect(
+          backupDb
+            .prepare(
+              "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tricount_group_incomes'",
+            )
+            .get(),
+        ).toBeUndefined();
+        expect(
+          getAppliedMigrations(backupDb).find((item) => item.version === 5)
+            ?.checksum,
+        ).toBe(legacyChecksum);
+      } finally {
+        backupDb.close();
+      }
+
+      // Un second démarrage ne répare plus rien et ne crée pas de sauvegarde.
+      const second = runMigrations(db);
+      expect(second.repaired).toBe(0);
+      expect(second.applied).toBe(0);
+      expect(
+        fs
+          .readdirSync(backupDir)
+          .filter((name) => name.startsWith("mage-pre-migration-")),
+      ).toHaveLength(1);
+
+      // Une empreinte inconnue reste refusée.
+      db.prepare(
+        "UPDATE schema_migrations SET checksum = 'deadbeef' WHERE namespace = 'mage' AND version = 5",
+      ).run();
+      expect(() => runMigrations(db)).toThrow(/checksum modifié/i);
+    } finally {
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 

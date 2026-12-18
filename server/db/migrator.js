@@ -22,6 +22,29 @@ const DEFAULT_NAMESPACE = "mage";
 const MIGRATION_FILE_RE = /\.cjs$/;
 const require = createRequire(import.meta.url);
 
+// Réparations de checksum autorisées : une version de développement de la
+// migration 5 a été appliquée avant la publication du fichier définitif.
+// La migration étant idempotente, on rejoue son code pour créer les objets
+// manquants (tricount_group_incomes) puis on aligne le checksum enregistré.
+// Toute autre divergence de checksum reste refusée.
+const LEGACY_CHECKSUM_REPAIRS = new Map([
+  [
+    5,
+    {
+      legacyChecksum:
+        "cc13ef77bcf34e9c542c124d6a3aef2c0861e39a21241b39daf239a761fc4889",
+      targetChecksum:
+        "ac59439eda4655efcefe83ad887d6dde7c4a410fa7120c7ef520d46fdc4bbef2",
+    },
+  ],
+]);
+
+const emitLog = (logger, line) => {
+  if (!logger) return;
+  if (typeof logger === "function") logger(line);
+  else if (typeof logger.info === "function") logger.info(line);
+};
+
 const ensureMigrationsTable = (db) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -155,7 +178,10 @@ export const runMigrations = (
   );
 
   // Une migration appliquée mais absente du dossier ou modifiée est une
-  // incohérence de déploiement : on refuse de continuer.
+  // incohérence de déploiement : on refuse de continuer. Seule exception :
+  // une empreinte historique explicitement connue et réparable par rejeu
+  // idempotent de la migration courante.
+  const repairs = [];
   for (const row of appliedRows) {
     const version = Number(row.version);
     const migration = migrations.find((item) => item.version === version);
@@ -165,6 +191,15 @@ export const runMigrations = (
       );
     }
     if (migration.checksum !== row.checksum) {
+      const repair = LEGACY_CHECKSUM_REPAIRS.get(version);
+      const canRepair =
+        repair &&
+        row.checksum === repair.legacyChecksum &&
+        migration.checksum === repair.targetChecksum;
+      if (canRepair) {
+        repairs.push(migration);
+        continue;
+      }
       throw new Error(
         `Checksum modifié pour la migration ${version} (${migration.name}) : ` +
           "une migration appliquée ne doit jamais être réécrite.",
@@ -177,14 +212,24 @@ export const runMigrations = (
        (namespace, version, name, checksum, applied_at)
      VALUES (?, ?, ?, ?, ?)`,
   );
+  const updateChecksum = db.prepare(
+    `UPDATE schema_migrations
+        SET checksum = ?
+      WHERE namespace = ? AND version = ?`,
+  );
   const pending = migrations.filter(
     (migration) => !appliedByVersion.has(migration.version),
   );
   // Sauvegarde automatique du fichier SQLite avant toute migration en attente
-  // sur une base déjà initialisée (version ≥ 1). Une base neuve n'a aucune
-  // donnée à protéger et ne crée pas de sauvegarde inutile.
+  // ou réparation de schéma sur une base déjà initialisée (version ≥ 1).
+  // Une base neuve n'a aucune donnée à protéger et ne crée pas de sauvegarde.
   const fromVersion = currentVersion(db, namespace);
-  if (pending.length > 0 && fromVersion > 0 && db.name && db.name !== ":memory:") {
+  if (
+    (pending.length > 0 || repairs.length > 0) &&
+    fromVersion > 0 &&
+    db.name &&
+    db.name !== ":memory:"
+  ) {
     try {
       if (!db.memory) db.pragma("wal_checkpoint(PASSIVE)");
       const backupDir = process.env.BACKUP_DIR
@@ -202,6 +247,20 @@ export const runMigrations = (
       if (logger) logger(`⚠️ Sauvegarde avant migration impossible : ${error.message}`);
     }
   }
+  const repairedVersions = [];
+  for (const migration of repairs) {
+    const repairOne = db.transaction(() => {
+      migration.up(db);
+      updateChecksum.run(migration.checksum, namespace, migration.version);
+    });
+    repairOne();
+    repairedVersions.push(migration.version);
+    emitLog(
+      logger,
+      `[migrations:${namespace}] ${migration.version} — ${migration.name} (réparation idempotente du checksum)`,
+    );
+  }
+
   const appliedVersions = [];
   for (const migration of migrations) {
     if (appliedByVersion.has(migration.version)) continue;
@@ -217,17 +276,18 @@ export const runMigrations = (
     });
     applyOne();
     appliedVersions.push(migration.version);
-    if (logger) {
-      const line = `[migrations:${namespace}] ${migration.version} — ${migration.name}`;
-      if (typeof logger === "function") logger(line);
-      else if (typeof logger.info === "function") logger.info(line);
-    }
+    emitLog(
+      logger,
+      `[migrations:${namespace}] ${migration.version} — ${migration.name}`,
+    );
   }
 
   const version = currentVersion(db, namespace);
   return {
     applied: appliedVersions.length,
     appliedVersions,
+    repaired: repairedVersions.length,
+    repairedVersions,
     total: migrations.length,
     currentVersion: version,
   };

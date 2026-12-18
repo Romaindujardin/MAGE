@@ -29,6 +29,7 @@ SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichier
 - La table `schema_migrations` enregistre `namespace`, `version`, `name`, `checksum` SHA-256 du fichier et `applied_at`.
 - Un second démarrage n'applique rien ; une migration déjà appliquée dont le contenu a changé est refusée (dérive de schéma) ; les versions en double ou non séquentielles sont refusées.
 - Une migration appliquée ne doit jamais être modifiée, même pour corriger un commentaire : le checksum SHA-256 porte sur le fichier entier et les bases existantes refuseraient de démarrer. Ajoutez une nouvelle migration à la place.
+- Exception contrôlée : une empreinte historique explicitement déclarée dans `server/db/migrator.js` peut être réparée par rejeu idempotent de la migration, après sauvegarde automatique, puis le checksum enregistré est aligné. Toute autre empreinte reste refusée.
 - Les migrations sont lancées automatiquement par `initializeMageSchema(db)` au démarrage et par le test setup. En CLI :
 
 ```bash
@@ -36,7 +37,7 @@ npm run db:migrate
 DATABASE_PATH=/app/data/mage.db npm run db:migrate
 ```
 
-Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité).
+Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité), `004_accounts_setup` (rôles, statuts et première initialisation), `005_sharing_tricount_groups` (partage en lecture et Tricount multi-membres).
 
 ## Tables
 
