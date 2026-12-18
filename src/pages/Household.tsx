@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Eye, Lock, RefreshCw, Users } from "lucide-react";
+import { accountTypeLabel } from "../components/patrimoine/shared";
 import {
   MageApiError,
   getAccountShares,
@@ -192,15 +193,22 @@ const Household: React.FC = () => {
                           <span className="inline-flex items-center gap-1 rounded bg-[#c8a55e]/15 px-2 py-0.5 text-[11px] text-[#e6cf9a]">
                             <Eye className="h-3 w-3" /> Partagé par {account.ownerName} · lecture seule
                           </span>
+                        ) : account.shareCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-[#c8a55e]/15 px-2 py-0.5 text-[11px] text-[#e6cf9a]">
+                            <Eye className="h-3 w-3" /> Mon compte · partagé en lecture avec{" "}
+                            {account.shareCount} membre{account.shareCount > 1 ? "s" : ""}
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded bg-[rgba(255,255,255,0.06)] px-2 py-0.5 text-[11px] text-[#b3b3b3]">
-                            <Lock className="h-3 w-3" /> Mon compte · privé par défaut
+                            <Lock className="h-3 w-3" /> Mon compte · privé
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-[#777777]">{account.type}</p>
+                      <p className="mt-1 text-xs text-[#777777]">
+                        {accountTypeLabel[account.type] || account.type}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="flex w-full items-center justify-between gap-4 sm:w-auto sm:justify-end">
                       <p className="text-base font-semibold text-[#f5f5f5]">
                         {formatMoney(account.balance, account.currency)}
                       </p>

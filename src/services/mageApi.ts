@@ -1129,6 +1129,7 @@ export interface HouseholdAccount {
   ownerId: string;
   ownerName: string;
   access: "owner" | "shared";
+  shareCount: number;
 }
 
 export interface HouseholdOverview {

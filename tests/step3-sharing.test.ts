@@ -202,6 +202,14 @@ describe("étape 3 — partage explicite en lecture", () => {
         "Livret Lea",
       ]);
       expect(leaOverview.totals.sharedCount).toBe(0);
+      const leaShared = leaOverview.accounts.find(
+        (account) => account.name === "Compte courant Lea",
+      );
+      expect(leaShared).toMatchObject({ access: "owner", shareCount: 1 });
+      const leaPrivate = leaOverview.accounts.find(
+        (account) => account.name === "Livret Lea",
+      );
+      expect(leaPrivate).toMatchObject({ access: "owner", shareCount: 0 });
 
       const marcOverview = getHouseholdOverview(db, "marc");
       expect(marcOverview.accounts.map((account) => account.name).sort()).toEqual([

@@ -17,6 +17,12 @@ const STATUS_LABELS: Record<string, string> = {
   disabled: "Désactivé",
 };
 
+const MobileFieldLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <span className="mb-1 block text-[10px] font-medium uppercase tracking-wide text-[#777777] xl:hidden">
+    {children}
+  </span>
+);
+
 const fullActivationUrl = (path: string) =>
   typeof window !== "undefined" && window.location?.origin
     ? `${window.location.origin}${path}`
@@ -173,7 +179,7 @@ const AdminAccounts: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[#f5f5f5]">Comptes & accès</h1>
           <p className="mt-1 text-sm text-[#8a8a8a]">
@@ -208,7 +214,7 @@ const AdminAccounts: React.FC = () => {
         <h2 className="flex items-center gap-2 text-base font-semibold text-[#f5f5f5]">
           <UserPlus className="h-4 w-4 text-[#c8a55e]" /> Créer un compte
         </h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="text-sm text-[#b3b3b3]">
             Identifiant
             <input
@@ -288,8 +294,8 @@ const AdminAccounts: React.FC = () => {
       </form>
 
       <div className="overflow-x-auto rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#141414]">
-        <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="border-b border-[rgba(255,255,255,0.08)] text-xs uppercase tracking-wide text-[#777777]">
+        <table className="block w-full text-left text-sm xl:table xl:min-w-[760px]">
+          <thead className="hidden border-b border-[rgba(255,255,255,0.08)] text-xs uppercase tracking-wide text-[#777777] xl:table-header-group">
             <tr>
               <th className="px-4 py-3">Compte</th>
               <th className="px-4 py-3">Rôle</th>
@@ -298,24 +304,30 @@ const AdminAccounts: React.FC = () => {
               <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="block xl:table-row-group">
             {isLoading ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-[#8a8a8a]">
+              <tr className="block xl:table-row">
+                <td
+                  colSpan={5}
+                  className="block px-4 py-6 text-center text-[#8a8a8a] xl:table-cell"
+                >
                   Chargement des comptes…
                 </td>
               </tr>
             ) : accounts.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-[#8a8a8a]">
+              <tr className="block xl:table-row">
+                <td
+                  colSpan={5}
+                  className="block px-4 py-6 text-center text-[#8a8a8a] xl:table-cell"
+                >
                   Aucun compte.
                 </td>
               </tr>
             ) : (
               accounts.map((account) => (
                 <React.Fragment key={account.username}>
-                  <tr className="border-b border-[rgba(255,255,255,0.05)]">
-                    <td className="px-4 py-3">
+                  <tr className="grid grid-cols-2 gap-3 border-b border-[rgba(255,255,255,0.05)] p-4 xl:table-row xl:gap-0 xl:p-0">
+                    <td className="col-span-2 block min-w-0 xl:table-cell xl:px-4 xl:py-3">
                       <div className="font-medium text-[#f5f5f5]">
                         {account.displayName || account.username}
                         {account.username === currentUser && (
@@ -326,7 +338,8 @@ const AdminAccounts: React.FC = () => {
                       </div>
                       <div className="text-xs text-[#777777]">{account.username}</div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="block xl:table-cell xl:px-4 xl:py-3">
+                      <MobileFieldLabel>Rôle</MobileFieldLabel>
                       <select
                         aria-label={`Rôle de ${account.username}`}
                         value={account.role}
@@ -337,15 +350,16 @@ const AdminAccounts: React.FC = () => {
                             event.target.value === "admin" ? "admin" : "member",
                           )
                         }
-                        className="rounded-lg border border-[rgba(255,255,255,0.1)] bg-[#0f0f0f] px-2 py-1.5 text-xs text-[#f5f5f5]"
+                        className="w-full rounded-lg border border-[rgba(255,255,255,0.1)] bg-[#0f0f0f] px-2 py-1.5 text-xs text-[#f5f5f5] xl:w-auto"
                       >
                         <option value="member">Membre</option>
                         <option value="admin">Administrateur</option>
                       </select>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="block xl:table-cell xl:px-4 xl:py-3">
+                      <MobileFieldLabel>Statut</MobileFieldLabel>
                       <span
-                        className={`rounded px-2 py-1 text-xs ${
+                        className={`inline-block rounded px-2 py-1 text-xs ${
                           account.status === "active"
                             ? "bg-emerald-500/15 text-emerald-300"
                             : account.status === "invited"
@@ -356,7 +370,8 @@ const AdminAccounts: React.FC = () => {
                         {STATUS_LABELS[account.status] || account.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs">
+                    <td className="block text-xs xl:table-cell xl:px-4 xl:py-3">
+                      <MobileFieldLabel>2FA</MobileFieldLabel>
                       {account.twoFactorEnabled ? (
                         <span className="inline-flex items-center gap-1 text-emerald-300">
                           <Shield className="h-3.5 w-3.5" /> Activée
@@ -365,7 +380,8 @@ const AdminAccounts: React.FC = () => {
                         <span className="text-[#777777]">Non</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="col-span-2 block xl:table-cell xl:px-4 xl:py-3">
+                      <MobileFieldLabel>Actions</MobileFieldLabel>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -421,8 +437,8 @@ const AdminAccounts: React.FC = () => {
                     </td>
                   </tr>
                   {deletingUsername === account.username && (
-                    <tr className="border-b border-[rgba(255,255,255,0.05)] bg-red-500/5">
-                      <td colSpan={5} className="px-4 py-4">
+                    <tr className="block border-b border-[rgba(255,255,255,0.05)] bg-red-500/5 xl:table-row">
+                      <td colSpan={5} className="block px-4 py-4 xl:table-cell">
                         <p className="text-sm text-red-200">
                           Suppression définitive de{" "}
                           <strong>{account.username}</strong> : toutes ses

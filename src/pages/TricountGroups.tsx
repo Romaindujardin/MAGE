@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { HandCoins, Plus, RefreshCw, Trash2, UserPlus, Users } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
+import { formatDate } from "../components/patrimoine/shared";
 import {
   MageApiError,
   acceptTricountInvitation,
@@ -717,13 +718,16 @@ const TricountGroups: React.FC = () => {
                 </div>
 
                 {isOwner && (
-                  <form onSubmit={handleInvite} className="mt-4 flex flex-wrap gap-2">
+                  <form
+                    onSubmit={handleInvite}
+                    className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap"
+                  >
                     <input
                       value={inviteUsername}
                       onChange={(event) => setInviteUsername(event.target.value)}
                       placeholder="Identifiant du membre à inviter"
                       list="tricount-invite-candidates"
-                      className="min-w-[200px] flex-1 rounded-lg border border-[rgba(255,255,255,0.1)] bg-[#0f0f0f] px-3 py-2 text-sm text-[#f5f5f5] outline-none focus:border-[#c8a55e]"
+                      className="w-full flex-1 rounded-lg border border-[rgba(255,255,255,0.1)] bg-[#0f0f0f] px-3 py-2 text-sm text-[#f5f5f5] outline-none focus:border-[#c8a55e] sm:w-auto sm:min-w-[200px]"
                     />
                     <datalist id="tricount-invite-candidates">
                       {otherUsers.map((username) => (
@@ -733,7 +737,7 @@ const TricountGroups: React.FC = () => {
                     <button
                       type="submit"
                       disabled={!inviteUsername.trim()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(255,255,255,0.12)] px-3 py-2 text-xs text-[#d0d0d0] disabled:opacity-40"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[rgba(255,255,255,0.12)] px-3 py-2 text-xs text-[#d0d0d0] disabled:opacity-40 sm:w-auto"
                     >
                       <UserPlus className="h-3.5 w-3.5" /> Inviter
                     </button>
@@ -816,7 +820,7 @@ const TricountGroups: React.FC = () => {
                 <h3 className="text-sm font-semibold text-[#f5f5f5]">
                   Ajouter une dépense
                 </h3>
-                <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-3 grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
                   <label className="text-xs text-[#b3b3b3] md:col-span-2">
                     Libellé
                     <input
@@ -895,7 +899,7 @@ const TricountGroups: React.FC = () => {
                   )}
                 </div>
                 {splitMode === "proportional" && (
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2 md:grid-cols-4">
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">
                     {activeMembers.map((member) => (
                       <label key={member.username} className="text-xs text-[#b3b3b3]">
                         Poids {member.displayName}
@@ -915,7 +919,7 @@ const TricountGroups: React.FC = () => {
                   </div>
                 )}
                 {splitMode === "fixed" && (
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2 md:grid-cols-4">
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">
                     {activeMembers.map((member) => (
                       <label key={member.username} className="text-xs text-[#b3b3b3]">
                         Part de {member.displayName} (€)
@@ -1020,7 +1024,8 @@ const TricountGroups: React.FC = () => {
                             )}
                           </p>
                           <p className="mt-0.5 text-[#777777]">
-                            {expense.date} · payé par {getDisplayName(expense.payerUsername)} ·{" "}
+                            {formatDate(expense.date)} · payé par{" "}
+                            {getDisplayName(expense.payerUsername)} ·{" "}
                             {SPLIT_LABELS[expense.splitMode] || expense.splitMode}
                           </p>
                         </div>
@@ -1040,13 +1045,18 @@ const TricountGroups: React.FC = () => {
                       {incomes.map((income) => (
                         <div
                           key={income.id}
-                          className="flex items-center justify-between rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#0f0f0f] px-3 py-2 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#0f0f0f] px-3 py-2 text-xs"
                         >
-                          <span className="text-[#d0d0d0]">
-                            {income.label} · {income.date} ·{" "}
-                            {getDisplayName(income.beneficiaryUsername)}
-                          </span>
-                          <span className="text-emerald-300">
+                          <div className="min-w-0">
+                            <p className="text-sm text-[#e5e5e5]">
+                              {income.label}
+                            </p>
+                            <p className="mt-0.5 text-[#777777]">
+                              {formatDate(income.date)} ·{" "}
+                              {getDisplayName(income.beneficiaryUsername)}
+                            </p>
+                          </div>
+                          <span className="font-medium text-emerald-300">
                             +{formatMoney(income.amount)}
                           </span>
                         </div>

@@ -98,6 +98,7 @@ export const getHouseholdOverview = (db, userId) => {
     .prepare(
       `SELECT a.id, a.name, a.type, a.balance, a.currency, a.user_id, a.is_archived,
               a.color, a.provider, a.updated_at,
+              (SELECT COUNT(*) FROM account_shares s WHERE s.account_id = a.id) AS share_count,
               u.display_name AS owner_display_name
          FROM accounts a
          LEFT JOIN user_credentials u ON u.username = a.user_id
@@ -127,6 +128,7 @@ export const getHouseholdOverview = (db, userId) => {
     ownerId: row.user_id,
     ownerName: row.owner_display_name || row.user_id,
     access,
+    shareCount: access === "owner" ? Number(row.share_count) || 0 : 0,
     color: row.color || null,
     provider: row.provider || null,
     updatedAt: row.updated_at || null,
