@@ -124,6 +124,26 @@ const seedUser = async () => {
   // Profils de l'outil : la normalisation de la stratégie s'aligne sur ces
   // utilisateurs pour nommer les membres du foyer.
   localStorage.setItem("mage_users", JSON.stringify(["Alex", "Camille"]));
+  // Foyer explicite du compte de test : noms et répartition Alex/Camille.
+  localStorage.setItem(
+    `mage_budget_household_state_${USER}`,
+    JSON.stringify({
+      household: {
+        id: "household_ai_test",
+        name: "Foyer test",
+        mode: "couple",
+        owner: "Alex",
+        myRole: "owner",
+        members: [
+          { username: "Alex", displayName: "Alex", role: "owner", slotId: "person1" },
+          { username: "Camille", displayName: "Camille", role: "member", slotId: "person2" },
+        ],
+        invitations: [],
+      },
+      invitations: [],
+      accounts: [],
+    }),
+  );
 
   const settings: UserSettings = {
     ...getUserSettings(USER),

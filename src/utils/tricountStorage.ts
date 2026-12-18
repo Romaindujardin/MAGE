@@ -268,6 +268,7 @@ const clearPushedTombstones = (
 };
 
 const enqueueTricountWrite = createWriteQueue();
+
 export const flushTricountWrites = () => enqueueTricountWrite.flush();
 
 /**
@@ -306,11 +307,21 @@ export const fetchTricountFromDatabase = async (userId: string) => {
       configs: Record<string, MonthlyTricountConfig>;
       deletedExpenseIds?: string[];
       deletedIncomeIds?: string[];
+      revision?: string | null;
     };
   } catch (e) {
     console.warn("Could not fetch tricount data from server:", e);
     return null;
   }
+};
+
+let tricountResyncScheduled = false;
+const scheduleTricountResync = (profile: string) => {
+  if (tricountResyncScheduled) return;
+  tricountResyncScheduled = true;
+  void syncTricountWithDatabase(profile).finally(() => {
+    tricountResyncScheduled = false;
+  });
 };
 
 export const pushTricountToDatabase = async (userId: string) => {
@@ -322,12 +333,16 @@ export const pushTricountToDatabase = async (userId: string) => {
     const tombstones = readTricountTombstones(profile);
     const deletedExpenseIds = Object.keys(tombstones.expenses);
     const deletedIncomeIds = Object.keys(tombstones.incomes);
+    const revisionKey = `mage_tricount_revision_${getBudgetStorageScope(profile)}`;
+    const revision =
+      typeof window !== "undefined" ? localStorage.getItem(revisionKey) : null;
     const res = await fetch(`${API_BASE}/sync`, {
       method: "POST",
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
         ...getBudgetHouseholdScopeHeaders(profile),
+        ...(revision ? { "X-Mage-Budget-Revision": revision } : {}),
       },
       body: JSON.stringify({
         expenses,
@@ -338,6 +353,12 @@ export const pushTricountToDatabase = async (userId: string) => {
         deletedIncomeIds,
       }),
     });
+    if (res.status === 409) {
+      // Une restauration a changé la révision de l'espace Budget : recharger
+      // l'état serveur au lieu d'écraser la version restaurée.
+      scheduleTricountResync(profile);
+      return false;
+    }
     if (res.ok) {
       clearPushedTombstones(profile, "expenses", tombstones.expenses);
       clearPushedTombstones(profile, "incomes", tombstones.incomes);
@@ -353,11 +374,9 @@ export const syncTricountWithDatabase = async (userId: string) => {
   const profile = requireProfile(userId, "aux données Tricount");
   try {
     const serverData = await fetchTricountFromDatabase(profile);
-    const localExpenses = getStoredExpenses(profile);
-    const localIncomes = getStoredIncomes(profile);
-    const localConfigs = getStoredConfigs(profile);
-
     if (!serverData) {
+      const localExpenses = getStoredExpenses(profile);
+      const localIncomes = getStoredIncomes(profile);
       if (localExpenses.length > 0 || localIncomes.length > 0) {
         await enqueueTricountWrite(profile, () =>
           pushTricountToDatabase(profile),
@@ -366,6 +385,27 @@ export const syncTricountWithDatabase = async (userId: string) => {
       return;
     }
 
+    // Après une restauration de sauvegarde, la révision serveur change : le
+    // cache local de cet espace est remplacé par l'état restauré au lieu de
+    // fusionner d'anciennes données locales.
+    const serverRevision =
+      typeof serverData.revision === "string" && serverData.revision
+        ? serverData.revision
+        : null;
+    if (serverRevision && typeof window !== "undefined") {
+      const revisionKey = `mage_tricount_revision_${getBudgetStorageScope(profile)}`;
+      if (localStorage.getItem(revisionKey) !== serverRevision) {
+        localStorage.removeItem(expensesKey(profile));
+        localStorage.removeItem(incomesKey(profile));
+        localStorage.removeItem(configsKey(profile));
+        localStorage.removeItem(tombstonesKey(profile));
+      }
+      localStorage.setItem(revisionKey, serverRevision);
+    }
+
+    const localExpenses = getStoredExpenses(profile);
+    const localIncomes = getStoredIncomes(profile);
+    const localConfigs = getStoredConfigs(profile);
     const localTombstones = readTricountTombstones(profile);
     const deletedExpenseIds = new Set<string>([
       ...Object.keys(localTombstones.expenses),

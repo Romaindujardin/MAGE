@@ -22,6 +22,8 @@ const HOUSEHOLD_SCOPED_PREFIXES = [
   "mage_tricount_incomes_",
   "mage_tricount_monthly_configs_",
   "mage_tricount_tombstones_",
+  "mage_tricount_revision_",
+  "mage_savings_revision_",
 ];
 
 /** Supprime les caches locaux d'un espace foyer (household_<id>). */
@@ -30,6 +32,23 @@ export const clearHouseholdLocalCache = (householdId: string): void => {
   if (!cleanId || typeof window === "undefined") return;
   try {
     const scope = `household_${cleanId}`;
+    for (const prefix of HOUSEHOLD_SCOPED_PREFIXES) {
+      localStorage.removeItem(`${prefix}${scope}`);
+    }
+  } catch {
+    // Best-effort : le cache ne doit jamais bloquer l'application.
+  }
+};
+
+/**
+ * Supprime les caches locaux de l'espace Budget actif (solo ou foyer) et ses
+ * drapeaux de modification en attente. Utilisé après une restauration serveur
+ * pour recharger l'état restauré sans pousser l'ancien état local.
+ */
+export const clearBudgetScopeLocalCache = (username: string): void => {
+  if (!username || typeof window === "undefined") return;
+  try {
+    const scope = getBudgetStorageScope(username);
     for (const prefix of HOUSEHOLD_SCOPED_PREFIXES) {
       localStorage.removeItem(`${prefix}${scope}`);
     }

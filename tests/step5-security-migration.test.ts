@@ -82,7 +82,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       initializeMageSchema(db);
 
       const versions = getAppliedMigrations(db).map((row) => row.version);
-      expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       expect(tableExists(db, "account_shares")).toBe(true);
       for (const table of DROPPED_TRICOUNT_TABLES) {
         expect(tableExists(db, table), table).toBe(false);
@@ -100,7 +100,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       expect(fs.existsSync(backupDir)).toBe(true);
       const backups = fs
         .readdirSync(backupDir)
-        .filter((name) => name.startsWith("mage-pre-migration-v4-to-v8-"));
+        .filter((name) => name.startsWith("mage-pre-migration-v4-to-v10-"));
       expect(backups.length).toBe(1);
       // La sauvegarde contient bien la version 4, avant migration.
       const backupDb = new Database(path.join(backupDir, backups[0]), {
@@ -165,7 +165,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       ).run(now);
 
       const result = runMigrations(db);
-      expect(result.appliedVersions).toEqual([6, 7, 8]);
+      expect(result.appliedVersions).toEqual([6, 7, 8, 9, 10]);
       for (const table of DROPPED_TRICOUNT_TABLES) {
         expect(tableExists(db, table), table).toBe(false);
       }

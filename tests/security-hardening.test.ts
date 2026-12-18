@@ -618,12 +618,14 @@ describe("cloisonnement Tricount", () => {
 });
 
 describe("foyer Savings/Tricount", () => {
-  it("n'accorde le partage qu'après consentement mutuel des deux stratégies", async () => {
+  it("n'accorde le partage qu'aux membres du même foyer explicite", async () => {
     const owner = `HouseholdOwner_${suffix}`;
     const attacker = `HouseholdAttacker_${suffix}`;
     await ensureTestSession(owner);
     await ensureTestSession(attacker);
 
+    const householdId = `household_${suffix}`;
+    const sharedScope = `hh_${householdId}`;
     const expenseId = `household_${suffix}`;
     const created = await apiAs(
       owner,
@@ -642,25 +644,9 @@ describe("foyer Savings/Tricount", () => {
     expect(created.status).toBe(200);
 
     const db = new Database(TEST_SERVER.dbPath);
-    const upsertStrategy = db.prepare(
-      `INSERT INTO savings_strategies (user_id, strategy_json, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
-         strategy_json = excluded.strategy_json,
-         updated_at = excluded.updated_at`,
-    );
-    const household = (person1: string, person2: string) =>
-      JSON.stringify({
-        household: {
-          enabled: true,
-          person1: { name: person1 },
-          person2: { name: person2 },
-        },
-      });
+    const now = new Date().toISOString();
     try {
-      // L'attaquant se déclare seul membre du foyer avec le propriétaire :
-      // sans stratégie du propriétaire, aucun partage ne doit avoir lieu.
-      upsertStrategy.run(attacker, household(attacker, owner), new Date().toISOString());
+      // Sans foyer commun, l'attaquant ne voit pas la dépense du propriétaire.
       const isolated = await apiAs(
         attacker,
         `/database/tricount/data?user_id=${encodeURIComponent(attacker)}`,
@@ -673,9 +659,38 @@ describe("foyer Savings/Tricount", () => {
         isolatedPayload.expenses.some((row) => row.id === expenseId),
       ).toBe(false);
 
-      // Le propriétaire déclare explicitement le même foyer : consentement
-      // mutuel, le partage devient légitime.
-      upsertStrategy.run(owner, household(attacker, owner), new Date().toISOString());
+      // Foyer explicite : la dépense migre dans l'espace partagé hh_<id>.
+      db.prepare(
+        `INSERT INTO budget_households (id, name, mode, created_by, created_at, updated_at)
+         VALUES (?, ?, 'couple', ?, ?, ?)`,
+      ).run(householdId, "Foyer test", owner, now, now);
+      db.prepare(
+        `INSERT INTO budget_household_members (household_id, username, role, slot_id, joined_at)
+         VALUES (?, ?, 'owner', 'person1', ?)`,
+      ).run(householdId, owner, now);
+      db.prepare("UPDATE tricount_expenses SET user_id = ? WHERE id = ?").run(
+        sharedScope,
+        expenseId,
+      );
+
+      // Tant que l'attaquant n'est pas membre, l'espace partagé reste fermé.
+      const stillIsolated = await apiAs(
+        attacker,
+        `/database/tricount/data?user_id=${encodeURIComponent(attacker)}`,
+      );
+      expect(stillIsolated.status).toBe(200);
+      const stillIsolatedPayload = (await stillIsolated.json()) as {
+        expenses: Array<{ id: string }>;
+      };
+      expect(
+        stillIsolatedPayload.expenses.some((row) => row.id === expenseId),
+      ).toBe(false);
+
+      // Une fois membre du même foyer, l'accès à l'espace partagé est légitime.
+      db.prepare(
+        `INSERT INTO budget_household_members (household_id, username, role, slot_id, joined_at)
+         VALUES (?, ?, 'member', 'person2', ?)`,
+      ).run(householdId, attacker, now);
       const shared = await apiAs(
         attacker,
         `/database/tricount/data?user_id=${encodeURIComponent(attacker)}`,
@@ -688,10 +703,10 @@ describe("foyer Savings/Tricount", () => {
         true,
       );
     } finally {
-      db.prepare("DELETE FROM savings_strategies WHERE user_id IN (?, ?)").run(
-        attacker,
-        owner,
+      db.prepare("DELETE FROM budget_household_members WHERE household_id = ?").run(
+        householdId,
       );
+      db.prepare("DELETE FROM budget_households WHERE id = ?").run(householdId);
       db.prepare("DELETE FROM tricount_expenses WHERE id = ?").run(expenseId);
       db.close();
     }

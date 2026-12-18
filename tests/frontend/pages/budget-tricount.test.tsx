@@ -19,6 +19,7 @@ const tricountMocks = vi.hoisted(() => ({
   isPlacementPocket: vi.fn(),
   isSettlementPocket: vi.fn(),
   syncTricountWithDatabase: vi.fn(),
+  flushTricountWrites: vi.fn().mockResolvedValue(undefined),
   buildSettlementExpense: vi.fn(),
 }));
 
@@ -26,6 +27,8 @@ const savingsMocks = vi.hoisted(() => ({
   getSavingsStrategyForMonth: vi.fn(),
   DEFAULT_SAVINGS_STRATEGY: { pockets: [], incomes: [], horizonYears: 5 },
   getTotalMonthlyIncome: vi.fn(),
+  syncSavingsWithDatabase: vi.fn().mockResolvedValue(undefined),
+  flushSavingsWrites: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../../../src/contexts/UserContext", () => ({

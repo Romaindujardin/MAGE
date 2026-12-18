@@ -13,6 +13,7 @@ import {
   Lock,
   AlertCircle,
   Trash2,
+  Archive,
 } from "lucide-react";
 import { ACCENT_COLORS, applyUserTheme, getAccentColorDef } from "../utils/theme";
 import {
@@ -33,6 +34,8 @@ import { scorePassword } from "../utils/passwordStrength";
 import SecuritySettings from "../components/SecuritySettings";
 import AdminAccountsSettings from "../components/AdminAccountsSettings";
 import HouseholdSettings from "../components/HouseholdSettings";
+import BudgetBackupsModal from "../components/BudgetBackupsModal";
+import { getReadableTextColor } from "../utils/colorContrast";
 
 type StringSettingKeys = {
   [K in keyof UserSettings]-?: UserSettings[K] extends string ? K : never;
@@ -42,6 +45,7 @@ const Settings: React.FC = () => {
   const { username } = useParams<{ username: string }>();
   const navigate = useNavigate();
   const { currentUser, lockUser, isUnlocked, isAdmin } = useUser();
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [settings, setSettings] = useState<UserSettings>({
     customApiEndpoint: "",
     accountSections: [
@@ -433,7 +437,7 @@ const Settings: React.FC = () => {
         <button
           onClick={saveSettings}
           disabled={isLoading}
-          className="flex items-center space-x-2 px-4 py-2 bg-[#c8a55e] text-white rounded-md hover:bg-[#d4b06a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200 shadow-sm"
+          className="flex items-center space-x-2 px-4 py-2 bg-[#c8a55e] text-[#0a0a0a] rounded-md hover:bg-[#d4b06a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200 shadow-sm"
         >
           <Save className="h-4 w-4" />
           <span>{isLoading ? "Sauvegarde..." : "Sauvegarder"}</span>
@@ -460,6 +464,32 @@ const Settings: React.FC = () => {
 
       {isAdmin && username === currentUser && <AdminAccountsSettings />}
       {username === currentUser && <HouseholdSettings />}
+      {username === currentUser && (
+        <div className="mb-8 flex flex-col gap-4 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#111111] p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#c8a55e]/10 text-[#c8a55e]">
+              <Archive className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-[#f5f5f5]">
+                Sauvegardes du budget
+              </h2>
+              <p className="mt-0.5 text-xs text-[#8a8a8a]">
+                Enregistrez l'état de votre budget et restaurez une version
+                antérieure en cas de problème.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsBackupModalOpen(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#c8a55e] px-3 py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-[#d6b56f]"
+          >
+            <Archive className="h-4 w-4" />
+            Gérer les sauvegardes
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Colonne de gauche */}
@@ -505,7 +535,11 @@ const Settings: React.FC = () => {
                     style={{ backgroundColor: color.hex }}
                   >
                     {isSelected && (
-                      <Check size={16} className="text-white stroke-[3] drop-shadow-sm" />
+                      <Check
+                        size={16}
+                        className="stroke-[3] drop-shadow-sm"
+                        style={{ color: getReadableTextColor(color.hex) }}
+                      />
                     )}
                   </button>
                 );
@@ -539,7 +573,7 @@ const Settings: React.FC = () => {
                 <button
                   onClick={handleConnectBinance}
                   disabled={isConnectingBinance}
-                  className="w-full flex items-center justify-center space-x-2 px-4 py-2 bg-[#c8a55e] hover:bg-[#d4b06a] disabled:bg-gray-400 text-white rounded-md transition-colors duration-200 disabled:cursor-not-allowed"
+                  className="w-full flex items-center justify-center space-x-2 px-4 py-2 bg-[#c8a55e] hover:bg-[#d4b06a] disabled:bg-gray-400 text-[#0a0a0a] rounded-md transition-colors duration-200 disabled:cursor-not-allowed"
                 >
                   {isConnectingBinance ? (
                     <>
@@ -829,6 +863,11 @@ const Settings: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <BudgetBackupsModal
+        open={isBackupModalOpen}
+        onClose={() => setIsBackupModalOpen(false)}
+      />
     </div>
   );
 };

@@ -15,6 +15,7 @@ import {
   Sliders,
   User,
   Users,
+  Archive,
 } from "lucide-react";
 import {
   TricountExpense,
@@ -52,6 +53,8 @@ import { useUser } from "../contexts/UserContext";
 import { useCurrency, formatMoney } from "../contexts/CurrencyContext";
 import { getPersonTheme, getUserAccentColor } from "../utils/theme";
 import { getHouseholdMembersList, getSplitTarget } from "../utils/household";
+import { getReadableTextColor } from "../utils/colorContrast";
+import BudgetBackupsModal from "../components/BudgetBackupsModal";
 import { BUDGET_HOUSEHOLD_UPDATED_EVENT } from "../utils/budgetHousehold";
 
 const formatEur = (val: number | null | undefined): string => {
@@ -122,6 +125,7 @@ const BudgetTricount: React.FC = () => {
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [isBackupsOpen, setIsBackupsOpen] = useState(false);
 
   // Modale de règlement de l'équilibre (dépense d'équilibrage)
   const [isSettleModalOpen, setIsSettleModalOpen] = useState(false);
@@ -918,6 +922,18 @@ const BudgetTricount: React.FC = () => {
 
         {/* Barre d'action : boutons */}
         <div className="flex items-center gap-2 pb-2">
+          {/* Bouton Sauvegardes */}
+          <button
+            type="button"
+            onClick={() => setIsBackupsOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-[rgba(255,255,255,0.06)] bg-[#111111] text-[#f5f5f5] hover:bg-[rgba(255,255,255,0.04)] transition shadow-xs"
+            title="Enregistrer ou restaurer une sauvegarde du budget"
+          >
+            <Archive size={13} className="text-[#c8a55e]" />
+            <span className="hidden sm:inline">Sauvegardes</span>
+            <span className="sm:hidden">Sauver</span>
+          </button>
+
           {/* Bouton Voir la Stratégie */}
           <button
             type="button"
@@ -935,7 +951,7 @@ const BudgetTricount: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowAddMenu((prev) => !prev)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#c8a55e] hover:bg-[#d4b06a] text-white transition shadow-xs"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#c8a55e] hover:bg-[#d4b06a] text-[#0a0a0a] transition shadow-xs"
             >
               <Plus size={15} />
               <span>Ajouter</span>
@@ -2221,8 +2237,11 @@ const BudgetTricount: React.FC = () => {
                                         id,
                                       );
                                     }}
-                                    className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md text-white transition hover:opacity-90 shadow-2xs"
-                                    style={{ backgroundColor: theme.hex }}
+                                    className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md transition hover:opacity-90 shadow-2xs"
+                                    style={{
+                                      backgroundColor: theme.hex,
+                                      color: getReadableTextColor(theme.hex),
+                                    }}
                                   >
                                     <Plus size={11} />
                                     <span>Reste {formatEur(remaining)}</span>
@@ -2713,7 +2732,7 @@ const BudgetTricount: React.FC = () => {
                         }}
                         className={`p-2 rounded-lg border text-center font-bold transition ${
                           formSplitMethod === "50_50"
-                            ? "bg-[#c8a55e] text-white border-primary-600"
+                            ? "bg-[#c8a55e] text-[#0a0a0a] border-primary-600"
                             : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
                         }`}
                       >
@@ -2728,7 +2747,7 @@ const BudgetTricount: React.FC = () => {
                         }}
                         className={`p-2 rounded-lg border text-center font-bold transition ${
                           formSplitMethod === "proportional"
-                            ? "bg-[#c8a55e] text-white border-primary-600"
+                            ? "bg-[#c8a55e] text-[#0a0a0a] border-primary-600"
                             : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
                         }`}
                       >
@@ -2748,7 +2767,7 @@ const BudgetTricount: React.FC = () => {
                           }}
                           className={`p-2 rounded-lg border text-center font-bold transition ${
                             formSplitMethod === `100_${member.id}`
-                              ? "bg-[#c8a55e] text-white border-primary-600"
+                              ? "bg-[#c8a55e] text-[#0a0a0a] border-primary-600"
                               : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
                           }`}
                         >
@@ -2780,7 +2799,7 @@ const BudgetTricount: React.FC = () => {
                         }}
                         className={`p-2 rounded-lg border text-center font-bold transition ${
                           formSplitMethod === "custom"
-                            ? "bg-[#c8a55e] text-white border-primary-600"
+                            ? "bg-[#c8a55e] text-[#0a0a0a] border-primary-600"
                             : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
                         }`}
                       >
@@ -3241,6 +3260,11 @@ const BudgetTricount: React.FC = () => {
           </div>
         </div>
       )}
+
+      <BudgetBackupsModal
+        open={isBackupsOpen}
+        onClose={() => setIsBackupsOpen(false)}
+      />
     </div>
   );
 };

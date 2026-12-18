@@ -685,6 +685,24 @@ class DatabaseManager {
     return this.getBudgetDataUserIds(userId);
   }
 
+  /** Révise l'espace Budget après une restauration de sauvegarde. */
+  getBudgetScopeRevision(userId = "Romain") {
+    const clean = String(userId || "").trim();
+    if (!clean) return null;
+    try {
+      const db = this.getDatabase();
+      const scopeId = this.getBudgetDataUserIds(clean)[0] || clean;
+      const row = db
+        .prepare(
+          "SELECT revision FROM budget_scope_revisions WHERE scope_id = ?",
+        )
+        .get(scopeId);
+      return row?.revision || null;
+    } catch {
+      return null;
+    }
+  }
+
   getLegacyHouseholdMembers(userId = "Romain") {
     const clean = String(userId || "").trim();
     return [clean || "Romain"];

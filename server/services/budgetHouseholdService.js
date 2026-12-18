@@ -392,6 +392,7 @@ const copyBudgetDataToScope = (db, fromUser, scopeId) => {
 };
 
 export const deleteBudgetScopeData = (db, scopeId) => {
+  const cleanScope = String(scopeId);
   for (const table of [
     "tricount_expenses",
     "tricount_incomes",
@@ -401,7 +402,17 @@ export const deleteBudgetScopeData = (db, scopeId) => {
     "savings_monthly_strategies",
   ]) {
     if (!tableExists(db, table)) continue;
-    db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(String(scopeId));
+    db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(cleanScope);
+  }
+  // Les sauvegardes internes de l'espace supprimé ne doivent pas survivre à
+  // la disparition du foyer (dernier membre parti ou compte supprimé).
+  if (tableExists(db, "budget_backups")) {
+    db.prepare("DELETE FROM budget_backups WHERE scope_id = ?").run(cleanScope);
+  }
+  if (tableExists(db, "budget_scope_revisions")) {
+    db.prepare("DELETE FROM budget_scope_revisions WHERE scope_id = ?").run(
+      cleanScope,
+    );
   }
 };
 

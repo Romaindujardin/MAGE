@@ -1263,3 +1263,49 @@ export const leaveBudgetHousehold = () =>
     method: "POST",
     body: "{}",
   });
+
+export interface BudgetBackupSummary {
+  expenses: number;
+  incomes: number;
+  configs: number;
+  monthlyStrategies: number;
+  hasStrategy: boolean;
+}
+
+export interface BudgetBackup {
+  id: string;
+  label: string | null;
+  reason: "manual" | "pre_restore" | string;
+  createdBy: string;
+  createdAt: string;
+  summary: BudgetBackupSummary;
+}
+
+export interface BudgetBackupRestoreResult {
+  restored: BudgetBackup;
+  safetyBackup: BudgetBackup | null;
+  summary: BudgetBackupSummary;
+}
+
+export const getBudgetBackups = () =>
+  request<{ backups: BudgetBackup[] }>("/budget-backups").then((data) =>
+    Array.isArray(data.backups) ? data.backups : [],
+  );
+
+export const createBudgetBackup = (label?: string) =>
+  request<{ backup: BudgetBackup }>("/budget-backups", {
+    method: "POST",
+    body: JSON.stringify({ label: label || undefined }),
+  }).then((data) => data.backup);
+
+export const restoreBudgetBackup = (backupId: string) =>
+  request<BudgetBackupRestoreResult>(
+    `/budget-backups/${encodeURIComponent(backupId)}/restore`,
+    { method: "POST", body: "{}" },
+  );
+
+export const deleteBudgetBackup = (backupId: string) =>
+  request<{ success: boolean }>(
+    `/budget-backups/${encodeURIComponent(backupId)}`,
+    { method: "DELETE" },
+  );

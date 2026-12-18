@@ -50,6 +50,7 @@ import {
   PersonId,
 } from "../types";
 import HouseholdManagerModal from "../components/HouseholdManagerModal";
+import { getReadableTextColor } from "../utils/colorContrast";
 import {
   applyBudgetHouseholdState,
   BUDGET_HOUSEHOLD_UPDATED_EVENT,
@@ -1692,7 +1693,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             type="button"
             disabled={!selectedSourceMonth}
             onClick={() => handleApplyStrategyFromOtherMonth(selectedSourceMonth)}
-            className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#c8a55e] text-white hover:bg-[#d4b06a] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-xs whitespace-nowrap"
+            className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#c8a55e] text-[#0a0a0a] hover:bg-[#d4b06a] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-xs whitespace-nowrap"
           >
             Appliquer à {formatMonthLabel(activeMonth).split(" ")[0]}
           </button>
@@ -2300,7 +2301,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                             onClick={() => setPocketOwnership("shared")}
                             className={`flex-1 min-w-[130px] p-2.5 rounded-xl border text-xs font-semibold transition text-center ${
                               pocketOwnership === "shared"
-                                ? "bg-[#c8a55e] text-white border-primary-600 shadow-sm"
+                                ? "bg-[#c8a55e] text-[#0a0a0a] border-primary-600 shadow-sm"
                                 : "bg-[#111111] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] hover:bg-[#1a1a1a]"
                             }`}
                           >
@@ -2420,7 +2421,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                     ? {
                                         backgroundColor: theme.hex,
                                         borderColor: theme.hex,
-                                        color: "#fff",
+                                        color: getReadableTextColor(theme.hex),
                                       }
                                     : undefined
                                 }
@@ -2654,7 +2655,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                             }}
                             className={`flex-1 py-2 font-medium transition ${
                               pocketAllocType === "percent"
-                                ? "bg-[#c8a55e] text-white"
+                                ? "bg-[#c8a55e] text-[#0a0a0a]"
                                 : "bg-[#1a1a1a] bg-[#161616] text-[#8a8a8a] hover:bg-[#1a1a1a] dark:hover:bg-[#2a2a2a]"
                             }`}
                           >
@@ -2689,7 +2690,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                             }}
                             className={`flex-1 py-2 font-medium transition ${
                               pocketAllocType === "fixed"
-                                ? "bg-[#c8a55e] text-white"
+                                ? "bg-[#c8a55e] text-[#0a0a0a]"
                                 : "bg-[#1a1a1a] bg-[#161616] text-[#8a8a8a] hover:bg-[#1a1a1a] dark:hover:bg-[#2a2a2a]"
                             }`}
                           >
@@ -3966,7 +3967,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                   }}
                   className={`px-3 py-1 text-xs font-semibold rounded-lg transition ${
                     selectedHorizon === opt.value
-                      ? "bg-[#c8a55e] text-white shadow-sm"
+                      ? "bg-[#c8a55e] text-[#0a0a0a] shadow-sm"
                       : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:text-[#f5f5f5]"
                   }`}
                 >

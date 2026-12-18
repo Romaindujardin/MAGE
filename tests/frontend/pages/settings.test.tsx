@@ -7,6 +7,10 @@ const apiMocks = vi.hoisted(() => ({
   deleteSecret: vi.fn(),
   getSecretsStatus: vi.fn(),
   saveSecret: vi.fn(),
+  getBudgetBackups: vi.fn().mockResolvedValue([]),
+  createBudgetBackup: vi.fn(),
+  restoreBudgetBackup: vi.fn(),
+  deleteBudgetBackup: vi.fn(),
 }));
 const userMocks = vi.hoisted(() => ({
   lockUser: vi.fn(),

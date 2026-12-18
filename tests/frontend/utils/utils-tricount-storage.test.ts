@@ -900,6 +900,60 @@ describe("tricountStorage", () => {
       window.removeEventListener("tricount_data_updated", listener);
     });
 
+    it("remplace le cache local quand la révision serveur change après une restauration", async () => {
+      localStorage.setItem(
+        "mage_tricount_expenses_Romain",
+        JSON.stringify([
+          {
+            id: "ancien-local",
+            month: "2025-01",
+            date: "2025-01-01",
+            label: "Ancien",
+            amount: 99,
+            payerPersonId: "person1",
+            pocketId: "p1",
+            splitMethod: "50_50",
+            createdAt: 1,
+          },
+        ]),
+      );
+      localStorage.setItem(
+        "mage_tricount_tombstones_Romain",
+        JSON.stringify({ expenses: { "ancien-local": 1 }, incomes: {} }),
+      );
+      localStorage.setItem("mage_tricount_revision_Romain", "rev-1");
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          revision: "rev-2",
+          expenses: [
+            {
+              id: "restaure",
+              month: "2025-01",
+              date: "2025-01-02",
+              label: "Restauré",
+              amount: 10,
+              payerPersonId: "person1",
+              pocketId: "p1",
+              splitMethod: "50_50",
+              createdAt: 2,
+            },
+          ],
+          incomes: [],
+          configs: {},
+        }),
+      );
+      fetchMock.mockResolvedValue(jsonResponse({}, true));
+      await mod.syncTricountWithDatabase(USER);
+      expect(mod.getStoredExpenses(USER).map((e) => e.id)).toEqual(["restaure"]);
+      expect(localStorage.getItem("mage_tricount_revision_Romain")).toBe("rev-2");
+      const syncCall = fetchMock.mock.calls.find(([url, init]) =>
+        String(url).includes("/tricount/sync") && init?.method === "POST",
+      );
+      const pushed = JSON.parse(String(syncCall?.[1]?.body));
+      expect(pushed.expenses.map((e: any) => e.id)).toEqual(["restaure"]);
+      expect(pushed.deletedExpenseIds).toEqual([]);
+    });
+
     it("fusionne les rattachements bancaires serveur et ajoute les nouveautés", async () => {
       const baseExpense = {
         id: "e1",

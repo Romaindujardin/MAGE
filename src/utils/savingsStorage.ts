@@ -25,6 +25,7 @@ import {
 import { allocateCents, fromCents, toCents } from "./decimal";
 
 const enqueueSavingsWrite = createWriteQueue();
+
 export const flushSavingsWrites = () => enqueueSavingsWrite.flush();
 
 export const getToolUsers = (): string[] => {
@@ -819,9 +820,9 @@ export const saveStoredMonthlyStrategies = (
 // ===== SYNCHRONISATION SERVEUR & BASE DE DONNÉES (PERSISTANCE ROBUSTE) =====
 const SAVINGS_API_BASE = `${API_BASE}/database/savings`;
 
-export const fetchSavingsStrategyFromDatabase = async (
+const fetchSavingsStrategySnapshotFromDatabase = async (
   userId: string
-): Promise<SavingsStrategy | null> => {
+): Promise<{ strategy: SavingsStrategy | null; revision: string | null } | null> => {
   const profile = requireProfile(userId, "aux données d'épargne");
   try {
     const res = await fetch(
@@ -830,11 +831,43 @@ export const fetchSavingsStrategyFromDatabase = async (
     );
     if (!res.ok) return null;
     const data = await res.json();
-    return data.strategy || null;
+    return {
+      strategy: data.strategy || null,
+      revision:
+        typeof data.revision === "string" && data.revision ? data.revision : null,
+    };
   } catch (e) {
     console.warn("Impossible de récupérer la stratégie depuis le serveur:", e);
     return null;
   }
+};
+
+export const fetchSavingsStrategyFromDatabase = async (
+  userId: string
+): Promise<SavingsStrategy | null> => {
+  const snapshot = await fetchSavingsStrategySnapshotFromDatabase(userId);
+  return snapshot?.strategy || null;
+};
+
+let savingsResyncScheduled = false;
+const scheduleSavingsResync = (profile: string) => {
+  if (savingsResyncScheduled) return;
+  savingsResyncScheduled = true;
+  void syncSavingsWithDatabase(profile).finally(() => {
+    savingsResyncScheduled = false;
+  });
+};
+
+const savingsScopeHeaders = (profile: string): Record<string, string> => {
+  const scope = getBudgetStorageScope(profile);
+  const revision =
+    typeof window !== "undefined"
+      ? localStorage.getItem(`mage_savings_revision_${scope}`)
+      : null;
+  return {
+    ...getBudgetHouseholdScopeHeaders(profile),
+    ...(revision ? { "X-Mage-Budget-Revision": revision } : {}),
+  };
 };
 
 export const pushSavingsStrategyToDatabase = async (
@@ -849,10 +882,14 @@ export const pushSavingsStrategyToDatabase = async (
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        ...getBudgetHouseholdScopeHeaders(profile),
+        ...savingsScopeHeaders(profile),
       },
       body: JSON.stringify({ strategy: strat, userId: profile }),
     });
+    if (res.status === 409) {
+      scheduleSavingsResync(profile);
+      return false;
+    }
     return res.ok;
   } catch (e) {
     console.warn("Impossible de pousser la stratégie vers le serveur:", e);
@@ -860,9 +897,12 @@ export const pushSavingsStrategyToDatabase = async (
   }
 };
 
-export const fetchMonthlyStrategiesFromDatabase = async (
+const fetchMonthlyStrategiesSnapshotFromDatabase = async (
   userId: string
-): Promise<Record<string, SavingsStrategy> | null> => {
+): Promise<{
+  strategies: Record<string, SavingsStrategy> | null;
+  revision: string | null;
+} | null> => {
   const profile = requireProfile(userId, "aux données d'épargne");
   try {
     const res = await fetch(
@@ -871,11 +911,22 @@ export const fetchMonthlyStrategiesFromDatabase = async (
     );
     if (!res.ok) return null;
     const data = await res.json();
-    return data.strategies || null;
+    return {
+      strategies: data.strategies || null,
+      revision:
+        typeof data.revision === "string" && data.revision ? data.revision : null,
+    };
   } catch (e) {
     console.warn("Impossible de récupérer les stratégies mensuelles depuis le serveur:", e);
     return null;
   }
+};
+
+export const fetchMonthlyStrategiesFromDatabase = async (
+  userId: string
+): Promise<Record<string, SavingsStrategy> | null> => {
+  const snapshot = await fetchMonthlyStrategiesSnapshotFromDatabase(userId);
+  return snapshot?.strategies || null;
 };
 
 export const pushMonthlyStrategiesToDatabase = async (
@@ -890,10 +941,14 @@ export const pushMonthlyStrategiesToDatabase = async (
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        ...getBudgetHouseholdScopeHeaders(profile),
+        ...savingsScopeHeaders(profile),
       },
       body: JSON.stringify({ strategies: strats, userId: profile }),
     });
+    if (res.status === 409) {
+      scheduleSavingsResync(profile);
+      return false;
+    }
     return res.ok;
   } catch (e) {
     console.warn("Impossible de pousser les stratégies mensuelles vers le serveur:", e);
@@ -907,10 +962,27 @@ export const syncSavingsWithDatabase = async (
   const profile = requireProfile(userId, "aux données d'épargne");
   try {
     // 1. Synchroniser la stratégie générale. Une modification locale encore
-    // marquée dirty est poussée en priorité et n'est jamais écrasée.
-    const serverStrat = await fetchSavingsStrategyFromDatabase(profile);
+    // marquée dirty est poussée en priorité et n'est jamais écrasée, sauf si
+    // une restauration serveur a changé la révision de l'espace Budget.
+    const strategySnapshot = await fetchSavingsStrategySnapshotFromDatabase(
+      profile
+    );
+    const serverStrat = strategySnapshot?.strategy || null;
     const scope = getBudgetStorageScope(profile);
     const strategyKey = `savings_strategy_${scope}`;
+    const monthlyKey = getMonthlyStrategiesStorageKey(profile);
+    const revisionKey = `mage_savings_revision_${scope}`;
+    const applyServerRevision = (revision: string | null) => {
+      if (!revision || typeof window === "undefined") return;
+      if (localStorage.getItem(revisionKey) === revision) return;
+      localStorage.removeItem(strategyKey);
+      localStorage.removeItem(monthlyKey);
+      localStorage.removeItem(strategyDirtyKey(scope));
+      localStorage.removeItem(monthlyDirtyKey(scope));
+      localStorage.setItem(revisionKey, revision);
+    };
+    applyServerRevision(strategySnapshot?.revision || null);
+
     const localStratRaw =
       typeof window !== "undefined" ? localStorage.getItem(strategyKey) : null;
     const strategyIsDirty = isDirty(strategyDirtyKey(scope));
@@ -931,8 +1003,11 @@ export const syncSavingsWithDatabase = async (
     }
 
     // 2. Synchroniser les stratégies mensuelles (même règle de conflit).
-    const serverMonthly = await fetchMonthlyStrategiesFromDatabase(profile);
-    const monthlyKey = getMonthlyStrategiesStorageKey(profile);
+    const monthlySnapshot = await fetchMonthlyStrategiesSnapshotFromDatabase(
+      profile
+    );
+    applyServerRevision(monthlySnapshot?.revision || null);
+    const serverMonthly = monthlySnapshot?.strategies || null;
     const localMonthlyRaw =
       typeof window !== "undefined" ? localStorage.getItem(monthlyKey) : null;
     const monthlyIsDirty = isDirty(monthlyDirtyKey(scope));

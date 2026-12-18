@@ -466,9 +466,31 @@ describe("aiContext", () => {
     });
   });
 
+  const setCachedHousehold = (username: string, p1: string, p2: string) => {
+    localStorage.setItem(
+      `mage_budget_household_state_${username}`,
+      JSON.stringify({
+        household: {
+          name: "Foyer test",
+          mode: "couple",
+          owner: p1,
+          myRole: "owner",
+          members: [
+            { username: p1, displayName: p1, role: "owner", slotId: "person1" },
+            { username: p2, displayName: p2, role: "member", slotId: "person2" },
+          ],
+          invitations: [],
+        },
+        invitations: [],
+        accounts: [],
+      }),
+    );
+  };
+
   describe("stratégie d'épargne", () => {
     it("décrit le foyer, les poches et la réalité du mois", () => {
       localStorage.setItem("mage_users", JSON.stringify(["Alice", "Bob"]));
+      setCachedHousehold("Romain", "Alice", "Bob");
       const strategy = {
         household: {
           enabled: true,
@@ -576,6 +598,7 @@ describe("aiContext", () => {
   describe("budget réel Tricount", () => {
     const setupBudget = () => {
       localStorage.setItem("mage_users", JSON.stringify(["Alice", "Bob"]));
+      setCachedHousehold("Romain", "Alice", "Bob");
       localStorage.setItem(
         "savings_strategy_Romain",
         JSON.stringify({

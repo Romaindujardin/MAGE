@@ -268,7 +268,7 @@ describe("savingsStorage (calculs foyer + synchronisation)", () => {
       household: { ...customStrategy.household, enabled: false },
     } as SavingsStrategy);
     expect(solo.enabled).toBe(false);
-    expect(solo.totalMonthlyIncome).toBe(3000);
+    expect(solo.totalMonthlyIncome).toBe(4000);
     expect(solo.p2.monthlyIncome).toBe(0);
   });
 

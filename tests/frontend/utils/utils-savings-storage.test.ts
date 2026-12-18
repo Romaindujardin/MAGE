@@ -1330,6 +1330,38 @@ describe("savingsStorage", () => {
       expect(localStorage.getItem("mage_savings_monthly_dirty_Romain")).toBeNull();
     });
 
+    it("remplace les caches d'épargne locaux quand la révision serveur change", async () => {
+      const local = makeStrategy({ horizonYears: 19 });
+      localStorage.setItem("savings_strategy_Romain", JSON.stringify(local));
+      localStorage.setItem(
+        "mage_monthly_savings_strategies_Romain",
+        JSON.stringify({ "2025-01": local }),
+      );
+      localStorage.setItem("mage_savings_strategy_dirty_Romain", "1");
+      localStorage.setItem("mage_savings_monthly_dirty_Romain", "1");
+      const fresh = makeStrategy({ horizonYears: 5 });
+      fetchMock.mockReset();
+      fetchMock
+        .mockResolvedValueOnce(
+          jsonResponse({ strategy: fresh, revision: "rev-2" }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({ strategies: { "2025-02": fresh }, revision: "rev-2" }),
+        );
+      await mod.syncSavingsWithDatabase("Romain");
+      expect(
+        JSON.parse(localStorage.getItem("savings_strategy_Romain") || "{}")
+          .horizonYears,
+      ).toBe(5);
+      const monthly = mod.getStoredMonthlyStrategies("Romain");
+      expect(monthly["2025-01"]).toBeUndefined();
+      expect(monthly["2025-02"].horizonYears).toBe(5);
+      expect(localStorage.getItem("mage_savings_revision_Romain")).toBe("rev-2");
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+      ).toHaveLength(0);
+    });
+
     it("absorbe une erreur réseau pendant la synchronisation", async () => {
       fetchMock.mockRejectedValue(new Error("offline"));
       await expect(mod.syncSavingsWithDatabase("Romain")).resolves.toBeUndefined();

@@ -9,6 +9,7 @@ import path from "path";
 import Database from "better-sqlite3";
 import { rebuildAuditChain } from "./auditService.js";
 import { purgeBudgetHouseholdUserRows } from "./budgetHouseholdService.js";
+import { purgeBudgetBackupUserRows } from "./budgetBackupService.js";
 
 const TABLES_WITH_USER_ID = [
   "transactions",
@@ -199,6 +200,7 @@ const deleteUserRows = (db, userId, counts = {}) => {
   // Foyers Budget & Stratégie : retirer le profil, transférer la propriété
   // éventuelle et supprimer les données du foyer s'il devient vide.
   purgeBudgetHouseholdUserRows(db, userId, counts);
+  purgeBudgetBackupUserRows(db, userId, counts);
 
   // Anciens groupes Tricount multi-membres : présents uniquement dans les
   // sauvegardes antérieures à la migration 006. On les purge pour ne pas
@@ -325,6 +327,9 @@ const backupContainsUser = (db, userId) => {
     ["budget_household_members", "username"],
     ["budget_household_invitations", "username"],
     ["budget_households", "created_by"],
+    ["budget_backups", "scope_id"],
+    ["budget_backups", "created_by"],
+    ["budget_scope_revisions", "scope_id"],
     ["tricount_group_members", "username"],
     ["tricount_group_invitations", "username"],
     ["tricount_legacy_migrations", "requester"],
