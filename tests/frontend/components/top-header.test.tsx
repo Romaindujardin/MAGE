@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TopHeader from "../../../src/components/TopHeader";
 
@@ -45,14 +45,13 @@ const renderHeader = (
   const result = render(
     <MemoryRouter initialEntries={["/"]}>
       <TopHeader />
-      <Routes>
-        <Route path="/" element={<div>Accueil</div>} />
-        <Route path="/patrimoine" element={<div>Page patrimoine</div>} />
-      </Routes>
     </MemoryRouter>,
   );
   return { ...result, currency, user };
 };
+
+const openActions = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Afficher les icônes" }));
 
 describe("TopHeader", () => {
   beforeEach(() => {
@@ -66,28 +65,87 @@ describe("TopHeader", () => {
     document.documentElement.classList.remove("dark");
   });
 
-  it("affiche les actions principales en thème clair", () => {
+  it("affiche la date et l'heure du jour et cache les actions derrière la flèche", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 11, 18, 18, 42, 0));
+      const { container, unmount } = renderHeader();
+      const clock = container.querySelector("time");
+      expect(clock).not.toBeNull();
+      expect(clock).toHaveAttribute(
+        "datetime",
+        expect.stringMatching(/^2026-12-18T/),
+      );
+      expect(clock).toHaveTextContent(/2026/);
+      expect(clock).toHaveTextContent(/18:42/);
+
+      expect(
+        screen.queryByRole("button", { name: /Ajouter des actifs/ }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Passer en mode sombre" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Masquer les chiffres" }),
+      ).toBeNull();
+
+      const toggle = screen.getByRole("button", { name: "Afficher les icônes" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveAttribute("aria-controls", "top-header-actions");
+      const panel = document.getElementById("top-header-actions");
+      expect(panel).not.toBeNull();
+      // Le bouton flèche précède le panneau dans le DOM pour l'ordre clavier.
+      expect(
+        toggle.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+
+      openActions();
+      expect(
+        screen.getByRole("button", { name: "Masquer les icônes" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      expect(
+        screen.getByRole("button", { name: "Passer en mode sombre" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Masquer les chiffres" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Basculer entre Euro et Dollar" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Verrouiller la session de Romain" }),
+      ).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(clock).toHaveTextContent(/18:43/);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("replie les actions au second clic sur la flèche", () => {
     renderHeader();
+    openActions();
     expect(
       screen.getByRole("button", { name: "Passer en mode sombre" }),
     ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Masquer les icônes" }));
     expect(
-      screen.getByRole("button", { name: "Masquer les chiffres" }),
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Afficher les icônes" }),
+    ).toHaveAttribute("aria-expanded", "false");
     expect(
-      screen.getByRole("button", { name: "Basculer entre Euro et Dollar" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Verrouiller la session de Romain" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Ajouter des actifs/ }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Passer en mode sombre" }),
+    ).toBeNull();
   });
 
   it("affiche le libellé de thème sombre quand la classe dark est présente", () => {
     document.documentElement.classList.add("dark");
     renderHeader();
+    openActions();
     expect(
       screen.getByRole("button", { name: "Passer en mode clair" }),
     ).toBeInTheDocument();
@@ -99,6 +157,7 @@ describe("TopHeader", () => {
       (_event: unknown, onDone: (isDark: boolean) => void) => onDone(false),
     );
     renderHeader();
+    openActions();
     fireEvent.click(screen.getByRole("button", { name: "Passer en mode clair" }));
     expect(toggleThemeMock).toHaveBeenCalledTimes(1);
     expect(
@@ -108,6 +167,7 @@ describe("TopHeader", () => {
 
   it("réagit à l'événement personnalisé themeChanged", () => {
     renderHeader();
+    openActions();
     act(() => {
       window.dispatchEvent(
         new CustomEvent("themeChanged", { detail: { isDark: true } }),
@@ -127,6 +187,7 @@ describe("TopHeader", () => {
 
   it("appelle le masquage, la devise et le verrouillage", () => {
     const { currency, user } = renderHeader();
+    openActions();
     fireEvent.click(screen.getByRole("button", { name: "Masquer les chiffres" }));
     expect(currency.toggleMasked).toHaveBeenCalledTimes(1);
 
@@ -148,6 +209,7 @@ describe("TopHeader", () => {
       currency: "USD" as const,
     };
     const { container } = renderHeader(currency);
+    openActions();
     expect(
       screen.getByRole("button", { name: "Afficher les chiffres" }),
     ).toBeInTheDocument();
@@ -163,17 +225,12 @@ describe("TopHeader", () => {
 
   it("affiche le taux de change dans l'infobulle de devise", () => {
     renderHeader();
+    openActions();
     expect(
       screen.getByRole("button", { name: "Basculer entre Euro et Dollar" }),
     ).toHaveAttribute(
       "title",
       expect.stringContaining("1 € = 1.0800 $"),
     );
-  });
-
-  it("navigue vers les actifs au clic sur Ajouter", () => {
-    renderHeader();
-    fireEvent.click(screen.getByRole("button", { name: /Ajouter des actifs/ }));
-    expect(screen.getByText("Page patrimoine")).toBeInTheDocument();
   });
 });

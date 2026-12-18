@@ -54,22 +54,27 @@ test.describe("Navigation et en-tête", () => {
 
   test("les commandes d'en-tête changent le thème, le masquage et la devise", async ({ browser }) => {
     const { context, page } = await openAuthenticatedApp(browser, { prefix: "header" });
+    const header = page.locator("header");
+    await expect(
+      header.getByRole("button", { name: "Passer en mode clair" }),
+    ).toHaveCount(0);
+    await header.getByRole("button", { name: "Afficher les icônes" }).click();
 
-    const themeButton = page.locator("header").getByRole("button", { name: "Passer en mode clair" });
+    const themeButton = header.getByRole("button", { name: "Passer en mode clair" });
     await expect(themeButton).toBeVisible();
     await themeButton.click();
     await expect(
-      page.locator("header").getByRole("button", { name: "Passer en mode sombre" }),
+      header.getByRole("button", { name: "Passer en mode sombre" }),
     ).toBeVisible();
 
-    const maskButton = page.locator("header").getByRole("button", { name: "Masquer les chiffres" });
+    const maskButton = header.getByRole("button", { name: "Masquer les chiffres" });
     await maskButton.click();
     await expect(
-      page.locator("header").getByRole("button", { name: "Afficher les chiffres" }),
+      header.getByRole("button", { name: "Afficher les chiffres" }),
     ).toBeVisible();
-    await page.locator("header").getByRole("button", { name: "Afficher les chiffres" }).click();
+    await header.getByRole("button", { name: "Afficher les chiffres" }).click();
 
-    const currencyButton = page.locator("header").getByRole("button", {
+    const currencyButton = header.getByRole("button", {
       name: "Basculer entre Euro et Dollar",
     });
     await expect(currencyButton).toHaveAttribute("title", /Devise actuelle : EUR/);
@@ -80,11 +85,28 @@ test.describe("Navigation et en-tête", () => {
     await context.close();
   });
 
-  test("le bouton Ajouter des actifs ouvre l'onglet Crypto du patrimoine", async ({ browser }) => {
-    const { context, page } = await openAuthenticatedApp(browser, { prefix: "addasset" });
-    await page.getByRole("button", { name: "Ajouter des actifs" }).click();
-    await expect(page).toHaveURL(/\/patrimoine\?tab=crypto$/);
-    await expect(page.getByRole("heading", { name: "Actifs Crypto & Web3" })).toBeVisible();
+  test("l'en-tête affiche la date et l'heure et replie les icônes", async ({ browser }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, { prefix: "headerclock" });
+    const header = page.locator("header");
+    await expect(
+      header.getByRole("button", { name: "Ajouter des actifs" }),
+    ).toHaveCount(0);
+    const clock = header.locator("time");
+    await expect(clock).toBeVisible();
+    await expect(clock).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
+    await expect(clock).toContainText(/\d{2}:\d{2}/);
+
+    const toggle = header.getByRole("button", { name: "Afficher les icônes" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(
+      header.getByRole("button", { name: "Masquer les icônes" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      header.getByRole("button", {
+        name: `Verrouiller la session de ${profile.username}`,
+      }),
+    ).toBeVisible();
     await context.close();
   });
 });
