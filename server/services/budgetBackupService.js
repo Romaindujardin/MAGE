@@ -21,7 +21,13 @@ export const MAX_BACKUPS_PER_SCOPE = 50;
 const MAX_LABEL_LENGTH = 80;
 const DELETED_CREATOR_LABEL = "Compte supprimé";
 const BACKUP_PAYLOAD_VERSION = 1;
-const ALLOWED_REASONS = new Set(["manual", "pre_restore"]);
+const ALLOWED_REASONS = new Set([
+  "manual",
+  "pre_restore",
+  "pre_household_create",
+  "pre_household_change",
+  "pre_migration",
+]);
 
 const tableExists = (db, table) =>
   Boolean(
@@ -31,6 +37,30 @@ const tableExists = (db, table) =>
       )
       .get(table),
   );
+
+// Schéma identique à la migration 009 : permet de conserver la sauvegarde
+// Budget même sur une base antérieure à la migration 009 (avant son application).
+const ensureBudgetBackupsSchema = (db) => {
+  if (tableExists(db, "budget_backups")) return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS budget_backups (
+      id           TEXT PRIMARY KEY,
+      scope_id     TEXT NOT NULL,
+      household_id TEXT,
+      label        TEXT,
+      reason       TEXT NOT NULL DEFAULT 'manual',
+      created_by   TEXT NOT NULL,
+      created_at   TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      summary_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_budget_backups_scope
+      ON budget_backups (scope_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_budget_backups_household
+      ON budget_backups (household_id, created_at DESC);
+  `);
+};
 
 const columnExists = (db, table, column) => {
   if (!tableExists(db, table)) return false;
@@ -324,6 +354,43 @@ export const listBudgetBackups = (db, { username, limit } = {}) => {
     .map(rowToBackup);
 };
 
+/**
+ * Enregistre un instantané pour un scope explicite (solo ou foyer), sans
+ * résoudre le scope actif. Utilisé par les sauvegardes automatiques avant une
+ * opération à risque (foyer, migration). Retourne null si l'espace est vide.
+ */
+export const createBudgetBackupSnapshot = (
+  db,
+  {
+    scopeId,
+    householdId = null,
+    username,
+    label = null,
+    reason = "manual",
+    payload = null,
+  } = {},
+) => {
+  if (!tableExists(db, "budget_backups")) return null;
+  const cleanScopeId = String(scopeId || "").trim();
+  const cleanUsername = String(username || "").trim();
+  if (!cleanScopeId || !cleanUsername) return null;
+  const snapshot = payload || captureBudgetPayload(db, cleanScopeId);
+  if (isEmptySummary(summarizePayload(snapshot))) return null;
+  const cleanReason = ALLOWED_REASONS.has(reason) ? reason : "manual";
+  const writeBackup = () => {
+    const backup = insertBackupRow(db, {
+      scope: { scopeId: cleanScopeId, householdId: householdId || null },
+      username: cleanUsername,
+      label: normalizeLabel(label),
+      reason: cleanReason,
+      payload: snapshot,
+    });
+    pruneScopeBackups(db, cleanScopeId);
+    return backup;
+  };
+  return db.inTransaction ? writeBackup() : db.transaction(writeBackup)();
+};
+
 /** Enregistre un nouvel instantané du scope Budget actif. */
 export const createBudgetBackup = (
   db,
@@ -352,6 +419,118 @@ export const createBudgetBackup = (
     pruneScopeBackups(db, scope.scopeId);
   })();
   return backup;
+};
+
+const listBudgetScopesForMigration = (db) => {
+  const scopeIds = new Set();
+  for (const table of [
+    "tricount_expenses",
+    "tricount_incomes",
+    "tricount_configs",
+    "savings_strategies",
+    "savings_monthly_strategies",
+  ]) {
+    if (!tableExists(db, table)) continue;
+    try {
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT user_id FROM ${table}
+            WHERE user_id IS NOT NULL AND user_id <> ''`,
+        )
+        .all();
+      for (const row of rows) {
+        if (row?.user_id) scopeIds.add(String(row.user_id));
+      }
+    } catch {
+      // Table ancienne ou incomplète : on continue avec les autres tables.
+    }
+  }
+  const scopes = [];
+  for (const scopeId of scopeIds) {
+    if (scopeId.startsWith("hh_")) {
+      const householdId = scopeId.slice(3);
+      let username = null;
+      let householdFound = false;
+      if (tableExists(db, "budget_households")) {
+        try {
+          const household = db
+            .prepare("SELECT created_by FROM budget_households WHERE id = ?")
+            .get(householdId);
+          if (household) {
+            householdFound = true;
+            username = household.created_by || null;
+          }
+        } catch {
+          username = null;
+        }
+      }
+      if (!username && tableExists(db, "budget_household_members")) {
+        try {
+          const member = db
+            .prepare(
+              `SELECT username FROM budget_household_members
+                WHERE household_id = ? ORDER BY joined_at ASC LIMIT 1`,
+            )
+            .get(householdId);
+          if (member) {
+            householdFound = true;
+            username = member.username || null;
+          }
+        } catch {
+          username = null;
+        }
+      }
+      // Un compte solo peut aussi porter un nom commençant par hh_ : il n'est
+      // classé comme foyer que si le foyer existe réellement.
+      if (householdFound) {
+        scopes.push({ scopeId, householdId, username: username || "system" });
+      } else {
+        scopes.push({ scopeId, householdId: null, username: scopeId });
+      }
+    } else {
+      scopes.push({ scopeId, householdId: null, username: scopeId });
+    }
+  }
+  return scopes;
+};
+
+/**
+ * Crée une sauvegarde interne de chaque espace Budget non vide avant une
+ * migration. La copie disque du migrateur reste la sécurité principale ; cette
+ * sauvegarde rend aussi l'état précédent restaurable depuis l'application,
+ * y compris sur une base antérieure à la migration 009.
+ */
+export const createBudgetBackupsBeforeMigration = (
+  db,
+  { fromVersion = null, toVersion = null, logger = null } = {},
+) => {
+  ensureBudgetBackupsSchema(db);
+  const label =
+    fromVersion != null && toVersion != null
+      ? `Avant migration v${fromVersion} → v${toVersion}`
+      : "Avant migration";
+  const created = [];
+  for (const scope of listBudgetScopesForMigration(db)) {
+    try {
+      const backup = createBudgetBackupSnapshot(db, {
+        scopeId: scope.scopeId,
+        householdId: scope.householdId,
+        username: scope.username,
+        label,
+        reason: "pre_migration",
+      });
+      if (backup) {
+        created.push({ scopeId: scope.scopeId, backupId: backup.id });
+      }
+    } catch (error) {
+      if (logger) {
+        logger(
+          `⚠️ Sauvegarde Budget avant migration impossible pour ${scope.scopeId} : ${error.message}`,
+        );
+      }
+    }
+  }
+  return { created: created.length, scopes: created };
 };
 
 const validatePayload = (rawPayload) => {
@@ -773,7 +952,9 @@ export default {
   resolveBudgetBackupScope,
   captureBudgetPayload,
   listBudgetBackups,
+  createBudgetBackupSnapshot,
   createBudgetBackup,
+  createBudgetBackupsBeforeMigration,
   restoreBudgetBackup,
   deleteBudgetBackup,
   deleteBudgetBackupsForScope,

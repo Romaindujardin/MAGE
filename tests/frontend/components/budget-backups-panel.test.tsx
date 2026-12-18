@@ -156,6 +156,28 @@ describe("BudgetBackupsPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("affiche les sauvegardes automatiques avec leur motif", async () => {
+    apiMocks.getBudgetBackups.mockResolvedValue([
+      {
+        ...manualBackup,
+        id: "backup-auto",
+        label: "Avant migration v10 → v11",
+        reason: "pre_migration",
+      },
+      {
+        ...manualBackup,
+        id: "backup-household",
+        label: "Avant création du foyer",
+        reason: "pre_household_create",
+      },
+    ]);
+    render(<BudgetBackupsPanel />);
+    expect(await screen.findByText("Avant migration v10 → v11")).toBeInTheDocument();
+    expect(screen.getByText("Migration")).toBeInTheDocument();
+    expect(screen.getByText("Avant création du foyer")).toBeInTheDocument();
+    expect(screen.getByText("Création de foyer")).toBeInTheDocument();
+  });
+
   it("affiche une erreur si l'enregistrement échoue", async () => {
     apiMocks.createBudgetBackup.mockRejectedValue(
       new Error("Aucune donnée Budget à sauvegarder pour cet espace."),

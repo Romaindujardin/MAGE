@@ -63,12 +63,16 @@ export const formatBackupSummary = (summary: BudgetBackupSummary): string => {
   return parts.join(" · ") || "Budget vide";
 };
 
+const REASON_LABELS: Record<string, string> = {
+  manual: "Manuelle",
+  pre_restore: "Sécurité avant restauration",
+  pre_household_create: "Création de foyer",
+  pre_household_change: "Changement de foyer",
+  pre_migration: "Migration",
+};
+
 const reasonLabel = (reason: string): string =>
-  reason === "pre_restore"
-    ? "Sécurité avant restauration"
-    : reason === "manual"
-      ? "Manuelle"
-      : "Automatique";
+  REASON_LABELS[reason] || "Automatique";
 
 const BudgetBackupsPanel: React.FC<BudgetBackupsPanelProps> = ({
   onRestored,
@@ -240,6 +244,8 @@ const BudgetBackupsPanel: React.FC<BudgetBackupsPanelProps> = ({
         <p className="text-[11px] text-[#8a8a8a]">
           Capture les dépenses, revenus, configurations mensuelles et la
           stratégie d'épargne de l'espace Budget actif (compte solo ou foyer).
+          Une sauvegarde automatique est aussi créée avant une création ou un
+          changement de foyer et avant une migration.
         </p>
       </form>
 

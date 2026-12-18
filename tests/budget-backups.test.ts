@@ -1,8 +1,12 @@
 // Tests du service de sauvegardes internes du Budget : capture, liste,
 // restauration avec sauvegarde de sécurité, isolation solo/foyer, nettoyage.
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import Database from "better-sqlite3";
 import { initializeMageSchema } from "../server/db/mageSchema.js";
+import { runMigrations } from "../server/db/migrator.js";
 import {
   BudgetBackupError,
   captureBudgetPayload,
@@ -188,6 +192,21 @@ const addHouseholdMember = (
     `INSERT INTO budget_household_members (household_id, username, role, slot_id, joined_at)
      VALUES (?, ?, ?, ?, ?)`,
   ).run(householdId, username, slotId === "person1" ? "owner" : "member", slotId, NOW);
+};
+
+const makeMigrationDirWithExtra = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-backup-migration-"));
+  const sourceDir = path.join(process.cwd(), "server", "db", "migrations");
+  for (const file of fs
+    .readdirSync(sourceDir)
+    .filter((name) => name.endsWith(".cjs"))) {
+    fs.copyFileSync(path.join(sourceDir, file), path.join(dir, file));
+  }
+  fs.writeFileSync(
+    path.join(dir, "011_test_migration.cjs"),
+    "module.exports = { version: 11, name: 'test_migration', up(db) { db.exec('CREATE TABLE test_migration_11 (id TEXT)'); } };\n",
+  );
+  return dir;
 };
 
 describe("sauvegardes internes du Budget", () => {
@@ -458,6 +477,121 @@ describe("sauvegardes internes du Budget", () => {
       expect(listBudgetBackups(db, { username: "bob" })).toHaveLength(1);
     } finally {
       db.close();
+    }
+  });
+
+  it("crée une sauvegarde automatique par espace non vide avant une migration", () => {
+    const db = makeDb();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-backup-migration-"));
+    try {
+      insertExpense(db, "exp-solo", "alice", "Loyer solo", 700);
+      insertStrategy(db, "alice", "solo");
+      addHouseholdMember(db, "foyer-mig", "bob", "person1");
+      insertExpense(db, "exp-hh", "hh_foyer-mig", "Loyer foyer", 900);
+      insertIncome(db, "inc-hh", "hh_foyer-mig", "Salaire foyer", 3000);
+
+      const sourceDir = path.join(process.cwd(), "server", "db", "migrations");
+      for (const file of fs
+        .readdirSync(sourceDir)
+        .filter((name) => name.endsWith(".cjs"))) {
+        fs.copyFileSync(path.join(sourceDir, file), path.join(dir, file));
+      }
+      fs.writeFileSync(
+        path.join(dir, "011_test_migration.cjs"),
+        "module.exports = { version: 11, name: 'test_migration', up(db) { db.exec('CREATE TABLE test_migration_11 (id TEXT)'); } };\n",
+      );
+
+      const result = runMigrations(db, { migrationsDir: dir });
+      expect(result.appliedVersions).toEqual([11]);
+
+      const rows = db
+        .prepare(
+          `SELECT scope_id, household_id, label, reason, created_by, summary_json
+             FROM budget_backups ORDER BY scope_id`,
+        )
+        .all() as any[];
+      expect(rows).toHaveLength(2);
+      const soloRow = rows.find((row) => row.scope_id === "alice");
+      expect(soloRow).toMatchObject({
+        household_id: null,
+        label: "Avant migration v10 → v11",
+        reason: "pre_migration",
+        created_by: "alice",
+      });
+      expect(JSON.parse(soloRow.summary_json)).toMatchObject({
+        expenses: 1,
+        hasStrategy: true,
+      });
+      const householdRow = rows.find((row) => row.scope_id === "hh_foyer-mig");
+      expect(householdRow).toMatchObject({
+        household_id: "foyer-mig",
+        label: "Avant migration v10 → v11",
+        reason: "pre_migration",
+        created_by: "alice",
+      });
+      expect(JSON.parse(householdRow.summary_json)).toMatchObject({
+        expenses: 1,
+        incomes: 1,
+      });
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("crée la sauvegarde Budget avant migration sur une base v8 sans table budget_backups", () => {
+    const db = makeDb();
+    const dir = makeMigrationDirWithExtra();
+    try {
+      // Simule une base v8 : pas de table budget_backups ni de migrations 9+.
+      db.exec("DROP TABLE budget_backups; DROP TABLE budget_scope_revisions;");
+      db.prepare("DELETE FROM schema_migrations WHERE version >= 9").run();
+      insertExpense(db, "exp-v8", "alice", "Loyer v8", 700);
+
+      const result = runMigrations(db, { migrationsDir: dir });
+      expect(result.appliedVersions).toEqual([9, 10, 11]);
+      const row = db
+        .prepare(
+          `SELECT scope_id AS scopeId, household_id AS householdId,
+                  label, reason, created_by AS createdBy
+             FROM budget_backups WHERE scope_id = 'alice'`,
+        )
+        .get();
+      expect(row).toEqual({
+        scopeId: "alice",
+        householdId: null,
+        label: "Avant migration v8 → v11",
+        reason: "pre_migration",
+        createdBy: "alice",
+      });
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("classe un compte solo nommé hh_* comme solo lors de la migration", () => {
+    const db = makeDb();
+    const dir = makeMigrationDirWithExtra();
+    try {
+      insertExpense(db, "exp-hh-user", "hh_alice", "Loyer solo", 400);
+      const result = runMigrations(db, { migrationsDir: dir });
+      expect(result.appliedVersions).toEqual([11]);
+      const row = db
+        .prepare(
+          `SELECT scope_id AS scopeId, household_id AS householdId,
+                  created_by AS createdBy
+             FROM budget_backups WHERE scope_id = 'hh_alice'`,
+        )
+        .get();
+      expect(row).toEqual({
+        scopeId: "hh_alice",
+        householdId: null,
+        createdBy: "hh_alice",
+      });
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

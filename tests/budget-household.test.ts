@@ -84,6 +84,127 @@ describe("foyers Budget & Stratégie", () => {
     }
   });
 
+  it("sauvegarde automatiquement le budget avant les opérations sur le foyer", async () => {
+    const db = makeDb();
+    const backupsFor = (scopeId: string) =>
+      db
+        .prepare(
+          `SELECT label, reason, created_by, summary_json
+             FROM budget_backups WHERE scope_id = ? ORDER BY rowid ASC`,
+        )
+        .all(scopeId) as Array<{
+        label: string | null;
+        reason: string;
+        created_by: string;
+        summary_json: string;
+      }>;
+    try {
+      await seedAccounts(db);
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS savings_strategies (user_id TEXT PRIMARY KEY, strategy_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      );
+      db.prepare(
+        "INSERT INTO savings_strategies (user_id, strategy_json, updated_at) VALUES (?, ?, ?)",
+      ).run("alice", JSON.stringify({ pockets: [] }), "2026-01-01T00:00:00.000Z");
+
+      const created = createBudgetHousehold(db, {
+        owner: "alice",
+        mode: "couple",
+        invite: ["bob"],
+      });
+      const householdId = created.household!.id;
+      const householdScope = budgetScopeId(householdId);
+      let rows = backupsFor(householdScope);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        label: "Avant création du foyer",
+        reason: "pre_household_create",
+        created_by: "alice",
+      });
+      expect(JSON.parse(rows[0].summary_json).hasStrategy).toBe(true);
+
+      respondToBudgetHouseholdInvitation(db, {
+        invitationId: created.household!.invitations[0].id,
+        username: "bob",
+        accept: true,
+      });
+      rows = backupsFor(householdScope);
+      expect(rows.at(-1)).toMatchObject({
+        label: "Avant arrivée d'un membre",
+        reason: "pre_household_change",
+      });
+
+      updateBudgetHouseholdMode(db, { actor: "alice", mode: "family" });
+      rows = backupsFor(householdScope);
+      expect(rows.at(-1)).toMatchObject({
+        label: "Avant changement de mode du foyer",
+        reason: "pre_household_change",
+      });
+
+      leaveBudgetHousehold(db, { username: "bob" });
+      rows = backupsFor(householdScope);
+      expect(rows.at(-1)).toMatchObject({
+        label: "Avant départ d'un membre",
+        reason: "pre_household_change",
+      });
+
+      // Dernier membre : l'état du foyer est conservé dans l'espace solo.
+      leaveBudgetHousehold(db, { username: "alice" });
+      expect(backupsFor(householdScope)).toHaveLength(0);
+      const soloRows = backupsFor("alice");
+      expect(soloRows).toHaveLength(1);
+      expect(soloRows[0]).toMatchObject({
+        label: "Avant suppression du foyer",
+        reason: "pre_household_change",
+        created_by: "alice",
+      });
+      expect(JSON.parse(soloRows[0].summary_json).hasStrategy).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("sauvegarde le foyer avant le retrait d'un membre", async () => {
+    const db = makeDb();
+    try {
+      await seedAccounts(db);
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS savings_strategies (user_id TEXT PRIMARY KEY, strategy_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      );
+      db.prepare(
+        "INSERT INTO savings_strategies (user_id, strategy_json, updated_at) VALUES (?, ?, ?)",
+      ).run("alice", JSON.stringify({ pockets: [] }), "2026-01-01T00:00:00.000Z");
+      const created = createBudgetHousehold(db, {
+        owner: "alice",
+        mode: "family",
+        invite: ["bob", "carol"],
+      });
+      for (const invitation of created.household!.invitations) {
+        respondToBudgetHouseholdInvitation(db, {
+          invitationId: invitation.id,
+          username: invitation.username,
+          accept: true,
+        });
+      }
+      removeBudgetHouseholdMember(db, { actor: "alice", username: "bob" });
+      const row = db
+        .prepare(
+          `SELECT label, reason FROM budget_backups
+            WHERE scope_id = ? ORDER BY rowid DESC LIMIT 1`,
+        )
+        .get(budgetScopeId(created.household!.id)) as {
+        label: string;
+        reason: string;
+      };
+      expect(row).toEqual({
+        label: "Avant retrait d'un membre",
+        reason: "pre_household_change",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it("valide les modes, refuse les doublons et limite le couple à 2 membres", async () => {
     const db = makeDb();
     try {

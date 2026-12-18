@@ -30,6 +30,7 @@ SQLite est ouvert en mode WAL avec les clés étrangères activées. Les fichier
 - Un second démarrage n'applique rien ; une migration déjà appliquée dont le contenu a changé est refusée (dérive de schéma) ; les versions en double ou non séquentielles sont refusées.
 - Une migration appliquée ne doit jamais être modifiée, même pour corriger un commentaire : le checksum SHA-256 porte sur le fichier entier et les bases existantes refuseraient de démarrer. Ajoutez une nouvelle migration à la place.
 - Exception contrôlée : une empreinte historique explicitement déclarée dans `server/db/migrator.js` peut être réparée par rejeu idempotent de la migration, après sauvegarde automatique, puis le checksum enregistré est aligné. Toute autre empreinte reste refusée.
+- Avant toute migration en attente sur une base existante, le migrateur copie le fichier SQLite (`mage-pre-migration-*.db`) et crée aussi une sauvegarde Budget interne par espace non vide (solo ou foyer). Sur une base antérieure à la migration 009, la table `budget_backups` est créée avant l'enregistrement de ces sauvegardes.
 - Les migrations sont lancées automatiquement par `initializeMageSchema(db)` au démarrage et par le test setup. En CLI :
 
 ```bash
@@ -103,7 +104,7 @@ Les données Budget et Stratégie d'un foyer sont stockées dans les tables exis
 
 La migration 008 crée automatiquement le foyer Couple des comptes actifs `Romain` et `Sophie` (ou complète leur foyer existant), puis fusionne leurs données dans l'espace `hh_` sans supprimer leurs données solo. Les lignes déjà présentes dans le foyer ne sont pas dupliquées.
 
-Les sauvegardes internes (`budget_backups`) capturent les dépenses, revenus, configurations mensuelles et stratégies d'un espace Budget actif : l'espace personnel du compte hors foyer ou l'espace partagé `hh_<householdId>` de son foyer. Une restauration remplace uniquement les données de l'espace actif et crée d'abord une sauvegarde de sécurité `pre_restore`. Les sauvegardes d'un foyer sont supprimées quand le foyer disparaît.
+Les sauvegardes internes (`budget_backups`) capturent les dépenses, revenus, configurations mensuelles et stratégies d'un espace Budget actif : l'espace personnel du compte hors foyer ou l'espace partagé `hh_<householdId>` de son foyer. Une restauration remplace uniquement les données de l'espace actif et crée d'abord une sauvegarde de sécurité `pre_restore`. Des sauvegardes automatiques sont aussi créées avant les opérations à risque : création de foyer (`pre_household_create`), changement de foyer — mode, arrivée, départ ou retrait d'un membre (`pre_household_change`) — et migration de schéma (`pre_migration`), y compris pour les bases antérieures à la migration 009. Quand le dernier membre quitte un foyer, l'état du foyer est sauvegardé dans l'espace solo du membre avant la suppression du foyer. Les autres sauvegardes d'un foyer sont supprimées quand le foyer disparaît.
 
 ### Modules historiques
 

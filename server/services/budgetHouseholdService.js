@@ -9,6 +9,10 @@
 import crypto from "crypto";
 import { nowIso } from "../lib/validate.js";
 import { isActiveAccount, listPublicAccounts } from "./accountService.js";
+import {
+  captureBudgetPayload,
+  createBudgetBackupSnapshot,
+} from "./budgetBackupService.js";
 
 export class BudgetHouseholdError extends Error {
   constructor(message, status = 400, code = "BUDGET_HOUSEHOLD_ERROR") {
@@ -520,6 +524,7 @@ export const createBudgetHousehold = (
   const scopeId = budgetScopeId(householdId);
   const now = nowIso();
   const ownerName = displayName(db, cleanOwner);
+  const ownerPayload = captureBudgetPayload(db, cleanOwner);
   db.transaction(() => {
     db.prepare(
       `INSERT INTO budget_households (id, name, mode, created_by, created_at, updated_at)
@@ -533,6 +538,14 @@ export const createBudgetHousehold = (
       now,
     );
     copyBudgetDataToScope(db, cleanOwner, scopeId);
+    createBudgetBackupSnapshot(db, {
+      scopeId,
+      householdId,
+      username: cleanOwner,
+      label: "Avant création du foyer",
+      reason: "pre_household_create",
+      payload: ownerPayload,
+    });
     db.prepare(
       `INSERT INTO budget_household_members (household_id, username, role, slot_id, joined_at)
        VALUES (?, ?, 'owner', 'person1', ?)`,
@@ -583,9 +596,20 @@ export const updateBudgetHouseholdMode = (db, { actor, mode } = {}) => {
       );
     }
   }
-  db.prepare(
-    "UPDATE budget_households SET mode = ?, updated_at = ? WHERE id = ?",
-  ).run(cleanMode, nowIso(), membership.household_id);
+  if (membership.mode !== cleanMode) {
+    db.transaction(() => {
+      createBudgetBackupSnapshot(db, {
+        scopeId: budgetScopeId(membership.household_id),
+        householdId: membership.household_id,
+        username: actor,
+        label: "Avant changement de mode du foyer",
+        reason: "pre_household_change",
+      });
+      db.prepare(
+        "UPDATE budget_households SET mode = ?, updated_at = ? WHERE id = ?",
+      ).run(cleanMode, nowIso(), membership.household_id);
+    })();
+  }
   return getBudgetHouseholdState(db, actor);
 };
 
@@ -716,6 +740,13 @@ export const respondToBudgetHouseholdInvitation = (
     );
   }
   db.transaction(() => {
+    createBudgetBackupSnapshot(db, {
+      scopeId: budgetScopeId(household.id),
+      householdId: household.id,
+      username,
+      label: "Avant arrivée d'un membre",
+      reason: "pre_household_change",
+    });
     const slotId = nextSlotId(db, household.id);
     db.prepare(
       `INSERT INTO budget_household_members (household_id, username, role, slot_id, joined_at)
@@ -791,6 +822,13 @@ export const removeBudgetHouseholdMember = (db, { actor, username } = {}) => {
     throw new BudgetHouseholdError("Membre introuvable.", 404, "MEMBER_NOT_FOUND");
   }
   db.transaction(() => {
+    createBudgetBackupSnapshot(db, {
+      scopeId: budgetScopeId(membership.household_id),
+      householdId: membership.household_id,
+      username: actor,
+      label: "Avant retrait d'un membre",
+      reason: "pre_household_change",
+    });
     removeMembershipInternal(db, targetMembership);
   })();
   return getBudgetHouseholdState(db, actor);
@@ -811,6 +849,35 @@ export const leaveBudgetHousehold = (db, { username } = {}) => {
       `DELETE FROM budget_household_invitations
         WHERE household_id = ? AND invited_by = ? AND status = 'pending'`,
     ).run(membership.household_id, username);
+    const householdScope = budgetScopeId(membership.household_id);
+    const remaining = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM budget_household_members
+          WHERE household_id = ? AND username <> ?`,
+      )
+      .get(membership.household_id, username);
+    if (Number(remaining?.count || 0) === 0) {
+      // Dernier membre : le foyer et ses sauvegardes vont être supprimés. On
+      // conserve l'état du foyer dans une sauvegarde du compte pour permettre
+      // une restauration dans l'espace solo après le départ.
+      const payload = captureBudgetPayload(db, householdScope);
+      createBudgetBackupSnapshot(db, {
+        scopeId: username,
+        householdId: null,
+        username,
+        label: "Avant suppression du foyer",
+        reason: "pre_household_change",
+        payload,
+      });
+    } else {
+      createBudgetBackupSnapshot(db, {
+        scopeId: householdScope,
+        householdId: membership.household_id,
+        username,
+        label: "Avant départ d'un membre",
+        reason: "pre_household_change",
+      });
+    }
     removeMembershipInternal(db, membership);
   })();
   return getBudgetHouseholdState(db, username);

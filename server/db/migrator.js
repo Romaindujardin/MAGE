@@ -15,6 +15,7 @@ import fs from "fs";
 import path from "path";
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
+import { createBudgetBackupsBeforeMigration } from "../services/budgetBackupService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_MIGRATIONS_DIR = path.join(__dirname, "migrations");
@@ -245,6 +246,26 @@ export const runMigrations = (
       if (logger) logger(`💾 Sauvegarde avant migration : ${backupPath}`);
     } catch (error) {
       if (logger) logger(`⚠️ Sauvegarde avant migration impossible : ${error.message}`);
+    }
+  }
+  // En complément de la copie disque, enregistre une sauvegarde Budget
+  // restaurable depuis l'application pour chaque espace non vide (solo/foyer).
+  if ((pending.length > 0 || repairs.length > 0) && fromVersion > 0) {
+    try {
+      const budgetBackups = createBudgetBackupsBeforeMigration(db, {
+        fromVersion,
+        toVersion: migrations.length,
+        logger,
+      });
+      if (logger && budgetBackups.created > 0) {
+        logger(
+          `💾 Sauvegarde Budget automatique avant migration : ${budgetBackups.created} espace(s).`,
+        );
+      }
+    } catch (error) {
+      if (logger) {
+        logger(`⚠️ Sauvegarde Budget avant migration impossible : ${error.message}`);
+      }
     }
   }
   const repairedVersions = [];
