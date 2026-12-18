@@ -38,20 +38,22 @@ describe("CLI migrate-database", () => {
 
     const first = runCli(SCRIPT, [], { DATABASE_PATH: dbPath });
     expect(first.status).toBe(0);
-    expect(first.stdout).toContain("Migrations MAGE : 6 appliquée(s), version 6/6.");
+    expect(first.stdout).toContain("Migrations MAGE : 8 appliquée(s), version 8/8.");
     expect(first.stdout).toContain("auth_security_tables");
     expect(first.stdout).toContain("profile_query_indexes");
     expect(first.stdout).toContain("auth_and_ownership_lookup_indexes");
     expect(first.stdout).toContain("accounts_roles_setup");
     expect(first.stdout).toContain("sharing_and_tricount_groups");
     expect(first.stdout).toContain("drop_tricount_groups");
+    expect(first.stdout).toContain("budget_households");
+    expect(first.stdout).toContain("legacy_couple_household");
 
     const check = new Database(dbPath, { readonly: true });
     try {
       const versions = check
         .prepare("SELECT version, checksum FROM schema_migrations ORDER BY version")
         .all() as Array<{ version: number; checksum: string }>;
-      expect(versions.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(versions.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       expect(versions.every((row) => /^[a-f0-9]{64}$/.test(row.checksum))).toBe(
         true,
       );
@@ -63,6 +65,7 @@ describe("CLI migrate-database", () => {
       expect(tables).toContain("api_tokens");
       expect(tables).toContain("oidc_identities");
       expect(tables).toContain("account_shares");
+      expect(tables).toContain("budget_households");
       expect(tables).not.toContain("tricount_groups");
       const marker = check.prepare("SELECT value FROM test_marker").get() as {
         value: string;
@@ -74,7 +77,7 @@ describe("CLI migrate-database", () => {
 
     const second = runCli(SCRIPT, [], { DATABASE_PATH: dbPath });
     expect(second.status).toBe(0);
-    expect(second.stdout).toContain("Migrations MAGE : 0 appliquée(s), version 6/6.");
+    expect(second.stdout).toContain("Migrations MAGE : 0 appliquée(s), version 8/8.");
     expect(second.stdout).toContain("Schéma déjà à jour");
   });
 
@@ -114,6 +117,6 @@ describe("CLI migrate-database", () => {
       dir,
     );
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("version 6/6");
+    expect(result.stdout).toContain("version 8/8");
   });
 });

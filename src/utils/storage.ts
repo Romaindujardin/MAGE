@@ -173,6 +173,33 @@ export const deleteUserData = async (
     `mage_tricount_monthly_configs_${userId}`,
     `mage_monthly_savings_strategies_${userId}`,
   ];
+  try {
+    const cachedState = localStorage.getItem(`mage_budget_household_state_${userId}`);
+    const householdId = cachedState
+      ? JSON.parse(cachedState)?.household?.id
+      : null;
+    if (householdId) {
+      const cleanId = String(householdId).replace(/[^A-Za-z0-9_-]/g, "");
+      const scopedPrefixes = [
+        "savings_strategy_",
+        "savings_monthly_",
+        "savings_goals_",
+        "mage_monthly_savings_strategies_",
+        "mage_savings_strategy_dirty_",
+        "mage_savings_monthly_dirty_",
+        "mage_tricount_expenses_",
+        "mage_tricount_incomes_",
+        "mage_tricount_monthly_configs_",
+        "mage_tricount_tombstones_",
+      ];
+      if (cleanId) {
+        for (const prefix of scopedPrefixes) {
+          keys.push(`${prefix}household_${cleanId}`);
+        }
+      }
+    }
+    keys.push(`mage_budget_household_state_${userId}`);
+  } catch {}
   for (const key of keys) {
     try {
       localStorage.removeItem(key);

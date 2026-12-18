@@ -515,8 +515,8 @@ describe("tricountStorage", () => {
         ],
       });
       const shared = mod.applyStrategyToMonth("2025-03", couple, USER);
-      expect(shared.p1Income).toBe(3050);
-      expect(shared.p2Income).toBe(2000);
+      expect(shared.p1Income).toBe(3025);
+      expect(shared.p2Income).toBe(2025);
       expect(shared.targetSavingsRate).toBe(10);
     });
 

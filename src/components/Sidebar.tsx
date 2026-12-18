@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { MageLogo, MageWordmark } from "./MageBrand";
+import BudgetHouseholdInvitations from "./BudgetHouseholdInvitations";
 import type { LucideIcon } from "lucide-react";
 
 interface NavChild {
@@ -274,6 +275,9 @@ const Sidebar: React.FC = () => {
           );
         })}
       </nav>
+
+      {/* Notifications d'invitation au foyer Budget & Stratégie */}
+      <BudgetHouseholdInvitations />
 
       {/* Bottom section: User selector */}
       <div className="mt-auto border-t border-[rgba(255,255,255,0.06)]">

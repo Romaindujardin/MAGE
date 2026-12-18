@@ -23,7 +23,7 @@ export interface MarketData {
   low24h?: number;
 }
 
-export type PersonId = "person1" | "person2" | "shared";
+export type PersonId = string;
 
 export interface IncomeSource {
   id: string;
@@ -44,18 +44,19 @@ export interface PocketSubItem {
   id: string;
   name: string;
   amount: number; // in € monthly
-  personId?: "person1" | "person2" | "shared";
+  personId?: string;
   currentAmount?: number; // capital initial déjà présent
   targetAmount?: number; // objectif propre au sous-compte
   expectedReturnRate?: number; // rendement annuel propre au sous-compte
 }
 
-export type PocketOwnership = "shared" | "person1" | "person2" | "dossier";
-export type SplitMode = "50_50" | "proportional" | "custom";
+export type PocketOwnership = string;
+export type SplitMode = string;
 
 export interface HouseholdPerson {
-  id: "person1" | "person2";
+  id: string;
   name: string;
+  displayName?: string;
   color?: string;
 }
 
@@ -64,6 +65,9 @@ export interface HouseholdConfig {
   person1: HouseholdPerson;
   person2: HouseholdPerson;
   splitMode: SplitMode;
+  members?: HouseholdPerson[];
+  mode?: "solo" | "couple" | "family" | string;
+  householdId?: string;
 }
 
 export interface SavingsPocket {
@@ -89,6 +93,11 @@ export interface SavingsPocket {
   person2Current?: number; // Capital actuel € Personne 2
   person1Target?: number; // Objectif cible € Personne 1
   person2Target?: number; // Objectif cible € Personne 2
+
+  // Répartition par membre (foyers 3+ membres)
+  memberAmounts?: Record<string, number>;
+  memberCurrent?: Record<string, number>;
+  memberTarget?: Record<string, number>;
 }
 
 export interface SavingsStrategy {
@@ -259,12 +268,8 @@ export interface BoursoSyncResult {
 }
 
 // Types pour le Budget Réel et Tricount
-export type TricountPayer = "person1" | "person2";
-export type TricountSplitMethod =
-  | "50_50"
-  | "proportional"
-  | "100_person1"
-  | "100_person2";
+export type TricountPayer = string;
+export type TricountSplitMethod = string;
 
 export type TricountOperationNature = "expense" | "placement";
 
@@ -286,10 +291,11 @@ export interface TricountExpense {
   bankReference?: string;
   bankRowId?: string;
   notes?: string;
+  splitAmounts?: Record<string, number>;
   createdAt: number;
 }
 
-export type TricountBeneficiary = "person1" | "person2" | "shared";
+export type TricountBeneficiary = string;
 
 export interface TricountIncome {
   id: string;
@@ -314,6 +320,7 @@ export interface MonthlyTricountConfig {
   isStrategyApplied?: boolean;
   appliedStrategyDate?: string;
   targetSavingsRate?: number; // Taux d'épargne cible (%)
+  memberIncomes?: Record<string, number>;
 }
 
 export interface TricountBalanceSummary {
@@ -322,12 +329,29 @@ export interface TricountBalanceSummary {
   totalP2Paid: number;
   p1ShouldPay: number;
   p2ShouldPay: number;
-  debtor: "person1" | "person2" | "none";
-  creditor: "person1" | "person2" | "none";
+  debtor: string;
+  creditor: string;
   transferAmount: number;
   sharedExpensesCount: number;
   p1PersonalSpent: number;
   p2PersonalSpent: number;
+  members?: TricountMemberBalance[];
+  settlements?: TricountSettlement[];
+}
+
+export interface TricountMemberBalance {
+  personId: string;
+  name?: string;
+  paid: number;
+  shouldPay: number;
+  balance: number;
+  personalSpent: number;
+}
+
+export interface TricountSettlement {
+  from: string;
+  to: string;
+  amount: number;
 }
 
 export interface MonthlyPocketComparison {
@@ -352,6 +376,10 @@ export interface MonthlyPocketComparison {
   p1Remaining?: number;
   p2Remaining?: number;
   splitRuleLabel?: string;
+  memberPlanned?: Record<string, number>;
+  memberAllocated?: Record<string, number>;
+  memberPlaced?: Record<string, number>;
+  memberRemaining?: Record<string, number>;
 }
 
 export interface MonthlyBudgetSummary {
@@ -385,4 +413,12 @@ export interface MonthlyBudgetSummary {
   p2TotalPlaced?: number;
   p1TotalRemaining?: number;
   p2TotalRemaining?: number;
+  memberIncomes?: Record<string, number>;
+  memberLivingDue?: Record<string, number>;
+  memberSavingsAmount?: Record<string, number>;
+  memberBudgetPaid?: Record<string, number>;
+  memberUnplacedSavings?: Record<string, number>;
+  memberTotalAllocated?: Record<string, number>;
+  memberTotalPlaced?: Record<string, number>;
+  memberTotalRemaining?: Record<string, number>;
 }

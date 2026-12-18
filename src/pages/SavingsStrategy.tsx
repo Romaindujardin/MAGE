@@ -45,14 +45,25 @@ import {
   PocketSubItem,
   SavingsPocket,
   SavingsStrategy,
-  HouseholdConfig,
   PocketOwnership,
   SplitMode,
   PersonId,
 } from "../types";
+import HouseholdManagerModal from "../components/HouseholdManagerModal";
+import {
+  applyBudgetHouseholdState,
+  BUDGET_HOUSEHOLD_UPDATED_EVENT,
+  getActiveBudgetHousehold,
+} from "../utils/budgetHousehold";
+import {
+  buildSoloHouseholdConfig,
+  getSplitTarget,
+} from "../utils/household";
+import { leaveBudgetHousehold } from "../services/mageApi";
 import {
   getSavingsStrategyForMonth,
   saveSavingsStrategyForMonth,
+  syncSavingsWithDatabase,
   hasCustomStrategyForMonth,
   getSourceStrategyMonthFor,
   copySavingsStrategyFromMonth,
@@ -69,12 +80,9 @@ import {
   getCurrentMonthKey,
   getAvailableMonths,
   applyStrategyToMonth,
+  syncTricountWithDatabase,
 } from "../utils/tricountStorage";
-import {
-  getPersonTheme,
-  getUserAccentColor,
-  getAccentColorDef,
-} from "../utils/theme";
+import { getPersonTheme, getUserAccentColor } from "../utils/theme";
 import { useCurrency, formatMoney } from "../contexts/CurrencyContext";
 
 const COLOR_PALETTE = [
@@ -152,7 +160,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   showProjections = false,
   onStrategySaved,
 }) => {
-  const { currentUser, availableUsers } = useUser();
+  const { currentUser } = useUser();
   useCurrency();
   const [activeMonth, setActiveMonth] = useState<string>(
     () => propMonthKey || getCurrentMonthKey(),
@@ -196,63 +204,37 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     () => strategy.horizonYears || 5,
   );
 
-  // View filter: all (household) | person1 | person2
-  const [viewFilter, setViewFilter] = useState<"all" | "person1" | "person2">(
-    "all",
-  );
+  // View filter: "all" | identifiant de slot membre (person1..personN)
+  const [viewFilter, setViewFilter] = useState<string>("all");
 
-  // Partenaires disponibles depuis les profils de l'outil (tous les profils sauf l'utilisateur actif)
-  const availablePartners = useMemo(() => {
-    const active = (currentUser || "Romain").trim().toLowerCase();
-    return availableUsers.filter((u) => u.trim().toLowerCase() !== active);
-  }, [availableUsers, currentUser]);
+  // Gestion du foyer Budget & Stratégie (Solo / Couple / Famille)
+  const [isHouseholdModalOpen, setIsHouseholdModalOpen] = useState(false);
+  const [householdModalMode, setHouseholdModalMode] = useState<
+    "couple" | "family"
+  >("couple");
 
-  // Basculer en temps réel entre Mode Solo et Mode Couple
-  const toggleHouseholdMode = (enabled: boolean) => {
-    if (enabled && availableUsers.length < 2) return;
-    const p1Name = currentUser || "Romain";
-    const partnerName =
-      availablePartners[0] ||
-      availableUsers.find((u) => u.toLowerCase() !== p1Name.toLowerCase()) ||
-      "Sophie";
-    const p1ColorHex = getAccentColorDef(getUserAccentColor(p1Name)).hex;
-    const p2ColorHex = getAccentColorDef(getUserAccentColor(partnerName)).hex;
-
-    const updatedHousehold: HouseholdConfig = {
-      ...(strategy.household || DEFAULT_HOUSEHOLD_CONFIG),
-      enabled,
-      person1: {
-        id: "person1",
-        name: p1Name,
-        color: p1ColorHex,
-      },
-      person2: {
-        id: "person2",
-        name: partnerName,
-        color: p2ColorHex,
-      },
-    };
-
-    updateStrategy({
-      ...strategy,
-      household: updatedHousehold,
-    });
-
-    if (!enabled) {
-      setViewFilter("person1");
-    } else {
-      setViewFilter("all");
-    }
+  const reloadStrategyFromStorage = () => {
+    setStrategy(getSavingsStrategyForMonth(activeMonth, currentUser));
   };
 
-  // Adaptation automatique en temps réel si le nombre d'utilisateurs passe à 1
   useEffect(() => {
-    if (availableUsers.length < 2 && strategy.household?.enabled) {
-      toggleHouseholdMode(false);
-    }
-  }, [availableUsers.length]);
+    const handleHouseholdUpdated = () => {
+      reloadStrategyFromStorage();
+      setViewFilter("all");
+    };
+    window.addEventListener(
+      BUDGET_HOUSEHOLD_UPDATED_EVENT,
+      handleHouseholdUpdated,
+    );
+    return () => {
+      window.removeEventListener(
+        BUDGET_HOUSEHOLD_UPDATED_EVENT,
+        handleHouseholdUpdated,
+      );
+    };
+  }, [activeMonth, currentUser]);
 
-  // Dropdown du sélecteur Mode Solo / Mode Couple
+  // Dropdown du sélecteur de mode (Solo / Couple / Famille)
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const modeMenuRef = useRef<HTMLDivElement>(null);
 
@@ -308,9 +290,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   const [newSubCurrent, setNewSubCurrent] = useState("");
   const [newSubTarget, setNewSubTarget] = useState("");
   const [newSubReturnRate, setNewSubReturnRate] = useState("");
-  const [newSubPersonId, setNewSubPersonId] = useState<
-    "person1" | "person2" | "shared"
-  >("person1");
+  const [newSubPersonId, setNewSubPersonId] = useState<string>("person1");
 
   // Inline sub-item editing state
   const [editingSubItemId, setEditingSubItemId] = useState<string | null>(null);
@@ -319,9 +299,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   const [editSubCurrent, setEditSubCurrent] = useState("");
   const [editSubTarget, setEditSubTarget] = useState("");
   const [editSubReturnRate, setEditSubReturnRate] = useState("");
-  const [editSubPersonId, setEditSubPersonId] = useState<
-    "person1" | "person2" | "shared"
-  >("person1");
+  const [editSubPersonId, setEditSubPersonId] = useState<string>("person1");
 
   // Grouped dossier state (individual accounts like PEA grouped together)
   const [pocketPerson1Amount, setPocketPerson1Amount] = useState("");
@@ -330,6 +308,16 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   const [pocketPerson2Current, setPocketPerson2Current] = useState("");
   const [pocketPerson1Target, setPocketPerson1Target] = useState("");
   const [pocketPerson2Target, setPocketPerson2Target] = useState("");
+  // Montants / capitaux / objectifs par membre (foyers 3+ membres)
+  const [pocketMemberAmounts, setPocketMemberAmounts] = useState<
+    Record<string, string>
+  >({});
+  const [pocketMemberCurrent, setPocketMemberCurrent] = useState<
+    Record<string, string>
+  >({});
+  const [pocketMemberTarget, setPocketMemberTarget] = useState<
+    Record<string, string>
+  >({});
 
   // Accordion expanded state for pocket cards
   const [expandedPockets, setExpandedPockets] = useState<
@@ -433,8 +421,120 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     [p2Color, p2.name, themeVersion],
   );
 
+  const displayMembers: any[] = useMemo(() => {
+    const raw = Array.isArray((householdSummary as any).members)
+      ? (householdSummary as any).members
+      : [];
+    const source = raw.length > 0
+      ? raw
+      : [
+          p1,
+          ...(household.enabled ? [p2] : []),
+        ];
+    return source
+      .filter((member: any) => Boolean(member))
+      .map((member: any, index: number) => ({
+        ...member,
+        personId: member.personId || `person${index + 1}`,
+      }));
+  }, [householdSummary, p1, p2, household.enabled]);
+
+  const memberById = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const member of displayMembers) map[member.personId] = member;
+    const fallback = (householdSummary as any).byId;
+    if (fallback && typeof fallback === "object") {
+      for (const [key, value] of Object.entries(fallback)) {
+        if (!map[key] && value) map[key] = value;
+      }
+    }
+    return map;
+  }, [displayMembers, householdSummary]);
+
+  const memberThemes = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getPersonTheme>> = {};
+    for (const member of displayMembers) {
+      const color = getUserAccentColor(member.name);
+      map[member.personId] = getPersonTheme(color, member.name);
+    }
+    return map;
+  }, [displayMembers, themeVersion]);
+
+  const resolveSplitTarget = (method: string | undefined): string | null =>
+    getSplitTarget(
+      method,
+      displayMembers.map((member) => ({
+        id: member.personId,
+        name: member.name,
+        color: "",
+      })) as any,
+    );
+  const themeForMember = (personId: string) =>
+    memberThemes[personId] || (personId === "person2" ? p2Theme : p1Theme);
+  const memberNameFor = (personId?: string | null) => {
+    if (!personId || personId === "shared") return "Commun";
+    return (
+      memberById[personId]?.name ||
+      displayMembers.find((member) => member.personId === personId)?.name ||
+      personId
+    );
+  };
+  const paidForMember = (breakdown: any, personId: string): number => {
+    if (!breakdown) return 0;
+    if (breakdown.paidByMember?.[personId] != null) {
+      return Number(breakdown.paidByMember[personId]) || 0;
+    }
+    if (personId === "person1") return Number(breakdown.paidByP1) || 0;
+    if (personId === "person2") return Number(breakdown.paidByP2) || 0;
+    return 0;
+  };
+
+  useEffect(() => {
+    if (
+      displayMembers.length > 0 &&
+      !displayMembers.some((member) => member.personId === incomePersonId)
+    ) {
+      setIncomePersonId(displayMembers[0].personId);
+    }
+  }, [displayMembers, incomePersonId]);
+
+  useEffect(() => {
+    if (viewFilter !== "all" && !memberById[viewFilter]) {
+      setViewFilter("all");
+    }
+  }, [viewFilter, memberById]);
+
+  const selectedMember =
+    viewFilter !== "all" ? memberById[viewFilter] || null : null;
+  const isAllView = !household.enabled || !selectedMember;
+  const kpiIncome = isAllView
+    ? householdSummary.totalMonthlyIncome
+    : selectedMember.monthlyIncome;
+  const kpiAllocated = isAllView
+    ? householdSummary.totalAllocatedEur
+    : selectedMember.totalAllocatedEur;
+  const kpiRemaining = isAllView
+    ? householdSummary.totalRemainingEur
+    : selectedMember.remainingEur;
+  const kpiRemainingPercent = isAllView
+    ? householdSummary.remainingPercent
+    : selectedMember.remainingPercent;
+  const kpiSavingsRate = isAllView
+    ? householdSummary.savingsRate
+    : selectedMember.savingsRate;
+  const kpiSavingsAmount = isAllView
+    ? householdSummary.totalSavingsEur
+    : selectedMember.savingsAmountEur;
+  const kpiIncomeRatio = isAllView ? 1 : selectedMember.incomeRatio;
+  const kpiMemberLabel = isAllView ? "" : ` (${selectedMember.name})`;
+  const householdModeLabel =
+    household.mode === "family"
+      ? "Famille"
+      : household.enabled
+        ? "Couple"
+        : "Solo";
+
   const totalMonthlyIncome = householdSummary.totalMonthlyIncome;
-  const totalYearlyIncome = totalMonthlyIncome * 12;
 
   // Donut chart data
   const pieData = useMemo(() => {
@@ -559,7 +659,66 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setTimeout(() => setShowSavedToast(false), 2500);
   };
 
-  // Synchronisation automatique des sous-postes d'un dossier avec la formule (50/50 ou Prorata)
+  const formMembers: any[] =
+    displayMembers.length > 0
+      ? displayMembers
+      : [
+          { personId: "person1", name: p1.name, incomeRatio: p1.incomeRatio },
+          ...(household.enabled
+            ? [{ personId: "person2", name: p2.name, incomeRatio: p2.incomeRatio }]
+            : []),
+        ];
+  const formMemberIds: string[] = formMembers.map((m) => m.personId);
+  const firstMemberId = formMemberIds[0] || "person1";
+
+  const getMemberWeight = (personId: string, method: string): number => {
+    if (method === "50_50") return 1;
+    const member = memberById[personId];
+    if (member && Number.isFinite(Number(member.incomeRatio))) {
+      return Math.max(0, Number(member.incomeRatio));
+    }
+    const fallback = formMembers.find((m) => m.personId === personId);
+    return Math.max(0, Number(fallback?.incomeRatio) || 0);
+  };
+
+  const computeSplitAmountsForMembers = (
+    method: SplitMode,
+    allocType: "percent" | "fixed",
+    allocVal: string,
+  ): Record<string, number> => {
+    const allocNum = parseFloat(String(allocVal).replace(",", ".")) || 0;
+    const totalEur =
+      allocType === "percent"
+        ? (totalMonthlyIncome * allocNum) / 100
+        : allocNum;
+    const result: Record<string, number> = {};
+    for (const id of formMemberIds) result[id] = 0;
+    if (totalEur <= 0) return result;
+    const target = resolveSplitTarget(method);
+    if (target) {
+      if (result[target] != null) result[target] = totalEur;
+      return result;
+    }
+    const weights = formMemberIds.map((id) => getMemberWeight(id, method));
+    const sumWeights = weights.reduce((a, b) => a + b, 0);
+    let allocated = 0;
+    formMemberIds.forEach((id, index) => {
+      if (index === formMemberIds.length - 1) {
+        result[id] = Math.round((totalEur - allocated) * 100) / 100;
+      } else {
+        const share =
+          sumWeights > 0
+            ? weights[index] / sumWeights
+            : 1 / formMemberIds.length;
+        const value = Math.round(totalEur * share * 100) / 100;
+        result[id] = value;
+        allocated += value;
+      }
+    });
+    return result;
+  };
+
+  // Synchronisation automatique des sous-postes d'un dossier avec la formule choisie
   const syncSubItemsToDossierSplit = (
     method: SplitMode,
     allocType: "percent" | "fixed",
@@ -567,44 +726,58 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     currentSubs: PocketSubItem[],
   ): PocketSubItem[] => {
     if (method === "custom" || currentSubs.length === 0) return currentSubs;
+    if (resolveSplitTarget(method)) return currentSubs;
 
-    const allocNum = parseFloat(allocVal.replace(",", ".")) || 0;
-    const totalEur =
-      allocType === "percent"
-        ? (totalMonthlyIncome * allocNum) / 100
-        : allocNum;
-
-    const p1TargetEur =
-      method === "50_50"
-        ? Math.round(totalEur * 0.5 * 100) / 100
-        : Math.round(totalEur * p1.incomeRatio * 100) / 100;
-    const p2TargetEur = Math.round((totalEur - p1TargetEur) * 100) / 100;
-
-    const p1Subs = currentSubs.filter((s) => s.personId === "person1");
-    const p2Subs = currentSubs.filter((s) => s.personId === "person2");
-
-    const p1CurrentSum = p1Subs.reduce((sum, s) => sum + (s.amount || 0), 0);
-    const p2CurrentSum = p2Subs.reduce((sum, s) => sum + (s.amount || 0), 0);
+    const targetsByMember = computeSplitAmountsForMembers(
+      method,
+      allocType,
+      allocVal,
+    );
 
     return currentSubs.map((sub) => {
-      if (sub.personId === "person1") {
-        if (p1Subs.length === 1) {
-          return { ...sub, amount: p1TargetEur };
-        }
-        const ratio =
-          p1CurrentSum > 0 ? sub.amount / p1CurrentSum : 1 / p1Subs.length;
-        return { ...sub, amount: Math.round(p1TargetEur * ratio * 100) / 100 };
-      }
-      if (sub.personId === "person2") {
-        if (p2Subs.length === 1) {
-          return { ...sub, amount: p2TargetEur };
-        }
-        const ratio =
-          p2CurrentSum > 0 ? sub.amount / p2CurrentSum : 1 / p2Subs.length;
-        return { ...sub, amount: Math.round(p2TargetEur * ratio * 100) / 100 };
-      }
-      return sub;
+      const owner = sub.personId;
+      if (!owner || targetsByMember[owner] == null) return sub;
+      const ownerSubs = currentSubs.filter((s) => s.personId === owner);
+      const ownerSum = ownerSubs.reduce((sum, s) => sum + (s.amount || 0), 0);
+      const target = targetsByMember[owner];
+      if (ownerSubs.length === 1) return { ...sub, amount: target };
+      const ratio =
+        ownerSum > 0 ? sub.amount / ownerSum : 1 / ownerSubs.length;
+      return { ...sub, amount: Math.round(target * ratio * 100) / 100 };
     });
+  };
+
+  const syncDossierDraftFromSubItems = (
+    items: PocketSubItem[],
+    method: SplitMode,
+    allocType: "percent" | "fixed",
+    allocVal: string,
+  ): PocketSubItem[] => {
+    const synced = syncSubItemsToDossierSplit(
+      method,
+      allocType,
+      allocVal,
+      items,
+    );
+    setPocketSubItems(synced);
+    if (pocketOwnership === "dossier") {
+      const nextAmounts: Record<string, string> = {};
+      for (const id of formMemberIds) {
+        const sum = synced
+          .filter((s) => s.personId === id)
+          .reduce((total, item) => total + (item.amount || 0), 0);
+        nextAmounts[id] = sum ? sum.toString() : "";
+      }
+      setPocketMemberAmounts((prev) => ({ ...prev, ...nextAmounts }));
+      setPocketPerson1Amount(nextAmounts.person1 || "");
+      setPocketPerson2Amount(nextAmounts.person2 || "");
+      if (method === "custom") {
+        const total = synced.reduce((sum, item) => sum + (item.amount || 0), 0);
+        setPocketAllocType("fixed");
+        setPocketAllocVal(total.toString());
+      }
+    }
+    return synced;
   };
 
   // Handle Pockets
@@ -627,19 +800,22 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setEditingSubItemId(null);
     setEditSubName("");
     setEditSubAmount("");
-    setEditSubPersonId("person1");
+    setEditSubPersonId(firstMemberId);
     setNewSubName("");
     setNewSubAmount("");
     setNewSubCurrent("");
     setNewSubTarget("");
     setNewSubReturnRate("");
-    setNewSubPersonId("person1");
+    setNewSubPersonId(firstMemberId);
     setPocketPerson1Amount("");
     setPocketPerson2Amount("");
     setPocketPerson1Current("");
     setPocketPerson2Current("");
     setPocketPerson1Target("");
     setPocketPerson2Target("");
+    setPocketMemberAmounts({});
+    setPocketMemberCurrent({});
+    setPocketMemberTarget({});
     setIsAddingPocket(true);
   };
 
@@ -688,82 +864,115 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setEditingSubItemId(null);
     setEditSubName("");
     setEditSubAmount("");
-    setEditSubPersonId("person1");
-
+    setEditSubPersonId(firstMemberId);
     setNewSubName("");
     setNewSubAmount("");
     setNewSubCurrent("");
     setNewSubTarget("");
     setNewSubReturnRate("");
-    setNewSubPersonId("person1");
+    setNewSubPersonId(firstMemberId);
 
-    if (
-      ownership === "dossier" &&
-      (splitMethod === "50_50" || splitMethod === "proportional") &&
-      initialSubItems.length > 0
-    ) {
-      const p1T = initialSubItems
-        .filter((s) => s.personId === "person1")
-        .reduce((sum, it) => sum + it.amount, 0);
-      const p2T = initialSubItems
-        .filter((s) => s.personId === "person2")
-        .reduce((sum, it) => sum + it.amount, 0);
-      setPocketPerson1Amount(p1T.toString());
-      setPocketPerson2Amount(p2T.toString());
-    } else {
-      setPocketPerson1Amount(
-        pocket.person1Amount != null ? pocket.person1Amount.toString() : "",
+    const legacyAmounts: Record<string, number | undefined> =
+      pocket.memberAmounts && typeof pocket.memberAmounts === "object"
+        ? pocket.memberAmounts
+        : {};
+    const legacyCurrents: Record<string, number | undefined> =
+      pocket.memberCurrent && typeof pocket.memberCurrent === "object"
+        ? pocket.memberCurrent
+        : {};
+    const legacyTargets: Record<string, number | undefined> =
+      pocket.memberTarget && typeof pocket.memberTarget === "object"
+        ? pocket.memberTarget
+        : {};
+
+    const amountsMap: Record<string, string> = {};
+    const currentsMap: Record<string, string> = {};
+    const targetsMap: Record<string, string> = {};
+    for (const id of formMemberIds) {
+      let amt: number | undefined = legacyAmounts[id];
+      if (amt == null) {
+        if (id === "person1") amt = pocket.person1Amount;
+        if (id === "person2") amt = pocket.person2Amount;
+      }
+      if (amt == null && ownership === "dossier" && initialSubItems.length > 0) {
+        const sum = initialSubItems
+          .filter((s) => s.personId === id)
+          .reduce((total, item) => total + (item.amount || 0), 0);
+        if (sum > 0) amt = sum;
+      }
+      amountsMap[id] = amt != null ? amt.toString() : "";
+      let cur: number | undefined = legacyCurrents[id];
+      if (cur == null) {
+        if (id === "person1") cur = pocket.person1Current;
+        if (id === "person2") cur = pocket.person2Current;
+      }
+      currentsMap[id] = cur != null ? cur.toString() : "";
+      let tgt: number | undefined = legacyTargets[id];
+      if (tgt == null) {
+        if (id === "person1") tgt = pocket.person1Target;
+        if (id === "person2") tgt = pocket.person2Target;
+      }
+      targetsMap[id] = tgt != null ? tgt.toString() : "";
+    }
+
+    if (ownership === "dossier") {
+      const numericAmounts = formMemberIds.map(
+        (id) => parseFloat(amountsMap[id].replace(",", ".")) || 0,
       );
-      setPocketPerson2Amount(
-        pocket.person2Amount != null ? pocket.person2Amount.toString() : "",
-      );
+      const totalAmt = numericAmounts.reduce((a, b) => a + b, 0);
+      const fallbackShare = formMemberIds.length > 0 ? 1 / formMemberIds.length : 1;
+      const hasAnyCurrent = formMemberIds.some((id) => currentsMap[id] !== "");
+      const hasAnyTarget = formMemberIds.some((id) => targetsMap[id] !== "");
+      if (
+        !hasAnyCurrent &&
+        pocket.currentAmount != null &&
+        pocket.currentAmount > 0
+      ) {
+        let allocated = 0;
+        formMemberIds.forEach((id, index) => {
+          const ratio =
+            totalAmt > 0
+              ? numericAmounts[index] / totalAmt
+              : fallbackShare;
+          const value =
+            index === formMemberIds.length - 1
+              ? pocket.currentAmount - allocated
+              : Math.round(pocket.currentAmount * ratio);
+          allocated += value;
+          currentsMap[id] = value.toString();
+        });
+      }
+      if (
+        !hasAnyTarget &&
+        pocket.targetAmount != null &&
+        pocket.targetAmount > 0
+      ) {
+        const targetTotal = pocket.targetAmount || 0;
+        let allocated = 0;
+        formMemberIds.forEach((id, index) => {
+          const ratio =
+            totalAmt > 0
+              ? numericAmounts[index] / totalAmt
+              : fallbackShare;
+          const value =
+            index === formMemberIds.length - 1
+              ? targetTotal - allocated
+              : Math.round(targetTotal * ratio);
+          allocated += value;
+          targetsMap[id] = value.toString();
+        });
+      }
     }
 
-    let p1CurStr =
-      pocket.person1Current != null ? pocket.person1Current.toString() : "";
-    let p2CurStr =
-      pocket.person2Current != null ? pocket.person2Current.toString() : "";
-    if (
-      ownership === "dossier" &&
-      !p1CurStr &&
-      !p2CurStr &&
-      pocket.currentAmount != null &&
-      pocket.currentAmount > 0
-    ) {
-      const p1AmtVal = pocket.person1Amount || 0;
-      const p2AmtVal = pocket.person2Amount || 0;
-      const totalAmt = p1AmtVal + p2AmtVal;
-      const r1 = totalAmt > 0 ? p1AmtVal / totalAmt : 0.5;
-      const c1 = Math.round(pocket.currentAmount * r1);
-      const c2 = pocket.currentAmount - c1;
-      p1CurStr = c1.toString();
-      p2CurStr = c2.toString();
-    }
-    setPocketPerson1Current(p1CurStr);
-    setPocketPerson2Current(p2CurStr);
-
-    let p1TgtStr =
-      pocket.person1Target != null ? pocket.person1Target.toString() : "";
-    let p2TgtStr =
-      pocket.person2Target != null ? pocket.person2Target.toString() : "";
-    if (
-      ownership === "dossier" &&
-      !p1TgtStr &&
-      !p2TgtStr &&
-      pocket.targetAmount != null &&
-      pocket.targetAmount > 0
-    ) {
-      const p1AmtVal = pocket.person1Amount || 0;
-      const p2AmtVal = pocket.person2Amount || 0;
-      const totalAmt = p1AmtVal + p2AmtVal;
-      const r1 = totalAmt > 0 ? p1AmtVal / totalAmt : 0.5;
-      const t1 = Math.round(pocket.targetAmount * r1);
-      const t2 = pocket.targetAmount - t1;
-      p1TgtStr = t1.toString();
-      p2TgtStr = t2.toString();
-    }
-    setPocketPerson1Target(p1TgtStr);
-    setPocketPerson2Target(p2TgtStr);
+    setPocketMemberAmounts(amountsMap);
+    setPocketMemberCurrent(currentsMap);
+    setPocketMemberTarget(targetsMap);
+    setPocketPerson1Amount(amountsMap.person1 || "");
+    setPocketPerson2Amount(amountsMap.person2 || "");
+    setPocketPerson1Current(currentsMap.person1 || "");
+    setPocketPerson2Current(currentsMap.person2 || "");
+    setPocketPerson1Target(targetsMap.person1 || "");
+    setPocketPerson2Target(targetsMap.person2 || "");
     setIsAddingPocket(true);
   };
 
@@ -776,7 +985,10 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       id: "sub-" + Date.now(),
       name: newSubName.trim(),
       amount: amt,
-      personId: pocketOwnership === "dossier" ? newSubPersonId : undefined,
+      personId:
+        pocketOwnership === "dossier"
+          ? newSubPersonId || firstMemberId
+          : undefined,
       currentAmount: newSubCurrent.trim()
         ? parseFloat(newSubCurrent.replace(",", ".")) || 0
         : undefined,
@@ -794,38 +1006,15 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setNewSubTarget("");
     setNewSubReturnRate("");
 
-    if (
-      pocketOwnership === "dossier" &&
-      (pocketSplitMethod === "50_50" || pocketSplitMethod === "proportional")
-    ) {
-      const synced = syncSubItemsToDossierSplit(
+    if (pocketOwnership === "dossier") {
+      syncDossierDraftFromSubItems(
+        updated,
         pocketSplitMethod,
         pocketAllocType,
         pocketAllocVal,
-        updated,
       );
-      setPocketSubItems(synced);
-      const p1T = synced
-        .filter((s) => s.personId === "person1")
-        .reduce((sum, s) => sum + (s.amount || 0), 0);
-      const p2T = synced
-        .filter((s) => s.personId === "person2")
-        .reduce((sum, s) => sum + (s.amount || 0), 0);
-      setPocketPerson1Amount(p1T.toString());
-      setPocketPerson2Amount(p2T.toString());
     } else {
       setPocketSubItems(updated);
-      if (pocketOwnership === "dossier" && pocketSplitMethod === "custom") {
-        const p1T = updated
-          .filter((s) => s.personId === "person1")
-          .reduce((sum, s) => sum + (s.amount || 0), 0);
-        const p2T = updated
-          .filter((s) => s.personId === "person2")
-          .reduce((sum, s) => sum + (s.amount || 0), 0);
-        setPocketPerson1Amount(p1T.toString());
-        setPocketPerson2Amount(p2T.toString());
-        setPocketAllocVal((p1T + p2T).toString());
-      }
     }
   };
 
@@ -834,38 +1023,15 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       setEditingSubItemId(null);
     }
     const updated = pocketSubItems.filter((item) => item.id !== id);
-    if (
-      pocketOwnership === "dossier" &&
-      (pocketSplitMethod === "50_50" || pocketSplitMethod === "proportional")
-    ) {
-      const synced = syncSubItemsToDossierSplit(
+    if (pocketOwnership === "dossier") {
+      syncDossierDraftFromSubItems(
+        updated,
         pocketSplitMethod,
         pocketAllocType,
         pocketAllocVal,
-        updated,
       );
-      setPocketSubItems(synced);
-      const p1T = synced
-        .filter((s) => s.personId === "person1")
-        .reduce((sum, s) => sum + (s.amount || 0), 0);
-      const p2T = synced
-        .filter((s) => s.personId === "person2")
-        .reduce((sum, s) => sum + (s.amount || 0), 0);
-      setPocketPerson1Amount(p1T.toString());
-      setPocketPerson2Amount(p2T.toString());
     } else {
       setPocketSubItems(updated);
-      if (pocketOwnership === "dossier" && pocketSplitMethod === "custom") {
-        const p1T = updated
-          .filter((s) => s.personId === "person1")
-          .reduce((sum, s) => sum + (s.amount || 0), 0);
-        const p2T = updated
-          .filter((s) => s.personId === "person2")
-          .reduce((sum, s) => sum + (s.amount || 0), 0);
-        setPocketPerson1Amount(p1T.toString());
-        setPocketPerson2Amount(p2T.toString());
-        setPocketAllocVal((p1T + p2T).toString());
-      }
     }
   };
 
@@ -882,7 +1048,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setEditSubReturnRate(
       sub.expectedReturnRate != null ? sub.expectedReturnRate.toString() : "",
     );
-    setEditSubPersonId(sub.personId || "person1");
+    setEditSubPersonId(sub.personId || firstMemberId);
   };
 
   const handleCancelEditSubItem = () => {
@@ -892,7 +1058,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     setEditSubCurrent("");
     setEditSubTarget("");
     setEditSubReturnRate("");
-    setEditSubPersonId("person1");
+    setEditSubPersonId(firstMemberId);
   };
 
   const handleSaveEditSubItem = (id: string) => {
@@ -931,60 +1097,35 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               ? parseFloat(editSubReturnRate.replace(",", ".")) || 0
               : undefined,
             personId:
-              pocketOwnership === "dossier" ? editSubPersonId : item.personId,
+              pocketOwnership === "dossier"
+                ? editSubPersonId || firstMemberId
+                : item.personId,
           }
         : item,
     );
 
     setEditingSubItemId(null);
 
-    if (
-      pocketOwnership === "dossier" &&
-      (targetSplitMethod === "50_50" || targetSplitMethod === "proportional")
-    ) {
-      const synced = syncSubItemsToDossierSplit(
-        targetSplitMethod,
-        pocketAllocType,
-        pocketAllocVal,
+    if (pocketOwnership === "dossier") {
+      syncDossierDraftFromSubItems(
         updated,
+        targetSplitMethod,
+        targetSplitMethod === "custom" ? "fixed" : pocketAllocType,
+        pocketAllocVal,
       );
-      setPocketSubItems(synced);
-      const p1T = synced
-        .filter((s) => s.personId === "person1")
-        .reduce((sum, s) => sum + (s.amount || 0), 0);
-      const p2T = synced
-        .filter((s) => s.personId === "person2")
-        .reduce((sum, s) => sum + (s.amount || 0), 0);
-      setPocketPerson1Amount(p1T.toString());
-      setPocketPerson2Amount(p2T.toString());
     } else {
       setPocketSubItems(updated);
-      if (pocketOwnership === "dossier") {
-        const p1T = updated
-          .filter((s) => s.personId === "person1")
-          .reduce((sum, s) => sum + (s.amount || 0), 0);
-        const p2T = updated
-          .filter((s) => s.personId === "person2")
-          .reduce((sum, s) => sum + (s.amount || 0), 0);
-        setPocketPerson1Amount(p1T.toString());
-        setPocketPerson2Amount(p2T.toString());
-        setPocketAllocVal((p1T + p2T).toString());
-      }
     }
   };
 
   const handleSyncPocketAmountFromSubItems = () => {
-    if (pocketOwnership === "dossier" && pocketSplitMethod === "custom") {
-      const p1Total = pocketSubItems
-        .filter((s) => s.personId === "person1")
-        .reduce((sum, it) => sum + (it.amount || 0), 0);
-      const p2Total = pocketSubItems
-        .filter((s) => s.personId === "person2")
-        .reduce((sum, it) => sum + (it.amount || 0), 0);
-      setPocketPerson1Amount(p1Total.toString());
-      setPocketPerson2Amount(p2Total.toString());
-      setPocketAllocType("fixed");
-      setPocketAllocVal((p1Total + p2Total).toString());
+    if (pocketOwnership === "dossier") {
+      syncDossierDraftFromSubItems(
+        pocketSubItems,
+        pocketSplitMethod,
+        pocketAllocType,
+        pocketAllocVal,
+      );
     } else {
       const total = pocketSubItems.reduce(
         (sum, it) => sum + (it.amount || 0),
@@ -998,104 +1139,44 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   const handleSavePocket = (e: React.FormEvent) => {
     e.preventDefault();
     const isDossier = pocketOwnership === "dossier";
-    let p1Amt = parseFloat(pocketPerson1Amount.replace(",", ".")) || 0;
-    let p2Amt = parseFloat(pocketPerson2Amount.replace(",", ".")) || 0;
+    const isShared = pocketOwnership === "shared";
+    const isSharedOrDossier = isShared || isDossier;
+    const parseNum = (value: unknown) =>
+      parseFloat(String(value ?? "").replace(",", ".")) || 0;
+    const parseOpt = (value: unknown) =>
+      String(value ?? "").trim() ? parseNum(value) : undefined;
+    const ids = formMemberIds.length > 0 ? formMemberIds : ["person1"];
 
-    // Si le dossier dispose de sous-comptes, ils font foi et déterminent exactement les parts
-    if (isDossier && pocketSubItems.length > 0) {
-      p1Amt = pocketSubItems
-        .filter((s) => s.personId === "person1")
-        .reduce((sum, it) => sum + (it.amount || 0), 0);
-      p2Amt = pocketSubItems
-        .filter((s) => s.personId === "person2")
-        .reduce((sum, it) => sum + (it.amount || 0), 0);
-    }
+    const amountsByMember: Record<string, number> = {};
+    const currentsByMember: Record<string, number> = {};
+    const targetsByMember: Record<string, number | undefined> = {};
 
-    const p1Cur = parseFloat(pocketPerson1Current.replace(",", ".")) || 0;
-    const p2Cur = parseFloat(pocketPerson2Current.replace(",", ".")) || 0;
-    const p1Tgt = pocketPerson1Target.trim()
-      ? parseFloat(pocketPerson1Target.replace(",", "."))
-      : undefined;
-    const p2Tgt = pocketPerson2Target.trim()
-      ? parseFloat(pocketPerson2Target.replace(",", "."))
-      : undefined;
-
-    let allocNum = parseFloat(pocketAllocVal.replace(",", "."));
-    let allocType = pocketAllocType;
-
-    if (isDossier) {
-      if (pocketSplitMethod === "custom") {
-        if (pocketSubItems.length > 0) {
-          p1Amt = pocketSubItems
-            .filter((s) => s.personId === "person1")
-            .reduce((sum, it) => sum + (it.amount || 0), 0);
-          p2Amt = pocketSubItems
-            .filter((s) => s.personId === "person2")
-            .reduce((sum, it) => sum + (it.amount || 0), 0);
-        }
-        allocNum = p1Amt + p2Amt;
-        allocType = "fixed";
-      } else {
-        const totalEur =
-          allocType === "percent"
-            ? (totalMonthlyIncome * (allocNum || 0)) / 100
-            : allocNum || 0;
-        if (pocketSplitMethod === "50_50") {
-          p1Amt = totalEur * 0.5;
-          p2Amt = totalEur * 0.5;
-        } else {
-          p1Amt = totalEur * p1.incomeRatio;
-          p2Amt = totalEur * p2.incomeRatio;
-        }
+    for (const id of ids) {
+      let amtStr: string | undefined = pocketMemberAmounts[id];
+      if (amtStr == null && id === "person1") amtStr = pocketPerson1Amount;
+      if (amtStr == null && id === "person2") amtStr = pocketPerson2Amount;
+      let amt = parseNum(amtStr);
+      if (isDossier && pocketSubItems.length > 0) {
+        amt = pocketSubItems
+          .filter((s) => s.personId === id)
+          .reduce((sum, it) => sum + (it.amount || 0), 0);
       }
+      amountsByMember[id] = amt;
+
+      let curStr: string | undefined = pocketMemberCurrent[id];
+      if (curStr == null && id === "person1") curStr = pocketPerson1Current;
+      if (curStr == null && id === "person2") curStr = pocketPerson2Current;
+      currentsByMember[id] = parseNum(curStr);
+
+      let tgtStr: string | undefined = pocketMemberTarget[id];
+      if (tgtStr == null && id === "person1") tgtStr = pocketPerson1Target;
+      if (tgtStr == null && id === "person2") tgtStr = pocketPerson2Target;
+      targetsByMember[id] = parseOpt(tgtStr);
     }
 
-    if (!pocketName.trim() || isNaN(allocNum) || allocNum < 0) return;
-
-    let currentNum = parseFloat(pocketCurrent.replace(",", ".")) || 0;
-    if (isDossier && (p1Cur > 0 || p2Cur > 0)) {
-      currentNum = p1Cur + p2Cur;
-    }
-
-    let targetNum = pocketTarget.trim()
-      ? parseFloat(pocketTarget.replace(",", "."))
-      : undefined;
-    if (isDossier && (p1Tgt != null || p2Tgt != null)) {
-      targetNum = (p1Tgt || 0) + (p2Tgt || 0);
-    }
-
-    let finalP1Tgt = isDossier ? p1Tgt : undefined;
-    let finalP2Tgt = isDossier ? p2Tgt : undefined;
-    if (
-      isDossier &&
-      finalP1Tgt == null &&
-      finalP2Tgt == null &&
-      targetNum != null &&
-      targetNum > 0
-    ) {
-      const totalAmt = (p1Amt || 0) + (p2Amt || 0);
-      const r1 = totalAmt > 0 ? (p1Amt || 0) / totalAmt : 0.5;
-      finalP1Tgt = Math.round(targetNum * r1);
-      finalP2Tgt = targetNum - finalP1Tgt;
-    }
-
-    let finalP1Cur = isDossier ? p1Cur : undefined;
-    let finalP2Cur = isDossier ? p2Cur : undefined;
-    if (
-      isDossier &&
-      finalP1Cur == null &&
-      finalP2Cur == null &&
-      currentNum > 0
-    ) {
-      const totalAmt = (p1Amt || 0) + (p2Amt || 0);
-      const r1 = totalAmt > 0 ? (p1Amt || 0) / totalAmt : 0.5;
-      finalP1Cur = Math.round(currentNum * r1);
-      finalP2Cur = currentNum - finalP1Cur;
-    }
-
-    const returnNum = pocketReturnRate.trim()
-      ? parseFloat(pocketReturnRate.replace(",", "."))
-      : undefined;
+    let allocNum = parseNum(pocketAllocVal);
+    let allocType: "percent" | "fixed" = pocketAllocType;
+    const splitTarget = resolveSplitTarget(pocketSplitMethod);
 
     let finalSubItems = pocketSubItems;
     if (
@@ -1111,25 +1192,113 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       );
     }
 
-    if (isDossier && finalSubItems.length > 0) {
-      if (finalP1Cur != null && finalP1Cur > 0) {
-        const p1Sub =
-          finalSubItems.find(
-            (s) =>
-              s.personId === "person1" &&
-              !s.name.toLowerCase().includes("assurance"),
-          ) || finalSubItems.find((s) => s.personId === "person1");
-        if (p1Sub) {
-          p1Sub.currentAmount = finalP1Cur;
+    if (isDossier && pocketSplitMethod === "custom") {
+      if (finalSubItems.length > 0) {
+        for (const id of ids) {
+          amountsByMember[id] = finalSubItems
+            .filter((s) => s.personId === id)
+            .reduce((sum, it) => sum + (it.amount || 0), 0);
         }
       }
-      if (finalP2Cur != null && finalP2Cur > 0) {
-        const p2Sub = finalSubItems.find((s) => s.personId === "person2");
-        if (p2Sub) {
-          p2Sub.currentAmount = finalP2Cur;
-        }
-      }
+      allocNum = ids.reduce((sum, id) => sum + amountsByMember[id], 0);
+      allocType = "fixed";
+    }
 
+    if (isSharedOrDossier) {
+      if (pocketSplitMethod === "custom") {
+        // Montants fixes : conserver les montants saisis ou la somme des sous-postes.
+        if (isShared) {
+          allocNum = ids.reduce((sum, id) => sum + amountsByMember[id], 0);
+        }
+        allocType = "fixed";
+      } else {
+        const totalEur =
+          allocType === "percent"
+            ? (totalMonthlyIncome * (allocNum || 0)) / 100
+            : allocNum || 0;
+        if (splitTarget) {
+          for (const id of ids) {
+            amountsByMember[id] = id === splitTarget ? totalEur : 0;
+          }
+        } else {
+          const split = computeSplitAmountsForMembers(
+            pocketSplitMethod,
+            allocType,
+            pocketAllocVal,
+          );
+          for (const id of ids) {
+            amountsByMember[id] = split[id] ?? 0;
+          }
+        }
+      }
+    }
+
+    if (!pocketName.trim() || isNaN(allocNum) || allocNum < 0) return;
+
+    const distributeValue = (value: number): Record<string, number> => {
+      const result: Record<string, number> = {};
+      if (value <= 0) {
+        for (const id of ids) result[id] = 0;
+        return result;
+      }
+      const weights = ids.map((id) => amountsByMember[id] || 0);
+      const sumWeights = weights.reduce((a, b) => a + b, 0);
+      let allocated = 0;
+      ids.forEach((id, index) => {
+        const share =
+          sumWeights > 0 ? weights[index] / sumWeights : 1 / ids.length;
+        const val =
+          index === ids.length - 1
+            ? value - allocated
+            : Math.round(value * share);
+        allocated += val;
+        result[id] = val;
+      });
+      return result;
+    };
+
+    let currentNum = isDossier
+      ? ids.reduce((sum, id) => sum + currentsByMember[id], 0)
+      : parseNum(pocketCurrent);
+    const hasMemberCurrents = ids.some((id) => currentsByMember[id] > 0);
+    if (isDossier && !hasMemberCurrents && currentNum === 0) {
+      const fallbackCurrent = parseNum(pocketCurrent);
+      if (fallbackCurrent > 0) {
+        currentNum = fallbackCurrent;
+        const distributed = distributeValue(currentNum);
+        for (const id of ids) currentsByMember[id] = distributed[id];
+      }
+    }
+
+    let targetNum: number | undefined;
+    if (isDossier) {
+      const hasTargets = ids.some((id) => targetsByMember[id] != null);
+      targetNum = hasTargets
+        ? ids.reduce((sum, id) => sum + (targetsByMember[id] || 0), 0)
+        : parseOpt(pocketTarget);
+      if (!hasTargets && targetNum != null && targetNum > 0) {
+        const distributed = distributeValue(targetNum);
+        for (const id of ids) targetsByMember[id] = distributed[id];
+      }
+    } else {
+      targetNum = parseOpt(pocketTarget);
+    }
+
+    const returnNum = parseOpt(pocketReturnRate);
+
+    if (isDossier && finalSubItems.length > 0) {
+      for (const id of ids) {
+        const cur = currentsByMember[id];
+        if (cur > 0) {
+          const sub =
+            finalSubItems.find(
+              (s) =>
+                s.personId === id &&
+                !s.name.toLowerCase().includes("assurance"),
+            ) || finalSubItems.find((s) => s.personId === id);
+          if (sub) sub.currentAmount = cur;
+        }
+      }
       currentNum = finalSubItems.reduce(
         (sum, sub) => sum + (Number(sub.currentAmount) || 0),
         0,
@@ -1138,17 +1307,30 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
         (sum, sub) => sum + (Number(sub.targetAmount) || 0),
         0,
       );
-      targetNum = individualTarget > 0 ? individualTarget : undefined;
+      if (individualTarget > 0) targetNum = individualTarget;
     }
+
+    const memberAmounts: Record<string, number> = {};
+    for (const id of ids) memberAmounts[id] = amountsByMember[id] || 0;
+    const memberCurrent: Record<string, number> = {};
+    const memberTarget: Record<string, number> = {};
+    for (const id of ids) {
+      memberCurrent[id] = currentsByMember[id] || 0;
+      if (targetsByMember[id] != null) {
+        memberTarget[id] = targetsByMember[id] as number;
+      }
+    }
+
+    const finalP1Cur = isDossier ? currentsByMember.person1 ?? 0 : undefined;
+    const finalP2Cur = isDossier ? currentsByMember.person2 ?? 0 : undefined;
+    const finalP1Tgt = isDossier ? targetsByMember.person1 : undefined;
+    const finalP2Tgt = isDossier ? targetsByMember.person2 : undefined;
 
     const pocketData: Partial<SavingsPocket> = {
       name: pocketName.trim(),
       category: pocketCategory,
       ownership: pocketOwnership,
-      splitMethod:
-        pocketOwnership === "shared" || pocketOwnership === "dossier"
-          ? pocketSplitMethod
-          : undefined,
+      splitMethod: isSharedOrDossier ? pocketSplitMethod : undefined,
       allocationType: allocType,
       allocationValue: allocNum,
       currentAmount: currentNum,
@@ -1157,8 +1339,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       color: pocketColor,
       notes: pocketNotes.trim(),
       subItems: finalSubItems,
-      person1Amount: isDossier ? p1Amt : undefined,
-      person2Amount: isDossier ? p2Amt : undefined,
+      memberAmounts: isSharedOrDossier ? memberAmounts : undefined,
+      memberCurrent: isDossier ? memberCurrent : undefined,
+      memberTarget: isDossier ? memberTarget : undefined,
+      person1Amount: isDossier ? amountsByMember.person1 ?? 0 : undefined,
+      person2Amount: isDossier ? amountsByMember.person2 ?? 0 : undefined,
       person1Current: finalP1Cur,
       person2Current: finalP2Cur,
       person1Target: finalP1Tgt,
@@ -1197,6 +1382,39 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
     });
   };
 
+  const handleSelectSolo = async () => {
+    setIsModeMenuOpen(false);
+    if (getActiveBudgetHousehold(currentUser)) {
+      if (
+        !window.confirm(
+          "Quitter le foyer Budget & Stratégie ? Vous retrouverez vos données personnelles.",
+        )
+      ) {
+        return;
+      }
+      try {
+        const next = await leaveBudgetHousehold();
+        applyBudgetHouseholdState(currentUser, next);
+        await Promise.all([
+          syncSavingsWithDatabase(currentUser),
+          syncTricountWithDatabase(currentUser),
+        ]);
+        reloadStrategyFromStorage();
+        setViewFilter("all");
+      } catch (error) {
+        console.error("Impossible de quitter le foyer:", error);
+        window.alert("Impossible de quitter le foyer pour le moment.");
+      }
+      return;
+    }
+    const solo = buildSoloHouseholdConfig(
+      currentUser,
+      strategy.household?.splitMode || "proportional",
+    );
+    updateStrategy({ ...strategy, household: solo });
+    setViewFilter("all");
+  };
+
   const handleResetDefault = () => {
     if (
       window.confirm(
@@ -1204,28 +1422,17 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       )
     ) {
       const p1Name = currentUser || "Romain";
-      const partnerName =
-        availablePartners[0] ||
-        availableUsers.find((u) => u.toLowerCase() !== p1Name.toLowerCase()) ||
-        "Sophie";
+      const activeHousehold = getActiveBudgetHousehold(currentUser);
+      const splitMode =
+        strategy.household?.splitMode ??
+        DEFAULT_SAVINGS_STRATEGY.household?.splitMode ??
+        "proportional";
       const resetConfig: SavingsStrategy = {
         ...DEFAULT_SAVINGS_STRATEGY,
-        household: {
-          ...DEFAULT_SAVINGS_STRATEGY.household,
-          splitMode:
-            DEFAULT_SAVINGS_STRATEGY.household?.splitMode ?? "proportional",
-          enabled: availableUsers.length >= 2,
-          person1: {
-            id: "person1",
-            name: p1Name,
-            color: getAccentColorDef(getUserAccentColor(p1Name)).hex,
-          },
-          person2: {
-            id: "person2",
-            name: partnerName,
-            color: getAccentColorDef(getUserAccentColor(partnerName)).hex,
-          },
-        },
+        household:
+          activeHousehold && strategy.household
+            ? strategy.household
+            : buildSoloHouseholdConfig(p1Name, splitMode),
       };
       updateStrategy(resetConfig);
       setSelectedHorizon(resetConfig.horizonYears);
@@ -1249,7 +1456,8 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               Stratégie d'Épargne
             </h1>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
-              <Users size={12} /> Espace Foyer
+              {household.enabled ? <Users size={12} /> : <User size={12} />}
+              {household.enabled ? "Espace Foyer" : "Espace Solo"}
             </span>
             {hasCustomStrategyForMonth(activeMonth, currentUser) ? (
               <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
@@ -1279,27 +1487,21 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             </span>
           )}
 
-          {/* Bouton choix déroulant Mode Solo / Mode Couple (style noir et contour gris) */}
+          {/* Menu de mode : Solo / Couple / Famille + gestion du foyer */}
           <div className="relative" ref={modeMenuRef}>
             <button
               type="button"
               onClick={() => setIsModeMenuOpen(!isModeMenuOpen)}
-              className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#1a1a1a] text-[#f5f5f5]  hover:bg-[#0a0a0a] dark:hover:bg-[#252525] transition shadow-sm flex items-center gap-2"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#111111] text-[#f5f5f5] hover:bg-[#0a0a0a] transition shadow-sm flex items-center gap-2"
             >
-              {strategy.household?.enabled ? (
+              {household.enabled ? (
                 <>
-                  <Users
-                    size={14}
-                    className="text-primary-500 text-[#c8a55e]"
-                  />
-                  <span>Mode Couple</span>
+                  <Users size={14} className="text-[#c8a55e]" />
+                  <span>Mode {householdModeLabel}</span>
                 </>
               ) : (
                 <>
-                  <User
-                    size={14}
-                    className="text-[#555555]"
-                  />
+                  <User size={14} className="text-[#555555]" />
                   <span>Mode Solo</span>
                 </>
               )}
@@ -1312,77 +1514,86 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             </button>
 
             {isModeMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-48 bg-[#111111] dark:bg-[#1a1a1a] border border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] rounded-xl shadow-xl p-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+              <div className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-xl shadow-xl p-1 z-50">
                 <button
                   type="button"
-                  onClick={() => {
-                    toggleHouseholdMode(false);
-                    setIsModeMenuOpen(false);
-                  }}
+                  onClick={() => void handleSelectSolo()}
                   className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg font-medium transition ${
-                    !strategy.household?.enabled
-                      ? "bg-[#1a1a1a] bg-[#161616] text-[#f5f5f5] font-semibold"
+                    !household.enabled
+                      ? "bg-[#161616] text-[#f5f5f5] font-semibold"
                       : "text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <User
-                      size={14}
-                      className={
-                        !strategy.household?.enabled
-                          ? "text-primary-500"
-                          : "text-[#555555]"
-                      }
-                    />
+                    <User size={14} />
                     <span>Mode Solo</span>
                   </div>
-                  {!strategy.household?.enabled && (
-                    <Check size={14} className="text-primary-500" />
+                  {!household.enabled && (
+                    <Check size={14} className="text-[#c8a55e]" />
                   )}
                 </button>
 
                 <button
                   type="button"
-                  disabled={availableUsers.length < 2}
                   onClick={() => {
-                    if (availableUsers.length >= 2) {
-                      toggleHouseholdMode(true);
-                      setIsModeMenuOpen(false);
-                    }
+                    setHouseholdModalMode("couple");
+                    setIsHouseholdModalOpen(true);
+                    setIsModeMenuOpen(false);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg font-medium transition mt-0.5 ${
-                    strategy.household?.enabled
-                      ? "bg-[#1a1a1a] bg-[#161616] text-[#f5f5f5] font-semibold"
-                      : availableUsers.length < 2
-                        ? "opacity-40 cursor-not-allowed text-[#555555]"
-                        : "text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
+                    household.enabled && household.mode !== "family"
+                      ? "bg-[#161616] text-[#f5f5f5] font-semibold"
+                      : "text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
                   }`}
-                  title={
-                    availableUsers.length < 2
-                      ? "Ajoutez un 2ème utilisateur dans le menu de profil pour débloquer le Mode Couple"
-                      : undefined
-                  }
                 >
                   <div className="flex items-center gap-2">
-                    <Users
-                      size={14}
-                      className={
-                        strategy.household?.enabled
-                          ? "text-primary-500"
-                          : "text-[#555555]"
-                      }
-                    />
+                    <Users size={14} />
                     <span>Mode Couple</span>
-                    {availableUsers.length < 2 && (
-                      <span className="text-[10px] px-1 py-0.2 bg-[#1a1a1a] bg-[#1a1a1a] rounded text-[#555555]">
-                        1/2
-                      </span>
-                    )}
+                    <span className="text-[10px] text-[#666666]">2 membres</span>
                   </div>
-                  {strategy.household?.enabled && (
-                    <Check size={14} className="text-primary-500" />
+                  {household.enabled && household.mode !== "family" && (
+                    <Check size={14} className="text-[#c8a55e]" />
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHouseholdModalMode("family");
+                    setIsHouseholdModalOpen(true);
+                    setIsModeMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg font-medium transition mt-0.5 ${
+                    household.enabled && household.mode === "family"
+                      ? "bg-[#161616] text-[#f5f5f5] font-semibold"
+                      : "text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Users size={14} />
+                    <span>Mode Famille</span>
+                    <span className="text-[10px] text-[#666666]">3+ membres</span>
+                  </div>
+                  {household.enabled && household.mode === "family" && (
+                    <Check size={14} className="text-[#c8a55e]" />
+                  )}
+                </button>
+
+                {household.enabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHouseholdModalMode(
+                        household.mode === "family" ? "family" : "couple",
+                      );
+                      setIsHouseholdModalOpen(true);
+                      setIsModeMenuOpen(false);
+                    }}
+                    className="mt-1 w-full border-t border-[rgba(255,255,255,0.06)] px-3 py-2 text-left text-xs font-medium text-[#c8a55e] hover:bg-[rgba(255,255,255,0.04)] rounded-lg"
+                  >
+                    Gérer le foyer (membres, invitations)
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1488,11 +1699,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
         </div>
       </div>
 
-      {/* Centered View Filter Switcher (Simple text with navbar-like active underline) */}
+      {/* Onglets de vue dynamiques par membre du foyer */}
       {household.enabled && (
         <div className="flex justify-center -mt-2 mb-3">
           <nav
-            className="flex items-center space-x-8"
+            className="flex flex-wrap items-center justify-center gap-x-8 gap-y-1"
             aria-label="Onglets de vue"
           >
             <button
@@ -1500,223 +1711,135 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               onClick={() => setViewFilter("all")}
               className={`text-sm py-3 px-1 border-b-2 transition-all ${
                 viewFilter === "all"
-                  ? "text-[#c8a55e] text-[#c8a55e] border-[#c8a55e] font-semibold"
-                  : "text-[#555555] hover:text-[#8a8a8a] text-[#555555] hover:text-[#f5f5f5] border-transparent font-medium"
+                  ? "text-[#c8a55e] border-[#c8a55e] font-semibold"
+                  : "text-[#555555] hover:text-[#f5f5f5] border-transparent font-medium"
               }`}
             >
-              Vue d'ensemble (Couple)
+              Vue d'ensemble ({household.mode === "family" ? "Famille" : "Couple"})
             </button>
 
-            <button
-              type="button"
-              onClick={() => setViewFilter("person1")}
-              style={
-                viewFilter === "person1" ? p1Theme.tabActiveStyle : undefined
-              }
-              className={`text-sm py-3 px-1 border-b-2 transition-all ${
-                viewFilter === "person1"
-                  ? "font-semibold"
-                  : "text-[#555555] hover:text-[#8a8a8a] text-[#555555] hover:text-[#f5f5f5] border-transparent font-medium"
-              }`}
-            >
-              Vue {p1.name}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewFilter("person2")}
-              style={
-                viewFilter === "person2" ? p2Theme.tabActiveStyle : undefined
-              }
-              className={`text-sm py-3 px-1 border-b-2 transition-all ${
-                viewFilter === "person2"
-                  ? "font-semibold"
-                  : "text-[#555555] hover:text-[#8a8a8a] text-[#555555] hover:text-[#f5f5f5] border-transparent font-medium"
-              }`}
-            >
-              Vue {p2.name}
-            </button>
+            {displayMembers.map((member) => {
+              const theme = themeForMember(member.personId);
+              const active = viewFilter === member.personId;
+              return (
+                <button
+                  key={member.personId}
+                  type="button"
+                  onClick={() => setViewFilter(member.personId)}
+                  style={active ? theme.tabActiveStyle : undefined}
+                  className={`text-sm py-3 px-1 border-b-2 transition-all ${
+                    active
+                      ? "font-semibold"
+                      : "text-[#555555] hover:text-[#f5f5f5] border-transparent font-medium"
+                  }`}
+                >
+                  Vue {member.name}
+                </button>
+              );
+            })}
           </nav>
         </div>
       )}
 
-      {/* KPI Cards adapted to view filter */}
+      {/* KPI Cards adaptées au membre sélectionné */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Revenus mensuels */}
         <div className="card p-5 flex flex-col justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
-              ? viewFilter === "all"
+              ? isAllView
                 ? "Revenus Mensuels (Foyer)"
-                : `Revenu Mensuel (${viewFilter === "person1" ? p1.name : p2.name})`
+                : `Revenu Mensuel${kpiMemberLabel}`
               : "Revenus Mensuels"}
           </p>
           <div className="mt-3">
             <p className="text-2xl font-bold text-[#f5f5f5]">
-              {formatEur(
-                !household.enabled || viewFilter === "all"
-                  ? totalMonthlyIncome
-                  : viewFilter === "person1"
-                    ? p1.monthlyIncome
-                    : p2.monthlyIncome,
-              )}
+              {formatEur(kpiIncome)}
             </p>
             <p className="text-xs text-[#555555] mt-1">
-              {!household.enabled || viewFilter === "all"
-                ? `Soit ${formatEur(totalYearlyIncome)} / an`
-                : `Part du foyer : ${(
-                    (viewFilter === "person1"
-                      ? p1.incomeRatio
-                      : p2.incomeRatio) * 100
-                  ).toFixed(1)}%`}
+              {household.enabled && !isAllView
+                ? `Part du foyer : ${(kpiIncomeRatio * 100).toFixed(1)}%`
+                : `Soit ${formatEur(kpiIncome * 12)} / an`}
             </p>
           </div>
         </div>
 
-        {/* Total alloué / payé */}
         <div className="card p-5 flex flex-col justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
-              ? viewFilter === "all"
+              ? isAllView
                 ? "Total Alloué (Foyer)"
-                : `Total Payé (${viewFilter === "person1" ? p1.name : p2.name})`
+                : `Total Payé${kpiMemberLabel}`
               : "Total Alloué"}
           </p>
           <div className="mt-3">
             <p className="text-2xl font-bold text-[#f5f5f5]">
-              {formatEur(
-                viewFilter === "all"
-                  ? householdSummary.totalAllocatedEur
-                  : viewFilter === "person1"
-                    ? p1.totalAllocatedEur
-                    : p2.totalAllocatedEur,
-              )}
+              {formatEur(kpiAllocated)}
             </p>
             <div className="flex items-center gap-2 mt-1">
               <div className="w-full bg-[#2d2d2d] h-2 rounded-full overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
-                    (viewFilter === "all"
-                      ? householdSummary.totalAllocatedEur /
-                        (totalMonthlyIncome || 1)
-                      : (viewFilter === "person1"
-                          ? p1.totalAllocatedEur
-                          : p2.totalAllocatedEur) /
-                        ((viewFilter === "person1"
-                          ? p1.monthlyIncome
-                          : p2.monthlyIncome) || 1)) > 1
+                    kpiIncome > 0 && kpiAllocated / kpiIncome > 1
                       ? "bg-danger-500"
                       : "bg-indigo-600"
                   }`}
                   style={{
                     width: `${Math.min(
                       100,
-                      viewFilter === "all"
-                        ? householdSummary.remainingPercent <= 0
-                          ? 100
-                          : 100 - householdSummary.remainingPercent
-                        : viewFilter === "person1"
-                          ? 100 - p1.remainingPercent
-                          : 100 - p2.remainingPercent,
+                      Math.max(0, 100 - kpiRemainingPercent),
                     )}%`,
                   }}
                 />
               </div>
-              <span className="text-xs font-medium text-[#8a8a8a] min-w-[40px] text-right">
-                {(viewFilter === "all"
-                  ? (householdSummary.totalAllocatedEur /
-                      (totalMonthlyIncome || 1)) *
-                    100
-                  : ((viewFilter === "person1"
-                      ? p1.totalAllocatedEur
-                      : p2.totalAllocatedEur) /
-                      ((viewFilter === "person1"
-                        ? p1.monthlyIncome
-                        : p2.monthlyIncome) || 1)) *
-                    100
-                ).toFixed(1)}
-                %
+              <span className="text-xs font-medium text-[#8a8a8a] min-w-[48px] text-right">
+                {kpiIncome > 0
+                  ? `${((kpiAllocated / kpiIncome) * 100).toFixed(1)}%`
+                  : "—"}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Reste à vivre / libre */}
         <div className="card p-5 flex flex-col justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
-              ? viewFilter === "all"
+              ? isAllView
                 ? "Reste à vivre (Foyer)"
-                : `Reste à vivre (${viewFilter === "person1" ? p1.name : p2.name})`
+                : `Reste à vivre${kpiMemberLabel}`
               : "Reste à vivre"}
           </p>
           <div className="mt-3">
             <p
               className={`text-2xl font-bold ${
-                (viewFilter === "all"
-                  ? householdSummary.totalRemainingEur
-                  : viewFilter === "person1"
-                    ? p1.remainingEur
-                    : p2.remainingEur) >= -0.005
+                kpiRemaining >= -0.005
                   ? "text-emerald-600 dark:text-emerald-400"
                   : "text-rose-600 dark:text-rose-400"
               }`}
             >
-              {formatEur(
-                viewFilter === "all"
-                  ? householdSummary.totalRemainingEur
-                  : viewFilter === "person1"
-                    ? p1.remainingEur
-                    : p2.remainingEur,
-              )}
+              {formatEur(kpiRemaining)}
             </p>
             <p className="text-xs text-[#555555] mt-1">
-              {(viewFilter === "all"
-                ? householdSummary.remainingPercent
-                : viewFilter === "person1"
-                  ? p1.remainingPercent
-                  : p2.remainingPercent) >= -0.005
-                ? `${Math.max(
-                    0,
-                    viewFilter === "all"
-                      ? householdSummary.remainingPercent
-                      : viewFilter === "person1"
-                        ? p1.remainingPercent
-                        : p2.remainingPercent,
-                  ).toFixed(1)}% disponible pour les dépenses perso / imprévus`
+              {kpiRemainingPercent >= -0.005
+                ? `${Math.max(0, kpiRemainingPercent).toFixed(1)}% disponible pour les dépenses perso / imprévus`
                 : "Dépassement de budget"}
             </p>
           </div>
         </div>
 
-        {/* Taux d'épargne réel */}
         <div className="card p-5 flex flex-col justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
-              ? viewFilter === "all"
+              ? isAllView
                 ? "Taux d'Épargne Global"
-                : `Taux d'Épargne (${viewFilter === "person1" ? p1.name : p2.name})`
+                : `Taux d'Épargne${kpiMemberLabel}`
               : "Taux d'Épargne Personnel"}
           </p>
           <div className="mt-3">
             <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">
-              {(viewFilter === "all"
-                ? householdSummary.savingsRate
-                : viewFilter === "person1"
-                  ? p1.savingsRate
-                  : p2.savingsRate
-              ).toFixed(1)}
-              %
+              {kpiSavingsRate.toFixed(1)}%
             </p>
             <p className="text-xs text-[#555555] mt-1">
-              {formatEur(
-                viewFilter === "all"
-                  ? householdSummary.totalSavingsEur
-                  : viewFilter === "person1"
-                    ? p1.savingsAmountEur
-                    : p2.savingsAmountEur,
-              )}{" "}
-              / mois mis de côté
+              {formatEur(kpiSavingsAmount)} / mois mis de côté
             </p>
           </div>
         </div>
@@ -1727,145 +1850,100 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
         <div className="card p-6 space-y-4">
           <div className="border-b border-[rgba(255,255,255,0.06)] pb-3">
             <h3 className="text-base font-bold text-[#f5f5f5]">
-              Tableau d'Équilibre & Répartition du Couple
+              Tableau d'Équilibre & Répartition{" "}
+              {household.mode === "family" ? "de la Famille" : "du Couple"}
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Personne 1 Card */}
-            <div
-              style={p1Theme.cardStyle}
-              className="p-4 rounded-xl border space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-3 h-3 rounded-full"
-                    style={p1Theme.dotStyle}
-                  />
-                  <h4 className="font-bold text-sm text-[#f5f5f5]">
-                    {p1.name}
-                  </h4>
-                </div>
-                <span
-                  style={p1Theme.badgeStyle}
-                  className="text-xs font-semibold px-2 py-0.5 rounded-full"
+          <div
+            className="grid gap-6"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+            }}
+          >
+            {displayMembers.map((member) => {
+              const theme = themeForMember(member.personId);
+              return (
+                <div
+                  key={member.personId}
+                  style={theme.cardStyle}
+                  className="p-4 rounded-xl border space-y-3"
                 >
-                  {(p1.incomeRatio * 100).toFixed(1)}% des revenus
-                </span>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-[#8a8a8a]">
-                  <span>Revenu mensuel :</span>
-                  <strong className="text-[#f5f5f5]">
-                    {formatEur(p1.monthlyIncome)}
-                  </strong>
-                </div>
-                <div className="space-y-0.5">
-                  <div className="flex justify-between text-[#8a8a8a]">
-                    <span>Dépenses fixes :</span>
-                    <strong style={p1Theme.textStyle}>
-                      {formatEur(p1.fixedExpensesEur)}
-                    </strong>
-                  </div>
-                  {(p1.sharedFixedEur > 0 || p1.personalFixedEur > 0) && (
-                    <div className="text-[10px] text-[#6a6a6a] text-right">
-                      dont {formatEur(p1.sharedFixedEur)} communes · {formatEur(p1.personalFixedEur)} perso
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-3 h-3 rounded-full"
+                        style={theme.dotStyle}
+                      />
+                      <h4 className="font-bold text-sm text-[#f5f5f5]">
+                        {member.name}
+                      </h4>
                     </div>
-                  )}
-                </div>
-                <div className="flex justify-between text-[#8a8a8a]">
-                  <span>Investissement :</span>
-                  <strong className="text-[#f5f5f5]">
-                    {formatEur(p1.investmentsEur)}
-                  </strong>
-                </div>
-                <div className="pt-2 border-t border-[rgba(255,255,255,0.06)] flex justify-between font-bold text-sm">
-                  <span className="text-[#f5f5f5]">
-                    Total :
-                  </span>
-                  <span
-                    className={
-                      p1.remainingEur >= -0.005
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
-                    }
-                  >
-                    {formatEur(p1.remainingEur)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Personne 2 Card */}
-            <div
-              style={p2Theme.cardStyle}
-              className="p-4 rounded-xl border space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-3 h-3 rounded-full"
-                    style={p2Theme.dotStyle}
-                  />
-                  <h4 className="font-bold text-sm text-[#f5f5f5]">
-                    {p2.name}
-                  </h4>
-                </div>
-                <span
-                  style={p2Theme.badgeStyle}
-                  className="text-xs font-semibold px-2 py-0.5 rounded-full"
-                >
-                  {(p2.incomeRatio * 100).toFixed(1)}% des revenus
-                </span>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-[#8a8a8a]">
-                  <span>Revenu mensuel :</span>
-                  <strong className="text-[#f5f5f5]">
-                    {formatEur(p2.monthlyIncome)}
-                  </strong>
-                </div>
-                <div className="space-y-0.5">
-                  <div className="flex justify-between text-[#8a8a8a]">
-                    <span>Dépenses fixes :</span>
-                    <strong style={p2Theme.textStyle}>
-                      {formatEur(p2.fixedExpensesEur)}
-                    </strong>
+                    <span
+                      style={theme.badgeStyle}
+                      className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                    >
+                      {(member.incomeRatio * 100).toFixed(1)}% des revenus
+                    </span>
                   </div>
-                  {(p2.sharedFixedEur > 0 || p2.personalFixedEur > 0) && (
-                    <div className="text-[10px] text-[#6a6a6a] text-right">
-                      dont {formatEur(p2.sharedFixedEur)} communes · {formatEur(p2.personalFixedEur)} perso
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between text-[#8a8a8a]">
+                      <span>Revenu mensuel :</span>
+                      <strong className="text-[#f5f5f5]">
+                        {formatEur(member.monthlyIncome)}
+                      </strong>
                     </div>
-                  )}
+                    <div className="space-y-0.5">
+                      <div className="flex justify-between text-[#8a8a8a]">
+                        <span>Dépenses fixes :</span>
+                        <strong style={theme.textStyle}>
+                          {formatEur(member.fixedExpensesEur)}
+                        </strong>
+                      </div>
+                      {(member.sharedFixedEur > 0 ||
+                        member.personalFixedEur > 0) && (
+                        <div className="text-[10px] text-[#6a6a6a] text-right">
+                          dont {formatEur(member.sharedFixedEur)} communes ·{" "}
+                          {formatEur(member.personalFixedEur)} perso
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex justify-between text-[#8a8a8a]">
+                      <span>Investissement :</span>
+                      <strong className="text-[#f5f5f5]">
+                        {formatEur(member.investmentsEur)}
+                      </strong>
+                    </div>
+                    <div className="pt-2 border-t border-[rgba(255,255,255,0.06)] flex justify-between font-bold text-sm">
+                      <span className="text-[#f5f5f5]">Total :</span>
+                      <span
+                        className={
+                          member.remainingEur >= -0.005
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-600 dark:text-rose-400"
+                        }
+                      >
+                        {formatEur(member.remainingEur)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex justify-between text-[#8a8a8a]">
-                  <span>Investissement :</span>
-                  <strong className="text-[#f5f5f5]">
-                    {formatEur(p2.investmentsEur)}
-                  </strong>
-                </div>
-                <div className="pt-2 border-t border-[rgba(255,255,255,0.06)] flex justify-between font-bold text-sm">
-                  <span className="text-[#f5f5f5]">
-                    Total :
-                  </span>
-                  <span
-                    className={
-                      p2.remainingEur >= -0.005
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
-                    }
-                  >
-                    {formatEur(p2.remainingEur)}
-                  </span>
-                </div>
-              </div>
-            </div>
+              );
+            })}
           </div>
         </div>
       )}
+
+      <HouseholdManagerModal
+        open={isHouseholdModalOpen}
+        initialMode={householdModalMode}
+        onClose={() => setIsHouseholdModalOpen(false)}
+        onChanged={() => {
+          reloadStrategyFromStorage();
+          setViewFilter("all");
+        }}
+      />
 
       {/* Main Grid : Incomes & Poches */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -1878,7 +1956,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                   Sources de Revenus
                 </h3>
                 <p className="text-xs text-[#555555]">
-                  Salaires et rentrées d'argent des deux partenaires
+                  Salaires et rentrées d'argent du foyer
                 </p>
               </div>
               <button
@@ -1943,8 +2021,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       }
                       className="input-field text-xs"
                     >
-                      <option value="person1">{p1.name} (Personne 1)</option>
-                      <option value="person2">{p2.name} (Personne 2)</option>
+                      {displayMembers.map((member) => (
+                        <option key={member.personId} value={member.personId}>
+                          {member.name}
+                        </option>
+                      ))}
                       <option value="shared">Revenu commun / partagé</option>
                     </select>
                   </div>
@@ -2012,20 +2093,16 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                     inc.frequency === "yearly" ? inc.amount / 12 : inc.amount;
                   const pid = inc.personId || "person1";
                   const personLabel =
-                    pid === "person1"
-                      ? p1.name
-                      : pid === "person2"
-                        ? p2.name
-                        : "Commun";
+                    pid === "shared"
+                      ? "Commun"
+                      : memberById[pid]?.name || "Commun";
                   const personBadgeStyle =
-                    pid === "person1"
-                      ? p1Theme.badgeStyle
-                      : pid === "person2"
-                        ? p2Theme.badgeStyle
-                        : {
-                            backgroundColor: "rgba(168, 85, 247, 0.15)",
-                            color: "#a855f7",
-                          };
+                    pid === "shared"
+                      ? {
+                          backgroundColor: "rgba(168, 85, 247, 0.15)",
+                          color: "#a855f7",
+                        }
+                      : themeForMember(pid).badgeStyle;
 
                   return (
                     <div
@@ -2217,14 +2294,14 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                         <label className="text-xs font-semibold text-[#f5f5f5] block mb-1">
                           Qui finance cette poche ? *
                         </label>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
                             onClick={() => setPocketOwnership("shared")}
-                            className={`p-2.5 rounded-xl border text-xs font-semibold transition text-center ${
+                            className={`flex-1 min-w-[130px] p-2.5 rounded-xl border text-xs font-semibold transition text-center ${
                               pocketOwnership === "shared"
                                 ? "bg-[#c8a55e] text-white border-primary-600 shadow-sm"
-                                : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
+                                : "bg-[#111111] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] hover:bg-[#1a1a1a]"
                             }`}
                           >
                             Commune (Partagée)
@@ -2236,391 +2313,304 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                               if (
                                 pocketSplitMethod !== "50_50" &&
                                 pocketSplitMethod !== "proportional" &&
-                                pocketSplitMethod !== "custom"
+                                pocketSplitMethod !== "custom" &&
+                                !resolveSplitTarget(pocketSplitMethod)
                               ) {
                                 setPocketSplitMethod("50_50");
                               }
-                              if (
-                                pocketTarget.trim() &&
-                                !pocketPerson1Target &&
-                                !pocketPerson2Target
-                              ) {
-                                const tgt =
-                                  parseFloat(pocketTarget.replace(",", ".")) ||
-                                  0;
-                                if (tgt > 0) {
-                                  const t1 = Math.round(tgt / 2);
-                                  setPocketPerson1Target(t1.toString());
-                                  setPocketPerson2Target((tgt - t1).toString());
-                                }
-                              }
+                              const ids =
+                                formMemberIds.length > 0
+                                  ? formMemberIds
+                                  : ["person1"];
+                              const distribute = (value: number) => {
+                                const result: Record<string, string> = {};
+                                let allocated = 0;
+                                ids.forEach((id, index) => {
+                                  const valuePart =
+                                    index === ids.length - 1
+                                      ? value - allocated
+                                      : Math.round(value / ids.length);
+                                  allocated += valuePart;
+                                  result[id] = valuePart.toString();
+                                });
+                                return result;
+                              };
+                              const hasAnyCurrent = ids.some((id) =>
+                                Boolean(
+                                  pocketMemberCurrent[id] ??
+                                    (id === "person1"
+                                      ? pocketPerson1Current
+                                      : id === "person2"
+                                        ? pocketPerson2Current
+                                        : ""),
+                                ),
+                              );
                               if (
                                 pocketCurrent.trim() &&
-                                !pocketPerson1Current &&
-                                !pocketPerson2Current
+                                !hasAnyCurrent &&
+                                parseFloat(pocketCurrent.replace(",", ".")) >
+                                  0
                               ) {
-                                const cur =
+                                const distributed = distribute(
                                   parseFloat(pocketCurrent.replace(",", ".")) ||
-                                  0;
-                                if (cur > 0) {
-                                  const c1 = Math.round(cur / 2);
-                                  setPocketPerson1Current(c1.toString());
-                                  setPocketPerson2Current(
-                                    (cur - c1).toString(),
-                                  );
-                                }
+                                    0,
+                                );
+                                setPocketMemberCurrent((prev) => ({
+                                  ...prev,
+                                  ...distributed,
+                                }));
+                                setPocketPerson1Current(
+                                  distributed.person1 || "",
+                                );
+                                setPocketPerson2Current(
+                                  distributed.person2 || "",
+                                );
+                              }
+                              const hasAnyTarget = ids.some((id) =>
+                                Boolean(
+                                  pocketMemberTarget[id] ??
+                                    (id === "person1"
+                                      ? pocketPerson1Target
+                                      : id === "person2"
+                                        ? pocketPerson2Target
+                                        : ""),
+                                ),
+                              );
+                              if (
+                                pocketTarget.trim() &&
+                                !hasAnyTarget &&
+                                parseFloat(pocketTarget.replace(",", ".")) > 0
+                              ) {
+                                const distributed = distribute(
+                                  parseFloat(pocketTarget.replace(",", ".")) || 0,
+                                );
+                                setPocketMemberTarget((prev) => ({
+                                  ...prev,
+                                  ...distributed,
+                                }));
+                                setPocketPerson1Target(
+                                  distributed.person1 || "",
+                                );
+                                setPocketPerson2Target(
+                                  distributed.person2 || "",
+                                );
                               }
                             }}
-                            className={`p-2.5 rounded-xl border text-xs font-semibold transition text-center flex items-center justify-center gap-1.5 ${
+                            className={`flex-1 min-w-[160px] p-2.5 rounded-xl border text-xs font-semibold transition text-center flex items-center justify-center gap-1.5 ${
                               pocketOwnership === "dossier"
                                 ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                                : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
+                                : "bg-[#111111] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] hover:bg-[#1a1a1a]"
                             }`}
                           >
                             <Folder size={13} />
                             Dossier (Chacun de son côté)
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setPocketOwnership("person1")}
-                            style={
-                              pocketOwnership === "person1"
-                                ? {
-                                    backgroundColor: p1Theme.hex,
-                                    borderColor: p1Theme.hex,
-                                    color: "#fff",
-                                  }
-                                : undefined
-                            }
-                            className={`p-2.5 rounded-xl border text-xs font-semibold transition text-center ${
-                              pocketOwnership === "person1"
-                                ? "shadow-sm"
-                                : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                            }`}
-                          >
-                            Personnel {p1.name}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPocketOwnership("person2")}
-                            style={
-                              pocketOwnership === "person2"
-                                ? {
-                                    backgroundColor: p2Theme.hex,
-                                    borderColor: p2Theme.hex,
-                                    color: "#fff",
-                                  }
-                                : undefined
-                            }
-                            className={`p-2.5 rounded-xl border text-xs font-semibold transition text-center ${
-                              pocketOwnership === "person2"
-                                ? "shadow-sm"
-                                : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                            }`}
-                          >
-                            Personnel {p2.name}
-                          </button>
+                          {displayMembers.map((member) => {
+                            const theme = themeForMember(member.personId);
+                            const active = pocketOwnership === member.personId;
+                            return (
+                              <button
+                                key={member.personId}
+                                type="button"
+                                onClick={() =>
+                                  setPocketOwnership(member.personId)
+                                }
+                                style={
+                                  active
+                                    ? {
+                                        backgroundColor: theme.hex,
+                                        borderColor: theme.hex,
+                                        color: "#fff",
+                                      }
+                                    : undefined
+                                }
+                                className={`flex-1 min-w-[120px] p-2.5 rounded-xl border text-xs font-semibold transition text-center ${
+                                  active
+                                    ? "shadow-sm"
+                                    : "bg-[#111111] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] hover:bg-[#1a1a1a]"
+                                }`}
+                              >
+                                Personnel {member.name}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 
-                      {/* Mode de répartition 50/50 vs Prorata quand la poche est partagée */}
-                      {pocketOwnership === "shared" && (
-                        <div className="p-3.5 bg-primary-50/60 dark:bg-primary-950/20 rounded-xl border border-primary-200/80 dark:border-primary-900/40 space-y-2.5 animate-fade-in">
-                          <div className="flex items-center justify-between">
-                            <label className="text-xs font-semibold text-[#f5f5f5]  flex items-center gap-1.5">
+                      {/* Mode de répartition (commune ou dossier) : égal, prorata, 100% membre ou montants fixes */}
+                      {(pocketOwnership === "shared" ||
+                        pocketOwnership === "dossier") && (
+                        <div className="p-3.5 bg-primary-50/60 dark:bg-primary-950/20 rounded-xl border border-primary-200/80 dark:border-primary-900/40 space-y-3 animate-fade-in">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="text-xs font-semibold text-[#f5f5f5] flex items-center gap-1.5">
                               <Scale size={14} className="text-primary-500" />
                               Mode de répartition pour cette poche
                             </label>
                             <span className="text-[11px] text-[#555555]">
                               {pocketSplitMethod === "50_50"
-                                ? "Partage égalitaire (50 / 50)"
-                                : "Au prorata des revenus nets"}
+                                ? "Partage égalitaire"
+                                : pocketSplitMethod === "proportional"
+                                  ? "Au prorata des revenus nets"
+                                  : resolveSplitTarget(pocketSplitMethod)
+                                    ? `100 % ${memberNameFor(resolveSplitTarget(pocketSplitMethod) || "")}`
+                                    : "Montants fixes par membre"}
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPocketSplitMethod("50_50")}
-                              className={`p-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                                pocketSplitMethod === "50_50"
-                                  ? "bg-[#c8a55e] text-white border-primary-600 shadow-sm"
-                                  : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                              }`}
-                            >
-                              <Split size={13} />
-                              50 / 50 (Égalité)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPocketSplitMethod("proportional")
-                              }
-                              className={`p-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                                pocketSplitMethod === "proportional"
-                                  ? "bg-[#c8a55e] text-white border-primary-600 shadow-sm"
-                                  : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                              }`}
-                            >
-                              <Scale size={13} />
-                              Au prorata des salaires
-                            </button>
-                          </div>
-
-                          {/* Aperçu dynamique */}
-                          <div className="text-[11px] text-[#8a8a8a] flex items-center justify-between pt-1 border-t border-primary-200/50 dark:border-primary-900/30">
-                            <span>
-                              {p1.name} :{" "}
-                              <strong
-                                style={p1Theme.textStyle}
-                                className="font-semibold"
-                              >
-                                {formatEur(
-                                  pocketSplitMethod === "50_50"
-                                    ? (pocketAllocType === "percent"
-                                        ? (totalMonthlyIncome *
-                                            (parseFloat(pocketAllocVal) || 0)) /
-                                          100
-                                        : parseFloat(pocketAllocVal) || 0) * 0.5
-                                    : (pocketAllocType === "percent"
-                                        ? (totalMonthlyIncome *
-                                            (parseFloat(pocketAllocVal) || 0)) /
-                                          100
-                                        : parseFloat(pocketAllocVal) || 0) *
-                                        p1.incomeRatio,
-                                )}
-                              </strong>{" "}
-                              (
-                              {pocketSplitMethod === "50_50"
-                                ? "50%"
-                                : `${(p1.incomeRatio * 100).toFixed(1)}%`}
-                              )
-                            </span>
-                            <span>
-                              {p2.name} :{" "}
-                              <strong
-                                style={p2Theme.textStyle}
-                                className="font-semibold"
-                              >
-                                {formatEur(
-                                  pocketSplitMethod === "50_50"
-                                    ? (pocketAllocType === "percent"
-                                        ? (totalMonthlyIncome *
-                                            (parseFloat(pocketAllocVal) || 0)) /
-                                          100
-                                        : parseFloat(pocketAllocVal) || 0) * 0.5
-                                    : (pocketAllocType === "percent"
-                                        ? (totalMonthlyIncome *
-                                            (parseFloat(pocketAllocVal) || 0)) /
-                                          100
-                                        : parseFloat(pocketAllocVal) || 0) *
-                                        p2.incomeRatio,
-                                )}
-                              </strong>{" "}
-                              (
-                              {pocketSplitMethod === "50_50"
-                                ? "50%"
-                                : `${(p2.incomeRatio * 100).toFixed(1)}%`}
-                              )
-                            </span>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Mode Dossier : Choix de la répartition */}
-                      {pocketOwnership === "dossier" && (
-                        <div className="p-3.5 bg-indigo-50/70 dark:bg-indigo-950/25 rounded-xl border border-indigo-200/80 dark:border-indigo-900/40 space-y-3 animate-fade-in">
-                          <div>
-                            <label className="text-xs font-semibold text-[#f5f5f5] block mb-1.5">
-                              Répartition du dossier entre {p1.name} et{" "}
-                              {p2.name} *
-                            </label>
-                            <div className="grid grid-cols-3 gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPocketSplitMethod("50_50");
-                                  if (pocketSubItems.length > 0) {
-                                    const synced = syncSubItemsToDossierSplit(
-                                      "50_50",
-                                      pocketAllocType,
-                                      pocketAllocVal,
-                                      pocketSubItems,
-                                    );
-                                    setPocketSubItems(synced);
-                                    const p1Amt = synced
-                                      .filter((s) => s.personId === "person1")
-                                      .reduce((sum, it) => sum + it.amount, 0);
-                                    const p2Amt = synced
-                                      .filter((s) => s.personId === "person2")
-                                      .reduce((sum, it) => sum + it.amount, 0);
-                                    setPocketPerson1Amount(p1Amt.toString());
-                                    setPocketPerson2Amount(p2Amt.toString());
+                          <select
+                            value={pocketSplitMethod}
+                            onChange={(e) => {
+                              const next = e.target.value as SplitMode;
+                              setPocketSplitMethod(next);
+                              if (next === "custom") {
+                                if (pocketOwnership === "dossier") {
+                                  const nextAmounts: Record<string, string> = {};
+                                  for (const id of formMemberIds) {
+                                    const sum = pocketSubItems
+                                      .filter((s) => s.personId === id)
+                                      .reduce((total, it) => total + (it.amount || 0), 0);
+                                    nextAmounts[id] = sum ? sum.toString() : "";
                                   }
-                                }}
-                                className={`p-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-                                  pocketSplitMethod === "50_50"
-                                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                                    : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                                }`}
-                              >
-                                <Users size={13} />
-                                50 / 50
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPocketSplitMethod("proportional");
-                                  if (pocketSubItems.length > 0) {
-                                    const synced = syncSubItemsToDossierSplit(
-                                      "proportional",
-                                      pocketAllocType,
-                                      pocketAllocVal,
-                                      pocketSubItems,
-                                    );
-                                    setPocketSubItems(synced);
-                                    const p1Amt = synced
-                                      .filter((s) => s.personId === "person1")
-                                      .reduce((sum, it) => sum + it.amount, 0);
-                                    const p2Amt = synced
-                                      .filter((s) => s.personId === "person2")
-                                      .reduce((sum, it) => sum + it.amount, 0);
-                                    setPocketPerson1Amount(p1Amt.toString());
-                                    setPocketPerson2Amount(p2Amt.toString());
-                                  }
-                                }}
-                                className={`p-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-                                  pocketSplitMethod === "proportional"
-                                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                                    : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                                }`}
-                              >
-                                <Scale size={13} />
-                                Au prorata
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPocketSplitMethod("custom");
+                                  setPocketMemberAmounts((prev) => ({
+                                    ...prev,
+                                    ...nextAmounts,
+                                  }));
+                                  setPocketPerson1Amount(nextAmounts.person1 || "");
+                                  setPocketPerson2Amount(nextAmounts.person2 || "");
+                                }
+                                if (pocketOwnership === "shared") {
                                   setPocketAllocType("fixed");
-                                  if (
-                                    pocketOwnership === "dossier" &&
-                                    pocketSubItems.length > 0
-                                  ) {
-                                    const p1Amt = pocketSubItems
-                                      .filter((s) => s.personId === "person1")
-                                      .reduce((sum, it) => sum + it.amount, 0);
-                                    const p2Amt = pocketSubItems
-                                      .filter((s) => s.personId === "person2")
-                                      .reduce((sum, it) => sum + it.amount, 0);
-                                    setPocketPerson1Amount(p1Amt.toString());
-                                    setPocketPerson2Amount(p2Amt.toString());
-                                    setPocketAllocVal(
-                                      (p1Amt + p2Amt).toString(),
-                                    );
-                                  }
-                                }}
-                                className={`p-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition ${
-                                  pocketSplitMethod === "custom"
-                                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                                    : "bg-[#111111] bg-[#161616] text-[#8a8a8a] border-[rgba(255,255,255,0.08)] border-[rgba(255,255,255,0.06)] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                                }`}
+                                }
+                              } else if (
+                                pocketOwnership === "dossier" &&
+                                (next === "50_50" || next === "proportional") &&
+                                pocketSubItems.length > 0
+                              ) {
+                                syncDossierDraftFromSubItems(
+                                  pocketSubItems,
+                                  next,
+                                  pocketAllocType,
+                                  pocketAllocVal,
+                                );
+                              }
+                            }}
+                            className="input-field text-xs"
+                          >
+                            <option value="50_50">Part égale entre tous les membres</option>
+                            <option value="proportional">Au prorata des revenus</option>
+                            {displayMembers.map((member) => (
+                              <option
+                                key={member.personId}
+                                value={`100_${member.personId}`}
                               >
-                                <Sliders size={13} />
-                                Personnalisé
-                              </button>
-                            </div>
-                          </div>
+                                100 % {member.name}
+                              </option>
+                            ))}
+                            <option value="custom">
+                              Montants fixes par membre
+                            </option>
+                          </select>
 
-                          {/* Aperçu dynamique si 50_50 */}
-                          {pocketSplitMethod === "50_50" && (
-                            <div className="text-[11px] text-[#8a8a8a] flex items-center justify-between pt-1 border-t border-indigo-200/50 dark:border-indigo-900/30">
-                              <span>
-                                {p1.name} :{" "}
-                                <strong
-                                  style={p1Theme.textStyle}
-                                  className="font-semibold"
-                                >
-                                  {formatEur(
-                                    (pocketAllocType === "percent"
-                                      ? (totalMonthlyIncome *
-                                          (parseFloat(pocketAllocVal) || 0)) /
-                                        100
-                                      : parseFloat(pocketAllocVal) || 0) * 0.5,
-                                  )}
-                                </strong>{" "}
-                                (50%)
-                              </span>
-                              <span>
-                                {p2.name} :{" "}
-                                <strong
-                                  style={p2Theme.textStyle}
-                                  className="font-semibold"
-                                >
-                                  {formatEur(
-                                    (pocketAllocType === "percent"
-                                      ? (totalMonthlyIncome *
-                                          (parseFloat(pocketAllocVal) || 0)) /
-                                        100
-                                      : parseFloat(pocketAllocVal) || 0) * 0.5,
-                                  )}
-                                </strong>{" "}
-                                (50%)
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Aperçu dynamique si proportional */}
-                          {pocketSplitMethod === "proportional" && (
-                            <div className="text-[11px] text-[#8a8a8a] flex items-center justify-between pt-1 border-t border-indigo-200/50 dark:border-indigo-900/30">
-                              <span>
-                                {p1.name} :{" "}
-                                <strong
-                                  style={p1Theme.textStyle}
-                                  className="font-semibold"
-                                >
-                                  {formatEur(
-                                    (pocketAllocType === "percent"
-                                      ? (totalMonthlyIncome *
-                                          (parseFloat(pocketAllocVal) || 0)) /
-                                        100
-                                      : parseFloat(pocketAllocVal) || 0) *
-                                      p1.incomeRatio,
-                                  )}
-                                </strong>{" "}
-                                ({(p1.incomeRatio * 100).toFixed(1)}%)
-                              </span>
-                              <span>
-                                {p2.name} :{" "}
-                                <strong
-                                  style={p2Theme.textStyle}
-                                  className="font-semibold"
-                                >
-                                  {formatEur(
-                                    (pocketAllocType === "percent"
-                                      ? (totalMonthlyIncome *
-                                          (parseFloat(pocketAllocVal) || 0)) /
-                                        100
-                                      : parseFloat(pocketAllocVal) || 0) *
-                                      p2.incomeRatio,
-                                  )}
-                                </strong>{" "}
-                                ({(p2.incomeRatio * 100).toFixed(1)}%)
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Mode personnalisé : géré directement via les sous-sections ci-dessous */}
                           {pocketSplitMethod === "custom" && (
-                            <div className="text-[11px] text-[#555555] flex items-center justify-between pt-1 border-t border-indigo-200/50 dark:border-indigo-900/30">
-                              <span>
-                                Les montants de chacun sont définis directement
-                                dans les sous-sections ci-dessous.
-                              </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              {displayMembers.map((member) => (
+                                <div key={member.personId}>
+                                  <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-1">
+                                    {member.name} (€/mois)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0"
+                                    value={
+                                      pocketMemberAmounts[member.personId] ?? ""
+                                    }
+                                    onChange={(e) => {
+                                      const value = e.target.value;
+                                      const nextMap: Record<string, string> = {
+                                        ...pocketMemberAmounts,
+                                        [member.personId]: value,
+                                      };
+                                      setPocketMemberAmounts(nextMap);
+                                      if (pocketOwnership === "dossier") {
+                                        setPocketPerson1Amount(
+                                          nextMap.person1 || "",
+                                        );
+                                        setPocketPerson2Amount(
+                                          nextMap.person2 || "",
+                                        );
+                                      }
+                                      if (pocketOwnership === "shared") {
+                                        const total = Object.values(
+                                          nextMap,
+                                        ).reduce(
+                                          (sum, val) =>
+                                            sum +
+                                            (parseFloat(
+                                              String(val).replace(",", "."),
+                                            ) || 0),
+                                          0,
+                                        );
+                                        setPocketAllocType("fixed");
+                                        setPocketAllocVal(total.toString());
+                                      }
+                                    }}
+                                    className="input-field text-xs"
+                                  />
+                                </div>
+                              ))}
                             </div>
                           )}
+
+                          {pocketSplitMethod !== "custom" && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] text-[#8a8a8a] pt-1 border-t border-primary-200/50 dark:border-primary-900/30">
+                              {displayMembers.map((member) => {
+                                const split = computeSplitAmountsForMembers(
+                                  pocketSplitMethod,
+                                  pocketAllocType,
+                                  pocketAllocVal,
+                                );
+                                const share =
+                                  totalMonthlyIncome > 0
+                                    ? ((split[member.personId] || 0) /
+                                        (pocketAllocType === "percent"
+                                          ? (totalMonthlyIncome *
+                                              (parseFloat(pocketAllocVal) || 0)) /
+                                              100
+                                          : parseFloat(pocketAllocVal) || 0)) *
+                                      100
+                                    : 0;
+                                return (
+                                  <span
+                                    key={member.personId}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span>{member.name}</span>
+                                    <strong
+                                      style={themeForMember(member.personId).textStyle}
+                                    >
+                                      {formatEur(split[member.personId] || 0)} (
+                                      {Number.isFinite(share)
+                                        ? share.toFixed(1)
+                                        : "0.0"}
+                                      %)
+                                    </strong>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {pocketSplitMethod === "custom" &&
+                            pocketOwnership === "dossier" && (
+                              <p className="text-[11px] text-[#555555]">
+                                Les montants de chacun peuvent aussi être définis
+                                via les sous-comptes ci-dessous.
+                              </p>
+                            )}
                         </div>
                       )}
+
                     </div>
                   )}
 
@@ -2774,8 +2764,8 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       <p className="text-[11px] text-[#555555]">
                         {pocketOwnership === "dossier"
                           ? pocketSplitMethod === "custom"
-                            ? `Ajoutez ici les comptes de chacun (ex : PEA ${p1.name}, PEA ${p2.name}). Ils définissent directement les versements de chacun.`
-                            : `Comptes synchronisés avec la formule choisie (${pocketSplitMethod === "50_50" ? "50/50" : "Prorata"}).`
+                            ? `Ajoutez ici les comptes de chacun (ex : PEA ${displayMembers.map((m) => m.name).join(", ")}). Ils définissent directement les versements de chacun.`
+                            : `Comptes synchronisés avec la formule choisie (${pocketSplitMethod === "50_50" ? "50/50" : pocketSplitMethod === "proportional" ? "Prorata" : "100 % membre"}).`
                           : "Ex : Loyer (670€), Eau (20€), Électricité (80€), Internet (30€)..."}
                       </p>
                     </div>
@@ -2864,17 +2854,18 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                 <select
                                   value={editSubPersonId}
                                   onChange={(e) =>
-                                    setEditSubPersonId(
-                                      e.target.value as
-                                        | "person1"
-                                        | "person2"
-                                        | "shared",
-                                    )
+                                    setEditSubPersonId(e.target.value)
                                   }
-                                  className="px-2 py-1.5 text-xs rounded-md border border-[rgba(255,255,255,0.08)] bg-[#111111] bg-[#161616] text-[#f5f5f5] focus:outline-none focus:ring-2 focus:ring-primary-500"
+                                  className="px-2 py-1.5 text-xs rounded-md border border-[rgba(255,255,255,0.08)] bg-[#111111] text-[#f5f5f5] focus:outline-none focus:ring-2 focus:ring-primary-500"
                                 >
-                                  <option value="person1">{p1.name}</option>
-                                  <option value="person2">{p2.name}</option>
+                                  {displayMembers.map((member) => (
+                                    <option
+                                      key={member.personId}
+                                      value={member.personId}
+                                    >
+                                      {member.name}
+                                    </option>
+                                  ))}
                                 </select>
                               )}
 
@@ -2970,24 +2961,17 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                 sub.personId && (
                                   <span
                                     style={
-                                      sub.personId === "person1"
-                                        ? p1Theme.badgeStyle
-                                        : sub.personId === "person2"
-                                          ? p2Theme.badgeStyle
-                                          : undefined
+                                      memberById[sub.personId]
+                                        ? themeForMember(sub.personId).badgeStyle
+                                        : undefined
                                     }
                                     className={`text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${
-                                      sub.personId !== "person1" &&
-                                      sub.personId !== "person2"
-                                        ? "bg-[#1a1a1a] text-[#8a8a8a] bg-[#1a1a1a] text-[#8a8a8a]"
+                                      !memberById[sub.personId]
+                                        ? "bg-[#1a1a1a] text-[#8a8a8a]"
                                         : ""
                                     }`}
                                   >
-                                    {sub.personId === "person1"
-                                      ? p1.name
-                                      : sub.personId === "person2"
-                                        ? p2.name
-                                        : "Partagé"}
+                                    {memberNameFor(sub.personId)}
                                   </span>
                                 )}
                             </div>
@@ -3080,7 +3064,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       type="text"
                       placeholder={
                         pocketOwnership === "dossier"
-                          ? `Nom (ex: PEA ${p1.name})`
+                          ? `Nom (ex: PEA ${displayMembers[0]?.name || p1.name})`
                           : "Nom du sous-poste (ex: Loyer)"
                       }
                       value={newSubName}
@@ -3127,14 +3111,18 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       <select
                         value={newSubPersonId}
                         onChange={(e) =>
-                          setNewSubPersonId(
-                            e.target.value as "person1" | "person2" | "shared",
-                          )
+                          setNewSubPersonId(e.target.value)
                         }
                         className="input-field text-xs"
                       >
-                        <option value="person1">Pour {p1.name}</option>
-                        <option value="person2">Pour {p2.name}</option>
+                        {displayMembers.map((member) => (
+                          <option
+                            key={member.personId}
+                            value={member.personId}
+                          >
+                            Pour {member.name}
+                          </option>
+                        ))}
                       </select>
                     )}
                     <button
@@ -3154,128 +3142,99 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                     <h5 className="text-xs font-bold text-[#f5f5f5]">
                       Capitaux et Objectifs individuels du Dossier
                     </h5>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* P1 Capital & Target */}
-                      <div
-                        style={p1Theme.cardStyle}
-                        className="p-3 rounded-lg border space-y-2"
-                      >
-                        <span
-                          style={p1Theme.textStyle}
-                          className="text-xs font-bold block"
-                        >
-                          Comptes de {p1.name}
-                        </span>
-                        <div>
-                          <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-0.5">
-                            Capital actuel (€)
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            placeholder="Ex: 8000"
-                            value={pocketPerson1Current}
-                            onChange={(e) => {
-                              setPocketPerson1Current(e.target.value);
-                              const p1Cur =
-                                parseFloat(e.target.value.replace(",", ".")) ||
-                                0;
-                              const p2Cur =
-                                parseFloat(
-                                  pocketPerson2Current.replace(",", "."),
-                                ) || 0;
-                              setPocketCurrent((p1Cur + p2Cur).toString());
-                            }}
-                            className="input-field text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-0.5">
-                            Objectif cible (€)
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            placeholder="Optionnel (ex: 50000)"
-                            value={pocketPerson1Target}
-                            onChange={(e) => {
-                              setPocketPerson1Target(e.target.value);
-                              const p1Tgt =
-                                parseFloat(e.target.value.replace(",", ".")) ||
-                                0;
-                              const p2Tgt =
-                                parseFloat(
-                                  pocketPerson2Target.replace(",", "."),
-                                ) || 0;
-                              setPocketTarget((p1Tgt + p2Tgt).toString());
-                            }}
-                            className="input-field text-xs"
-                          />
-                        </div>
-                      </div>
-
-                      {/* P2 Capital & Target */}
-                      <div
-                        style={p2Theme.cardStyle}
-                        className="p-3 rounded-lg border space-y-2"
-                      >
-                        <span
-                          style={p2Theme.textStyle}
-                          className="text-xs font-bold block"
-                        >
-                          Comptes de {p2.name}
-                        </span>
-                        <div>
-                          <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-0.5">
-                            Capital actuel (€)
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            placeholder="Ex: 5000"
-                            value={pocketPerson2Current}
-                            onChange={(e) => {
-                              setPocketPerson2Current(e.target.value);
-                              const p1Cur =
-                                parseFloat(
-                                  pocketPerson1Current.replace(",", "."),
-                                ) || 0;
-                              const p2Cur =
-                                parseFloat(e.target.value.replace(",", ".")) ||
-                                0;
-                              setPocketCurrent((p1Cur + p2Cur).toString());
-                            }}
-                            className="input-field text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-0.5">
-                            Objectif cible (€)
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            placeholder="Optionnel (ex: 20000)"
-                            value={pocketPerson2Target}
-                            onChange={(e) => {
-                              setPocketPerson2Target(e.target.value);
-                              const p1Tgt =
-                                parseFloat(
-                                  pocketPerson1Target.replace(",", "."),
-                                ) || 0;
-                              const p2Tgt =
-                                parseFloat(e.target.value.replace(",", ".")) ||
-                                0;
-                              setPocketTarget((p1Tgt + p2Tgt).toString());
-                            }}
-                            className="input-field text-xs"
-                          />
-                        </div>
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {displayMembers.map((member) => {
+                        const id = member.personId;
+                        const theme = themeForMember(id);
+                        return (
+                          <div
+                            key={id}
+                            style={theme.cardStyle}
+                            className="p-3 rounded-lg border space-y-2"
+                          >
+                            <span
+                              style={theme.textStyle}
+                              className="text-xs font-bold block"
+                            >
+                              Comptes de {member.name}
+                            </span>
+                            <div>
+                              <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-0.5">
+                                Capital actuel (€)
+                              </label>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                placeholder="Ex: 8000"
+                                value={pocketMemberCurrent[id] ?? ""}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  const next: Record<string, string> = {
+                                    ...pocketMemberCurrent,
+                                    [id]: value,
+                                  };
+                                  setPocketMemberCurrent(next);
+                                  if (id === "person1")
+                                    setPocketPerson1Current(value);
+                                  if (id === "person2")
+                                    setPocketPerson2Current(value);
+                                  const total = formMemberIds.reduce(
+                                    (sum, memberId) =>
+                                      sum +
+                                      (parseFloat(
+                                        String(next[memberId] ?? "").replace(
+                                          ",",
+                                          ".",
+                                        ),
+                                      ) || 0),
+                                    0,
+                                  );
+                                  setPocketCurrent(total.toString());
+                                }}
+                                className="input-field text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] font-semibold text-[#8a8a8a] block mb-0.5">
+                                Objectif cible (€)
+                              </label>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                placeholder="Optionnel (ex: 50000)"
+                                value={pocketMemberTarget[id] ?? ""}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  const next: Record<string, string> = {
+                                    ...pocketMemberTarget,
+                                    [id]: value,
+                                  };
+                                  setPocketMemberTarget(next);
+                                  if (id === "person1")
+                                    setPocketPerson1Target(value);
+                                  if (id === "person2")
+                                    setPocketPerson2Target(value);
+                                  const total = formMemberIds.reduce(
+                                    (sum, memberId) =>
+                                      sum +
+                                      (parseFloat(
+                                        String(next[memberId] ?? "").replace(
+                                          ",",
+                                          ".",
+                                        ),
+                                      ) || 0),
+                                    0,
+                                  );
+                                  setPocketTarget(total.toString());
+                                }}
+                                className="input-field text-xs"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <div className="pt-1">
@@ -3413,7 +3372,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                   household.enabled && ownership === "dossier";
                 const hasDossierTargets =
                   isDossierPocket &&
-                  ((p.person1Target != null && p.person1Target > 0) ||
+                  ((p.memberTarget &&
+                    Object.values(p.memberTarget).some(
+                      (value) => Number(value) > 0,
+                    )) ||
+                    (p.person1Target != null && p.person1Target > 0) ||
                     (p.person2Target != null && p.person2Target > 0));
                 const hasTarget =
                   (p.targetAmount != null && p.targetAmount > 0) ||
@@ -3426,17 +3389,24 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       )
                     : null;
 
-                const p1SubTotal = (p.subItems || [])
-                  .filter((s) => s.personId === "person1")
-                  .reduce((sum, s) => sum + (s.amount || 0), 0);
-                const p2SubTotal = (p.subItems || [])
-                  .filter((s) => s.personId === "person2")
-                  .reduce((sum, s) => sum + (s.amount || 0), 0);
-
+                const subTotalsByMember: Record<string, number> = {};
+                for (const member of displayMembers) {
+                  subTotalsByMember[member.personId] = (p.subItems || [])
+                    .filter((s) => s.personId === member.personId)
+                    .reduce((sum, s) => sum + (s.amount || 0), 0);
+                }
+                const equalShare =
+                  monthlyEur / Math.max(displayMembers.length, 1);
                 const breakdown = pocketBreakdown || {
                   monthlyAmount: monthlyEur,
-                  paidByP1: monthlyEur * 0.5,
-                  paidByP2: monthlyEur * 0.5,
+                  paidByP1: equalShare,
+                  paidByP2: equalShare,
+                  paidByMember: Object.fromEntries(
+                    displayMembers.map((member) => [
+                      member.personId,
+                      equalShare,
+                    ]),
+                  ),
                   ownership: "shared" as PocketOwnership,
                   subItemsTotal: 0,
                 };
@@ -3446,9 +3416,10 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
 
                 // View filter highlights
                 const isDimmed =
+                  !isAllView &&
                   ownership !== "dossier" &&
-                  ((viewFilter === "person1" && ownership === "person2") ||
-                    (viewFilter === "person2" && ownership === "person1"));
+                  ownership !== "shared" &&
+                  ownership !== viewFilter;
 
                 return (
                   <div
@@ -3477,13 +3448,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                             {household.enabled && (
                               <span
                                 style={
-                                  ownership === "person1"
+                                  ownership === "shared"
                                     ? p1Theme.badgeStyle
-                                    : ownership === "person2"
-                                      ? p2Theme.badgeStyle
-                                      : ownership === "shared"
-                                        ? p1Theme.badgeStyle
-                                        : undefined
+                                    : memberById[ownership]
+                                      ? themeForMember(ownership).badgeStyle
+                                      : undefined
                                 }
                                 className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                                   ownership === "dossier"
@@ -3498,7 +3467,9 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                       ? "50/50"
                                       : p.splitMethod === "proportional"
                                         ? "Prorata"
-                                        : "Personnalisé"}
+                                        : resolveSplitTarget(p.splitMethod || "")
+                                          ? `100% ${memberNameFor(resolveSplitTarget(p.splitMethod || ""))}`
+                                          : "Personnalisé"}
                                     )
                                   </span>
                                 ) : ownership === "shared" ? (
@@ -3506,15 +3477,24 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                     <span className="flex items-center gap-1">
                                       <Split size={11} /> 50/50
                                     </span>
-                                  ) : (
+                                  ) : p.splitMethod === "proportional" ? (
                                     <span className="flex items-center gap-1">
                                       <Scale size={11} /> Prorata
                                     </span>
+                                  ) : resolveSplitTarget(p.splitMethod || "") ? (
+                                    <span className="flex items-center gap-1">
+                                      <Scale size={11} /> 100%{" "}
+                                      {memberNameFor(
+                                        resolveSplitTarget(p.splitMethod || ""),
+                                      )}
+                                    </span>
+                                  ) : (
+                                    <span className="flex items-center gap-1">
+                                      <Sliders size={11} /> Montants fixes
+                                    </span>
                                   )
                                 ) : (
-                                  `Personnel ${
-                                    ownership === "person1" ? p1.name : p2.name
-                                  }`
+                                  `Personnel ${memberNameFor(ownership)}`
                                 )}
                               </span>
                             )}
@@ -3547,87 +3527,99 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                           >
                             {percentVal.toFixed(1)}% des revenus
                           </p>
-                          {/* Details by person if shared */}
+                          {/* Détail par membre pour les poches communes */}
                           {household.enabled && ownership === "shared" && (
                             <p className="text-[11px] text-[#555555] mt-0.5">
-                              {viewFilter === "person1" ? (
-                                <strong style={p1Theme.textStyle}>
-                                  Votre part : {formatEur(breakdown.paidByP1)} /
-                                  mois
-                                </strong>
-                              ) : viewFilter === "person2" ? (
-                                <strong style={p2Theme.textStyle}>
-                                  Votre part : {formatEur(breakdown.paidByP2)} /
-                                  mois
+                              {!isAllView && selectedMember ? (
+                                <strong
+                                  style={themeForMember(selectedMember.personId).textStyle}
+                                >
+                                  Votre part :{" "}
+                                  {formatEur(
+                                    paidForMember(
+                                      breakdown,
+                                      selectedMember.personId,
+                                    ),
+                                  )}{" "}
+                                  / mois
                                 </strong>
                               ) : (
-                                <>
-                                  <span
-                                    style={p1Theme.textStyle}
-                                    className="font-medium"
-                                  >
-                                    {p1.name}: {formatEur(breakdown.paidByP1)}
-                                  </span>{" "}
-                                  •{" "}
-                                  <span
-                                    style={p2Theme.textStyle}
-                                    className="font-medium"
-                                  >
-                                    {p2.name}: {formatEur(breakdown.paidByP2)}
+                                displayMembers.map((member, index) => (
+                                  <span key={member.personId}>
+                                    {index > 0 && " • "}
+                                    <span
+                                      style={
+                                        themeForMember(member.personId).textStyle
+                                      }
+                                      className="font-medium"
+                                    >
+                                      {member.name}:{" "}
+                                      {formatEur(
+                                        paidForMember(
+                                          breakdown,
+                                          member.personId,
+                                        ),
+                                      )}
+                                    </span>
                                   </span>
-                                </>
+                                ))
                               )}
                             </p>
                           )}
-                          {/* Details by person if dossier */}
+                          {/* Détail par membre pour les dossiers */}
                           {household.enabled && ownership === "dossier" && (
                             <p className="text-[11px] text-[#555555] mt-0.5">
-                              {viewFilter === "person1" ? (
-                                <strong style={p1Theme.textStyle}>
+                              {!isAllView && selectedMember ? (
+                                <strong
+                                  style={themeForMember(selectedMember.personId).textStyle}
+                                >
                                   Votre part :{" "}
                                   {formatEur(
-                                    householdSummary.pocketBreakdowns[p.id]
-                                      ?.paidByP1 ??
-                                      (p.person1Amount || 0),
-                                  )}{" "}
-                                  / mois
-                                </strong>
-                              ) : viewFilter === "person2" ? (
-                                <strong style={p2Theme.textStyle}>
-                                  Votre part :{" "}
-                                  {formatEur(
-                                    householdSummary.pocketBreakdowns[p.id]
-                                      ?.paidByP2 ??
-                                      (p.person2Amount || 0),
+                                    paidForMember(
+                                      breakdown,
+                                      selectedMember.personId,
+                                    ) ||
+                                      p.memberAmounts?.[
+                                        selectedMember.personId
+                                      ] ||
+                                      (selectedMember.personId === "person1"
+                                        ? p.person1Amount
+                                        : selectedMember.personId === "person2"
+                                          ? p.person2Amount
+                                          : 0) ||
+                                      0,
                                   )}{" "}
                                   / mois
                                 </strong>
                               ) : (
-                                <>
-                                  <span
-                                    style={p1Theme.textStyle}
-                                    className="font-medium"
-                                  >
-                                    {p1.name}:{" "}
-                                    {formatEur(
-                                      householdSummary.pocketBreakdowns[p.id]
-                                        ?.paidByP1 ??
-                                        (p.person1Amount || 0),
-                                    )}
-                                  </span>{" "}
-                                  •{" "}
-                                  <span
-                                    style={p2Theme.textStyle}
-                                    className="font-medium"
-                                  >
-                                    {p2.name}:{" "}
-                                    {formatEur(
-                                      householdSummary.pocketBreakdowns[p.id]
-                                        ?.paidByP2 ??
-                                        (p.person2Amount || 0),
-                                    )}
+                                displayMembers.map((member, index) => (
+                                  <span key={member.personId}>
+                                    {index > 0 && " • "}
+                                    <span
+                                      style={
+                                        themeForMember(member.personId).textStyle
+                                      }
+                                      className="font-medium"
+                                    >
+                                      {member.name}:{" "}
+                                      {formatEur(
+                                        paidForMember(
+                                          breakdown,
+                                          member.personId,
+                                        ) ||
+                                          p.memberAmounts?.[
+                                            member.personId
+                                          ] ||
+                                          (member.personId === "person1"
+                                            ? p.person1Amount
+                                            : member.personId === "person2"
+                                              ? p.person2Amount
+                                              : 0) ||
+                                          0,
+                                      )}
+                                    </span>
                                   </span>
-                                </>
+                                ))
                               )}
                             </p>
                           )}
@@ -3680,65 +3672,41 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                             {/* Barres pour les sous-sections : 2 barres distinctes pour les dossiers */}
                             {ownership === "dossier" ? (
                               <div className="space-y-1.5">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                  <div>
-                                    <div
-                                      className="flex justify-between text-[11px] mb-0.5 font-medium"
-                                      style={p1Theme.textStyle}
-                                    >
-                                      <span>
-                                        {p1.name} : {formatEur(p1SubTotal)} /
-                                        mois
-                                      </span>
-                                      <span>
-                                        {monthlyEur > 0
-                                          ? (
-                                              (p1SubTotal / monthlyEur) *
-                                              100
-                                            ).toFixed(0)
-                                          : 0}
-                                        %
-                                      </span>
-                                    </div>
-                                    <div className="h-1.5 w-full bg-[#2d2d2d] rounded-full overflow-hidden">
-                                      <div
-                                        className="h-full rounded-full transition-all duration-300"
-                                        style={{
-                                          ...p1Theme.barStyle,
-                                          width: `${monthlyEur > 0 ? Math.min(100, (p1SubTotal / monthlyEur) * 100) : 0}%`,
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <div
-                                      className="flex justify-between text-[11px] mb-0.5 font-medium"
-                                      style={p2Theme.textStyle}
-                                    >
-                                      <span>
-                                        {p2.name} : {formatEur(p2SubTotal)} /
-                                        mois
-                                      </span>
-                                      <span>
-                                        {monthlyEur > 0
-                                          ? (
-                                              (p2SubTotal / monthlyEur) *
-                                              100
-                                            ).toFixed(0)
-                                          : 0}
-                                        %
-                                      </span>
-                                    </div>
-                                    <div className="h-1.5 w-full bg-[#2d2d2d] rounded-full overflow-hidden">
-                                      <div
-                                        className="h-full rounded-full transition-all duration-300"
-                                        style={{
-                                          ...p2Theme.barStyle,
-                                          width: `${monthlyEur > 0 ? Math.min(100, (p2SubTotal / monthlyEur) * 100) : 0}%`,
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                                  {displayMembers.map((member) => {
+                                    const total = subTotalsByMember[member.personId] || 0;
+                                    const theme = themeForMember(member.personId);
+                                    return (
+                                      <div key={member.personId}>
+                                        <div
+                                          className="flex justify-between text-[11px] mb-0.5 font-medium"
+                                          style={theme.textStyle}
+                                        >
+                                          <span>
+                                            {member.name} : {formatEur(total)} /
+                                            mois
+                                          </span>
+                                          <span>
+                                            {monthlyEur > 0
+                                              ? ((total / monthlyEur) * 100).toFixed(
+                                                  0,
+                                                )
+                                              : 0}
+                                            %
+                                          </span>
+                                        </div>
+                                        <div className="h-1.5 w-full bg-[#2d2d2d] rounded-full overflow-hidden">
+                                          <div
+                                            className="h-full rounded-full transition-all duration-300"
+                                            style={{
+                                              ...theme.barStyle,
+                                              width: `${monthlyEur > 0 ? Math.min(100, (total / monthlyEur) * 100) : 0}%`,
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               </div>
                             ) : (
@@ -3792,53 +3760,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                 const dotColor =
                                   subColors[sIdx % subColors.length];
 
-                                // Split calculation for this sub-item
-                                const pocketSplitMode: SplitMode =
-                                  p.splitMethod ||
-                                  household.splitMode ||
-                                  "proportional";
-                                const pocketSplitRatioP1 =
-                                  pocketSplitMode === "50_50"
-                                    ? 0.5
-                                    : householdSummary.splitRatioP1;
-                                const pocketSplitRatioP2 =
-                                  pocketSplitMode === "50_50"
-                                    ? 0.5
-                                    : householdSummary.splitRatioP2;
 
-                                const p1Sub =
-                                  ownership === "dossier"
-                                    ? sub.personId === "person1"
-                                      ? sub.amount
-                                      : sub.personId === "person2"
-                                        ? 0
-                                        : sub.amount * pocketSplitRatioP1
-                                    : ownership === "person1"
-                                      ? sub.amount
-                                      : ownership === "person2"
-                                        ? 0
-                                        : sub.personId === "person1"
-                                          ? sub.amount
-                                          : sub.personId === "person2"
-                                            ? 0
-                                            : sub.amount * pocketSplitRatioP1;
-
-                                const p2Sub =
-                                  ownership === "dossier"
-                                    ? sub.personId === "person2"
-                                      ? sub.amount
-                                      : sub.personId === "person1"
-                                        ? 0
-                                        : sub.amount * pocketSplitRatioP2
-                                    : ownership === "person2"
-                                      ? sub.amount
-                                      : ownership === "person1"
-                                        ? 0
-                                        : sub.personId === "person2"
-                                          ? sub.amount
-                                          : sub.personId === "person1"
-                                            ? 0
-                                            : sub.amount * pocketSplitRatioP2;
 
                                 return (
                                   <div
@@ -3857,22 +3779,18 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                         sub.personId && (
                                           <span
                                             style={
-                                              sub.personId === "person1"
-                                                ? p1Theme.badgeStyle
-                                                : sub.personId === "person2"
-                                                  ? p2Theme.badgeStyle
-                                                  : undefined
+                                              memberById[sub.personId]
+                                                ? themeForMember(sub.personId)
+                                                    .badgeStyle
+                                                : undefined
                                             }
                                             className={`text-[9px] px-1.5 py-0.5 rounded font-semibold ${
-                                              sub.personId !== "person1" &&
-                                              sub.personId !== "person2"
-                                                ? "bg-[#1a1a1a] text-[#8a8a8a] bg-[#161616] text-[#555555]"
+                                              !memberById[sub.personId]
+                                                ? "bg-[#1a1a1a] text-[#8a8a8a]"
                                                 : ""
                                             }`}
                                           >
-                                            {sub.personId === "person1"
-                                              ? p1.name
-                                              : p2.name}
+                                            {memberNameFor(sub.personId)}
                                           </span>
                                         )}
                                     </div>
@@ -3886,10 +3804,8 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                           ownership === "shared" && (
                                             <>
                                               {" "}
-                                              • {p1.name.slice(0, 3)}:{" "}
-                                              {formatEur(p1Sub)} /{" "}
-                                              {p2.name.slice(0, 3)}:{" "}
-                                              {formatEur(p2Sub)}
+                                              • Réparti entre{" "}
+                                              {displayMembers.length} membres
                                             </>
                                           )}
                                       </span>
@@ -3921,117 +3837,72 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                     {/* Progression si objectif cible défini */}
                     {hasTarget && (
                       <div className="mt-3 pt-3 border-t border-[rgba(255,255,255,0.06)]">
-                        {isDossierPocket &&
-                        (p.person1Target || p.person2Target) ? (
-                          /* Pour les dossiers : 2 barres individuelles au lieu d'une barre commune */
+                        {isDossierPocket && hasDossierTargets ? (
+                          /* Pour les dossiers : une barre individuelle par membre */
                           <div className="space-y-2.5">
-                            {/* Barre Personne 1 */}
-                            {(!viewFilter ||
-                              viewFilter === "all" ||
-                              viewFilter === "person1") &&
-                            p.person1Target != null &&
-                            p.person1Target > 0 ? (
-                              <div>
-                                <div className="flex items-center justify-between text-xs mb-1">
-                                  <div className="flex items-center gap-1.5">
+                            {displayMembers.map((member) => {
+                              const id = member.personId;
+                              const target =
+                                p.memberTarget?.[id] ??
+                                (id === "person1"
+                                  ? p.person1Target
+                                  : id === "person2"
+                                    ? p.person2Target
+                                    : undefined);
+                              const current =
+                                p.memberCurrent?.[id] ??
+                                (id === "person1"
+                                  ? p.person1Current
+                                  : id === "person2"
+                                    ? p.person2Current
+                                    : 0) ??
+                                0;
+                              if (!target || target <= 0) return null;
+                              if (!isAllView && viewFilter !== id) return null;
+                              const theme = themeForMember(id);
+                              const pct = Math.min(
+                                100,
+                                ((Number(current) || 0) / target) * 100,
+                              );
+                              return (
+                                <div key={id}>
+                                  <div className="flex items-center justify-between text-xs mb-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className="w-2 h-2 rounded-full"
+                                        style={theme.dotStyle}
+                                      />
+                                      <span
+                                        className="font-semibold"
+                                        style={theme.textStyle}
+                                      >
+                                        {member.name}
+                                      </span>
+                                      <span className="text-[#555555] text-[11px]">
+                                        (Actuel :{" "}
+                                        {formatEur(Number(current) || 0)} /
+                                        Objectif : {formatEur(target)})
+                                      </span>
+                                    </div>
                                     <span
-                                      className="w-2 h-2 rounded-full"
-                                      style={p1Theme.dotStyle}
-                                    />
-                                    <span
-                                      className="font-semibold"
-                                      style={p1Theme.textStyle}
+                                      className="font-bold"
+                                      style={theme.textStyle}
                                     >
-                                      {p1.name}
-                                    </span>
-                                    <span className="text-[#555555] text-[11px]">
-                                      (Actuel :{" "}
-                                      {formatEur(p.person1Current || 0)} /
-                                      Objectif : {formatEur(p.person1Target)})
+                                      {pct.toFixed(1)}%
                                     </span>
                                   </div>
-                                  <span
-                                    className="font-bold"
-                                    style={p1Theme.textStyle}
-                                  >
-                                    {(
-                                      ((p.person1Current || 0) /
-                                        p.person1Target) *
-                                      100
-                                    ).toFixed(1)}
-                                    %
-                                  </span>
-                                </div>
-                                <div className="w-full bg-[#2d2d2d] h-2 rounded-full overflow-hidden">
-                                  <div
-                                    className="h-full rounded-full transition-all duration-300"
-                                    style={{
-                                      ...p1Theme.barStyle,
-                                      width: `${Math.min(
-                                        100,
-                                        ((p.person1Current || 0) /
-                                          p.person1Target) *
-                                          100,
-                                      )}%`,
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            ) : null}
-
-                            {/* Barre Personne 2 */}
-                            {(!viewFilter ||
-                              viewFilter === "all" ||
-                              viewFilter === "person2") &&
-                            p.person2Target != null &&
-                            p.person2Target > 0 ? (
-                              <div>
-                                <div className="flex items-center justify-between text-xs mb-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span
-                                      className="w-2 h-2 rounded-full"
-                                      style={p2Theme.dotStyle}
+                                  <div className="w-full bg-[#2d2d2d] h-2 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full transition-all duration-300"
+                                      style={{
+                                        ...theme.barStyle,
+                                        width: `${pct}%`,
+                                      }}
                                     />
-                                    <span
-                                      className="font-semibold"
-                                      style={p2Theme.textStyle}
-                                    >
-                                      {p2.name}
-                                    </span>
-                                    <span className="text-[#555555] text-[11px]">
-                                      (Actuel :{" "}
-                                      {formatEur(p.person2Current || 0)} /
-                                      Objectif : {formatEur(p.person2Target)})
-                                    </span>
                                   </div>
-                                  <span
-                                    className="font-bold"
-                                    style={p2Theme.textStyle}
-                                  >
-                                    {(
-                                      ((p.person2Current || 0) /
-                                        p.person2Target) *
-                                      100
-                                    ).toFixed(1)}
-                                    %
-                                  </span>
                                 </div>
-                                <div className="w-full bg-[#2d2d2d] h-2 rounded-full overflow-hidden">
-                                  <div
-                                    className="h-full rounded-full transition-all duration-300"
-                                    style={{
-                                      ...p2Theme.barStyle,
-                                      width: `${Math.min(
-                                        100,
-                                        ((p.person2Current || 0) /
-                                          p.person2Target) *
-                                          100,
-                                      )}%`,
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            ) : null}
+                              );
+                            })}
                           </div>
                         ) : (
                           /* Barre commune standard pour les poches partagées ou solo */
@@ -4230,22 +4101,13 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                 if (viewFilter === "person2") {
                   return (g.dossierDetails?.person2.targetAmount || 0) > 0;
                 }
+                return true;
               }
-              if (viewFilter === "person1") {
-                return (
-                  g.personId === "person1" ||
-                  g.personId === "shared" ||
-                  !g.personId
-                );
-              }
-              if (viewFilter === "person2") {
-                return (
-                  g.personId === "person2" ||
-                  g.personId === "shared" ||
-                  !g.personId
-                );
-              }
-              return true;
+              return (
+                g.personId === viewFilter ||
+                g.personId === "shared" ||
+                !g.personId
+              );
             });
 
             if (visibleGoals.length === 0) return null;
@@ -4286,7 +4148,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                   {g.pocketName}
                                 </h4>
                                 <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 flex-shrink-0">
-                                  Dossier ({p1.name} & {p2.name})
+                                  Dossier ({displayMembers.map((member) => member.name).join(" & ")})
                                 </span>
                                 {g.expectedReturnRate > 0 && (
                                   <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 flex-shrink-0">
@@ -4555,19 +4417,15 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                               {household.enabled && g.personId && (
                                 <span
                                   style={
-                                    g.personId === "person1"
+                                    g.personId === "shared"
                                       ? p1Theme.badgeStyle
-                                      : g.personId === "person2"
-                                        ? p2Theme.badgeStyle
-                                        : p1Theme.badgeStyle
+                                      : themeForMember(g.personId).badgeStyle
                                   }
                                   className="text-[10px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0"
                                 >
-                                  {g.personId === "person1"
-                                    ? p1.name
-                                    : g.personId === "person2"
-                                      ? p2.name
-                                      : "Commun"}
+                                  {g.personId === "shared"
+                                    ? "Commun"
+                                    : memberNameFor(g.personId)}
                                 </span>
                               )}
                             </div>

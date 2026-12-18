@@ -197,6 +197,10 @@ describe("migrateur de schéma", () => {
         "ac59439eda4655efcefe83ad887d6dde7c4a410fa7120c7ef520d46fdc4bbef2",
       "006_drop_tricount_groups.cjs":
         "e711f7e8bdf5645ef138e4df85d2bdeafe5a7197e65636d38a970486a443266a",
+      "007_budget_households.cjs":
+        "ef0d48084c5ff30e8d06b877e9d2377fa048fcdaa5395efccfbc2ba24727fafd",
+      "008_legacy_couple_household.cjs":
+        "d4544f9e96791310515c387459582500c6537f6f255e735185d42a3b50a69bb1",
     };
     for (const [file, expected] of Object.entries(expectedChecksums)) {
       const checksum = crypto
@@ -216,12 +220,14 @@ describe("migrateur de schéma", () => {
       const migrations = listMigrations();
       const migration5 = migrations.find((m) => m.version === 5)!;
       const migration6 = migrations.find((m) => m.version === 6)!;
+      const migration7 = migrations.find((m) => m.version === 7)!;
+      const migration8 = migrations.find((m) => m.version === 8)!;
       const legacyChecksum =
         "cc13ef77bcf34e9c542c124d6a3aef2c0861e39a21241b39daf239a761fc4889";
       // Simule une base en version 5 migrée avant la publication du fichier
       // 005 : tables recréées, table des revenus absente, ancienne empreinte
       // enregistrée et données métier existantes à préserver.
-      db.prepare("DELETE FROM schema_migrations WHERE version = 6").run();
+      db.prepare("DELETE FROM schema_migrations WHERE version >= 6").run();
       require("../server/db/migrations/005_sharing_tricount_groups.cjs").up(db);
       db.prepare(
         `INSERT INTO accounts
@@ -237,14 +243,20 @@ describe("migrateur de schéma", () => {
       const result = runMigrations(db);
       expect(result.repairedVersions).toEqual([5]);
       expect(result.repaired).toBe(1);
-      expect(result.appliedVersions).toEqual([6]);
-      expect(result.applied).toBe(1);
+      expect(result.appliedVersions).toEqual([6, 7, 8]);
+      expect(result.applied).toBe(3);
       const appliedRows = getAppliedMigrations(db);
       expect(appliedRows.find((item) => item.version === 5)?.checksum).toBe(
         migration5.checksum,
       );
       expect(appliedRows.find((item) => item.version === 6)?.checksum).toBe(
         migration6.checksum,
+      );
+      expect(appliedRows.find((item) => item.version === 7)?.checksum).toBe(
+        migration7.checksum,
+      );
+      expect(appliedRows.find((item) => item.version === 8)?.checksum).toBe(
+        migration8.checksum,
       );
       expect(
         db
@@ -270,7 +282,7 @@ describe("migrateur de schéma", () => {
       const backupDir = path.join(tmpDir, "backups");
       const backups = fs
         .readdirSync(backupDir)
-        .filter((name) => name.startsWith("mage-pre-migration-v5-to-v6-"));
+        .filter((name) => name.startsWith("mage-pre-migration-v5-to-v8-"));
       expect(backups).toHaveLength(1);
       const backupDb = new Database(path.join(backupDir, backups[0]), {
         readonly: true,

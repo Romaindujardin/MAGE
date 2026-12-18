@@ -164,6 +164,7 @@ class DatabaseManager {
         bank_reference TEXT,
         bank_row_id TEXT,
         notes TEXT,
+        split_amounts_json TEXT,
         created_at INTEGER NOT NULL
       );
 
@@ -192,7 +193,8 @@ class DatabaseManager {
         is_strategy_applied INTEGER NOT NULL DEFAULT 0,
         applied_strategy_date TEXT,
         target_savings_rate REAL,
-        notes TEXT
+        notes TEXT,
+        member_incomes_json TEXT
       );
 
       CREATE TABLE IF NOT EXISTS tricount_tombstones (
@@ -240,6 +242,16 @@ class DatabaseManager {
 
     try {
       db.exec("ALTER TABLE tricount_configs ADD COLUMN notes TEXT");
+    } catch {
+      // ignore
+    }
+    try {
+      db.exec("ALTER TABLE tricount_expenses ADD COLUMN split_amounts_json TEXT");
+    } catch {
+      // ignore
+    }
+    try {
+      db.exec("ALTER TABLE tricount_configs ADD COLUMN member_incomes_json TEXT");
     } catch {
       // ignore
     }
@@ -611,63 +623,76 @@ class DatabaseManager {
 
   // ===== GESTION TRICOUNT / BUDGET FAMILLE (FOYER COMMUN) =====
 
-  getHouseholdMembers(userId = "Romain") {
-    if (!userId) return ["Romain", "Sophie"];
-
-    // Couple historique de l'application : toujours considéré comme le foyer
-    // par défaut, quel que soit le contenu des stratégies d'épargne.
-    if (userId === "Romain" || userId === "Sophie") {
-      return ["Romain", "Sophie"];
-    }
-
+  getBudgetHouseholdMembership(userId) {
+    if (!userId) return null;
     const db = this.getDatabase();
-    const validMember = /^[A-Za-z0-9_-]{1,64}$/;
-    const readHousehold = (owner) => {
-      try {
-        const row = db
-          .prepare("SELECT strategy_json FROM savings_strategies WHERE user_id = ?")
-          .get(owner);
-        if (!row?.strategy_json) return null;
-        const strat = JSON.parse(row.strategy_json);
-        const p1 = strat?.household?.person1?.name;
-        const p2 = strat?.household?.person2?.name;
-        if (
-          typeof p1 !== "string" ||
-          typeof p2 !== "string" ||
-          !validMember.test(p1) ||
-          !validMember.test(p2) ||
-          p1 === p2
-        ) {
-          return null;
-        }
-        return [p1, p2];
-      } catch {
-        return null;
-      }
-    };
-
-    // Un profil personnalisé ne peut rejoindre un foyer que si les deux
-    // membres déclarent explicitement le même couple dans leur propre
-    // stratégie. Sans ce consentement mutuel, il reste seul : une stratégie
-    // forgée ne suffit pas à accéder aux données Tricount/Savings d'autrui.
-    const own = readHousehold(userId);
-    if (!own || !own.includes(userId)) return [userId];
-
-    const partner = own[0] === userId ? own[1] : own[0];
-    const partnerHousehold = readHousehold(partner);
-    if (
-      !partnerHousehold ||
-      partnerHousehold.length !== own.length ||
-      !own.every((member) => partnerHousehold.includes(member))
-    ) {
-      return [userId];
+    try {
+      const exists = db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'budget_household_members' LIMIT 1",
+        )
+        .get();
+      if (!exists) return null;
+      return (
+        db
+          .prepare(
+            `SELECT m.household_id, m.username, m.role, m.slot_id,
+                    h.mode, h.created_by
+               FROM budget_household_members m
+               JOIN budget_households h ON h.id = m.household_id
+              WHERE m.username = ?`,
+          )
+          .get(String(userId)) || null
+      );
+    } catch {
+      return null;
     }
-    return own;
+  }
+
+  /** Membres du foyer Budget & Stratégie explicite, sinon le compte seul. */
+  getHouseholdMembers(userId = "Romain") {
+    const clean = String(userId || "").trim();
+    if (!clean) return ["Romain"];
+    const membership = this.getBudgetHouseholdMembership(clean);
+    if (membership) {
+      const rows = this.getDatabase()
+        .prepare(
+          `SELECT username FROM budget_household_members
+            WHERE household_id = ?
+            ORDER BY CAST(SUBSTR(slot_id, 7) AS INTEGER) ASC, joined_at ASC`,
+        )
+        .all(membership.household_id);
+      const members = rows.map((row) => row.username).filter(Boolean);
+      if (members.length > 0) return members;
+    }
+    return [clean];
+  }
+
+  /**
+   * Espace de stockage des données Budget/Stratégie : un espace dédié par foyer
+   * explicite (hh_<id>) et l'espace personnel du compte hors foyer. Aucun
+   * couple implicite : le mode Solo garde toujours ses propres données.
+   */
+  getBudgetDataUserIds(userId = "Romain") {
+    const clean = String(userId || "").trim();
+    if (!clean) return ["Romain"];
+    const membership = this.getBudgetHouseholdMembership(clean);
+    if (membership) return [`hh_${membership.household_id}`];
+    return [clean];
+  }
+
+  getBudgetMirrorIds(userId = "Romain") {
+    return this.getBudgetDataUserIds(userId);
+  }
+
+  getLegacyHouseholdMembers(userId = "Romain") {
+    const clean = String(userId || "").trim();
+    return [clean || "Romain"];
   }
 
   getAllTricountExpenses(userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const rows = db
       .prepare(
@@ -692,6 +717,13 @@ class DatabaseManager {
       bankReference: r.bank_reference,
       bankRowId: r.bank_row_id,
       notes: r.notes,
+      splitAmounts: (() => {
+        try {
+          return r.split_amounts_json ? JSON.parse(r.split_amounts_json) : undefined;
+        } catch {
+          return undefined;
+        }
+      })(),
       createdAt: r.created_at,
     }));
   }
@@ -706,7 +738,7 @@ class DatabaseManager {
         .get(exp.id);
       if (
         existing?.user_id != null &&
-        !this.getHouseholdMembers(userId).includes(existing.user_id)
+        !this.getBudgetDataUserIds(userId).includes(existing.user_id)
       ) {
         throw new Error("Cette dépense appartient à un autre profil");
       }
@@ -716,8 +748,8 @@ class DatabaseManager {
         id, user_id, month, date, label, amount, payer_person_id,
         pocket_id, pocket_name, sub_pocket_id, sub_pocket_name,
         split_method, nature, source, bank_account, bank_reference,
-        bank_row_id, notes, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        bank_row_id, notes, split_amounts_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         month = excluded.month,
         date = excluded.date,
@@ -734,12 +766,15 @@ class DatabaseManager {
         bank_account = excluded.bank_account,
         bank_reference = excluded.bank_reference,
         bank_row_id = excluded.bank_row_id,
-        notes = excluded.notes
+        notes = excluded.notes,
+        split_amounts_json = excluded.split_amounts_json
     `);
 
+    const scopeOwner =
+      this.getBudgetDataUserIds(userId)[0] || userId || "Romain";
     stmt.run(
       exp.id,
-      userId || "Romain",
+      scopeOwner,
       exp.month,
       exp.date,
       exp.label,
@@ -756,6 +791,7 @@ class DatabaseManager {
       exp.bankReference || null,
       exp.bankRowId || null,
       exp.notes || null,
+      exp.splitAmounts ? JSON.stringify(exp.splitAmounts) : null,
       exp.createdAt || Date.now(),
     );
     return exp.id;
@@ -775,7 +811,7 @@ class DatabaseManager {
 
   deleteTricountExpense(id, userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const result = db
       .prepare(
@@ -790,7 +826,7 @@ class DatabaseManager {
     if (!id) return false;
     const normalizedType = itemType === "income" ? "income" : "expense";
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const now = new Date().toISOString();
     const stmt = db.prepare(`
       INSERT INTO tricount_tombstones (user_id, item_type, item_id, deleted_at)
@@ -809,7 +845,7 @@ class DatabaseManager {
 
   getTricountTombstones(userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const rows = db
       .prepare(
@@ -830,7 +866,7 @@ class DatabaseManager {
 
   getAllTricountIncomes(userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const rows = db
       .prepare(
@@ -862,7 +898,7 @@ class DatabaseManager {
         .get(inc.id);
       if (
         existing?.user_id != null &&
-        !this.getHouseholdMembers(userId).includes(existing.user_id)
+        !this.getBudgetDataUserIds(userId).includes(existing.user_id)
       ) {
         throw new Error("Ce revenu appartient à un autre profil");
       }
@@ -885,9 +921,11 @@ class DatabaseManager {
         notes = excluded.notes
     `);
 
+    const scopeOwner =
+      this.getBudgetDataUserIds(userId)[0] || userId || "Romain";
     stmt.run(
       inc.id,
-      userId || "Romain",
+      scopeOwner,
       inc.month,
       inc.date,
       inc.label,
@@ -917,7 +955,7 @@ class DatabaseManager {
 
   deleteTricountIncome(id, userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const result = db
       .prepare(
@@ -930,7 +968,7 @@ class DatabaseManager {
 
   getAllTricountConfigs(userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const rows = db
       .prepare(
@@ -947,6 +985,13 @@ class DatabaseManager {
         appliedStrategyDate: r.applied_strategy_date,
         targetSavingsRate: r.target_savings_rate,
         notes: r.notes,
+        memberIncomes: (() => {
+          try {
+            return r.member_incomes_json ? JSON.parse(r.member_incomes_json) : undefined;
+          } catch {
+            return undefined;
+          }
+        })(),
       };
     }
     return map;
@@ -954,19 +999,20 @@ class DatabaseManager {
 
   saveTricountConfig(conf, userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const stmt = db.prepare(`
       INSERT INTO tricount_configs (
         id, month, user_id, p1_income, p2_income, is_strategy_applied,
-        applied_strategy_date, target_savings_rate, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        applied_strategy_date, target_savings_rate, notes, member_incomes_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         p1_income = excluded.p1_income,
         p2_income = excluded.p2_income,
         is_strategy_applied = excluded.is_strategy_applied,
         applied_strategy_date = excluded.applied_strategy_date,
         target_savings_rate = excluded.target_savings_rate,
-        notes = excluded.notes
+        notes = excluded.notes,
+        member_incomes_json = excluded.member_incomes_json
     `);
 
     for (const m of members) {
@@ -981,6 +1027,7 @@ class DatabaseManager {
         conf.appliedStrategyDate || null,
         conf.targetSavingsRate || null,
         conf.notes || null,
+        conf.memberIncomes ? JSON.stringify(conf.memberIncomes) : null,
       );
     }
     return `${userId || "Romain"}_${conf.month}`;
@@ -989,7 +1036,7 @@ class DatabaseManager {
   // ===== GESTION DE LA STRATÉGIE D'ÉPARGNE (FOYER COMMUN) =====
   getSavingsStrategy(userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const row = db
       .prepare(`SELECT strategy_json FROM savings_strategies WHERE user_id IN (${placeholders}) ORDER BY updated_at DESC LIMIT 1`)
@@ -1008,7 +1055,7 @@ class DatabaseManager {
     const db = this.getDatabase();
     const jsonStr = typeof strategy === "string" ? strategy : JSON.stringify(strategy);
     const now = new Date().toISOString();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const stmt = db.prepare(`
       INSERT INTO savings_strategies (user_id, strategy_json, updated_at)
       VALUES (?, ?, ?)
@@ -1027,7 +1074,7 @@ class DatabaseManager {
 
   getAllSavingsMonthlyStrategies(userId = "Romain") {
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const rows = db
       .prepare(`SELECT month, strategy_json FROM savings_monthly_strategies WHERE user_id IN (${placeholders}) ORDER BY updated_at ASC`)
@@ -1046,7 +1093,7 @@ class DatabaseManager {
   getSavingsStrategyForMonth(userId = "Romain", month) {
     if (!month) return null;
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
     const row = db
       .prepare(`SELECT strategy_json FROM savings_monthly_strategies WHERE month = ? AND user_id IN (${placeholders}) ORDER BY updated_at DESC LIMIT 1`)
@@ -1062,7 +1109,7 @@ class DatabaseManager {
   saveSavingsStrategyForMonth(userId = "Romain", month, strategy) {
     if (!strategy || !month) return false;
     const db = this.getDatabase();
-    const members = this.getHouseholdMembers(userId);
+    const members = this.getBudgetDataUserIds(userId);
     const jsonStr = typeof strategy === "string" ? strategy : JSON.stringify(strategy);
     const now = new Date().toISOString();
     const stmt = db.prepare(`

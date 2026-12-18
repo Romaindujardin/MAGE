@@ -6,9 +6,23 @@ import {
   PocketOwnership,
   SplitMode,
 } from "../types";
-import { getAccentColorDef, getUserAccentColor } from "./theme";
 import { API_BASE } from "./apiBase";
 import { createWriteQueue, requireProfile } from "./profileStorage";
+import {
+  getBudgetHouseholdScopeHeaders,
+  getBudgetStorageScope,
+  getCachedBudgetHouseholdState,
+} from "./budgetHousehold";
+import {
+  buildHouseholdConfigFromState,
+  buildSoloHouseholdConfig,
+  getHouseholdMembersList,
+  getPocketMemberAmounts,
+  getSplitTarget,
+  isFixedSplitMethod,
+  sumRecord,
+} from "./household";
+import { allocateCents, fromCents, toCents } from "./decimal";
 
 const enqueueSavingsWrite = createWriteQueue();
 export const flushSavingsWrites = () => enqueueSavingsWrite.flush();
@@ -341,7 +355,8 @@ export const getSavingsStrategy = (userId: string): SavingsStrategy => {
   // Isolation stricte : aucune lecture de la stratégie d'un autre profil.
   const profile = requireProfile(userId, "à la stratégie d'épargne");
   try {
-    const raw = localStorage.getItem(`savings_strategy_${profile}`);
+    const scope = getBudgetStorageScope(profile);
+    const raw = localStorage.getItem(`savings_strategy_${scope}`);
     if (raw) {
       const parsed = JSON.parse(raw);
       return normalizeSavingsStrategy(parsed, profile);
@@ -349,7 +364,37 @@ export const getSavingsStrategy = (userId: string): SavingsStrategy => {
   } catch (error) {
     console.error("Erreur lors de la lecture de savings_strategy:", error);
   }
-  return DEFAULT_SAVINGS_STRATEGY;
+  const cachedHouseholdState = getCachedBudgetHouseholdState(profile);
+  const splitMode =
+    DEFAULT_SAVINGS_STRATEGY.household?.splitMode || "proportional";
+  return {
+    ...DEFAULT_SAVINGS_STRATEGY,
+    household: cachedHouseholdState?.household
+      ? buildHouseholdConfigFromState(cachedHouseholdState, profile, splitMode)
+      : buildSoloHouseholdConfig(profile, splitMode),
+  };
+};
+
+const buildNeutralSavingsStrategy = (
+  userId: string = "",
+  parsed?: any,
+): SavingsStrategy => {
+  const splitMode =
+    parsed?.household?.splitMode ||
+    DEFAULT_SAVINGS_STRATEGY.household?.splitMode ||
+    "proportional";
+  const cachedHouseholdState = userId
+    ? getCachedBudgetHouseholdState(userId)
+    : null;
+  return {
+    ...DEFAULT_SAVINGS_STRATEGY,
+    household: cachedHouseholdState?.household
+      ? buildHouseholdConfigFromState(cachedHouseholdState, userId, splitMode)
+      : buildSoloHouseholdConfig(
+          userId || parsed?.household?.person1?.name || "Romain",
+          splitMode,
+        ),
+  };
 };
 
 export const normalizeSavingsStrategy = (
@@ -357,7 +402,7 @@ export const normalizeSavingsStrategy = (
   userId: string = ""
 ): SavingsStrategy => {
   if (!parsed || !Array.isArray(parsed.incomes) || !Array.isArray(parsed.pockets)) {
-    return DEFAULT_SAVINGS_STRATEGY;
+    return buildNeutralSavingsStrategy(userId, parsed);
   }
   try {
     // Conserver précieusement les poches et revenus personnalisés de l'utilisateur
@@ -368,46 +413,23 @@ export const normalizeSavingsStrategy = (
       parsed.incomes = DEFAULT_SAVINGS_STRATEGY.incomes;
     }
 
-    // Détecter automatiquement Personne 1 et Personne 2 depuis les profils de l'outil
-    const toolUsers = getToolUsers();
-    const declaredP1 = parsed.household?.person1?.name;
-    const declaredP2 = parsed.household?.person2?.name;
-    let p1Name =
-      toolUsers.includes(userId)
-        ? userId
-        : toolUsers[0] ||
-          (declaredP1 && toolUsers.includes(declaredP1) ? declaredP1 : declaredP1 || userId) ||
-          "Personne 1";
-    if (toolUsers.length > 0 && !toolUsers.includes(p1Name)) {
-      p1Name = toolUsers.includes(userId) ? userId : toolUsers[0];
-    }
-
-    const otherToolUsers = toolUsers.filter((u) => u !== p1Name);
-    const p2Name =
-      otherToolUsers[0] ||
-      (declaredP2 && declaredP2 !== "Ma copine" && toolUsers.includes(declaredP2)
-        ? declaredP2
-        : null) ||
-      "Personne 2";
-
-    const p1Color = getAccentColorDef(getUserAccentColor(p1Name)).hex;
-    const p2Color = getAccentColorDef(getUserAccentColor(p2Name)).hex;
-    const hasTwoUsers = toolUsers.length >= 2;
-
-    const household: HouseholdConfig = {
-      enabled: hasTwoUsers ? (parsed.household?.enabled ?? true) : false,
-      person1: {
-        id: "person1",
-        name: p1Name,
-        color: p1Color,
-      },
-      person2: {
-        id: "person2",
-        name: p2Name,
-        color: p2Color,
-      },
-      splitMode: parsed.household?.splitMode || "proportional",
-    };
+    // Foyer explicite (serveur) : la composition vient du foyer Budget actif.
+    // Hors foyer explicite, le compte est toujours en mode Solo : aucun couple
+    // implicite n'est déduit de la liste des profils de l'outil.
+    const cachedHouseholdState = userId
+      ? getCachedBudgetHouseholdState(userId)
+      : null;
+    const household: HouseholdConfig = cachedHouseholdState?.household
+      ? buildHouseholdConfigFromState(
+          cachedHouseholdState,
+          userId,
+          parsed.household?.splitMode || "proportional",
+        )
+      : buildSoloHouseholdConfig(
+          userId || parsed.household?.person1?.name || "Romain",
+          parsed.household?.splitMode || "proportional",
+        );
+    const activeMembers = getHouseholdMembersList(household);
 
     const migratedIncomes: IncomeSource[] = parsed.incomes.map(
       (inc: any, idx: number) => ({
@@ -421,10 +443,38 @@ export const normalizeSavingsStrategy = (
         const ownership = poc.ownership || "shared";
         const isDossier = ownership === "dossier";
 
+        const memberAmounts: Record<string, number> = {};
+        if (poc.memberAmounts && typeof poc.memberAmounts === "object") {
+          for (const [key, value] of Object.entries(poc.memberAmounts)) {
+            const num = Number(value);
+            if (Number.isFinite(num)) memberAmounts[key] = num;
+          }
+        }
+        if (isDossier && Array.isArray(poc.subItems)) {
+          for (const sub of poc.subItems) {
+            const pid = sub?.personId;
+            if (!pid || pid === "shared") continue;
+            if (memberAmounts[pid] == null) {
+              const sum = poc.subItems
+                .filter((s: any) => s.personId === pid)
+                .reduce((acc: number, s: any) => acc + (Number(s.amount) || 0), 0);
+              if (sum > 0) memberAmounts[pid] = sum;
+            }
+          }
+        }
+        if (poc.person1Amount != null && memberAmounts.person1 == null) {
+          memberAmounts.person1 = Number(poc.person1Amount) || 0;
+        }
+        if (poc.person2Amount != null && memberAmounts.person2 == null) {
+          memberAmounts.person2 = Number(poc.person2Amount) || 0;
+        }
+        for (const member of activeMembers) {
+          if (memberAmounts[member.id] == null) memberAmounts[member.id] = 0;
+        }
+
         let p1Amt = poc.person1Amount != null ? Number(poc.person1Amount) : undefined;
         let p2Amt = poc.person2Amount != null ? Number(poc.person2Amount) : undefined;
-
-        if (isDossier && Array.isArray(poc.subItems) && poc.subItems.length > 0) {
+        if (isDossier && Array.isArray(poc.subItems)) {
           const p1Sub = poc.subItems
             .filter((s: any) => s.personId === "person1")
             .reduce((sum: number, s: any) => sum + (Number(s.amount) || 0), 0);
@@ -434,61 +484,135 @@ export const normalizeSavingsStrategy = (
           if (p1Amt == null && p1Sub > 0) p1Amt = p1Sub;
           if (p2Amt == null && p2Sub > 0) p2Amt = p2Sub;
         }
+        if (p1Amt == null && poc.memberAmounts?.person1 != null) {
+          p1Amt = Number(poc.memberAmounts.person1) || 0;
+        }
+        if (p2Amt == null && poc.memberAmounts?.person2 != null) {
+          p2Amt = Number(poc.memberAmounts.person2) || 0;
+        }
 
-        const totalAmt = (p1Amt || 0) + (p2Amt || 0);
+        const totalAmt = activeMembers.length > 0
+          ? sumRecord(memberAmounts)
+          : (p1Amt || 0) + (p2Amt || 0);
         const r1 = totalAmt > 0 ? (p1Amt || 0) / totalAmt : 0.5;
 
+        const memberTarget: Record<string, number> = {};
+        if (poc.memberTarget && typeof poc.memberTarget === "object") {
+          for (const [key, value] of Object.entries(poc.memberTarget)) {
+            const num = Number(value);
+            if (Number.isFinite(num)) memberTarget[key] = num;
+          }
+        }
+        if (poc.person1Target != null && memberTarget.person1 == null) {
+          memberTarget.person1 = Number(poc.person1Target) || 0;
+        }
+        if (poc.person2Target != null && memberTarget.person2 == null) {
+          memberTarget.person2 = Number(poc.person2Target) || 0;
+        }
         let p1Tgt = poc.person1Target != null ? Number(poc.person1Target) : undefined;
         let p2Tgt = poc.person2Target != null ? Number(poc.person2Target) : undefined;
+        if (p1Tgt == null && memberTarget.person1 != null) p1Tgt = memberTarget.person1;
+        if (p2Tgt == null && memberTarget.person2 != null) p2Tgt = memberTarget.person2;
         if (
           isDossier &&
           p1Tgt == null &&
           p2Tgt == null &&
+          Object.keys(memberTarget).length === 0 &&
           poc.targetAmount != null &&
           Number(poc.targetAmount) > 0
         ) {
           const globalTgt = Number(poc.targetAmount);
-          p1Tgt = Math.round(globalTgt * r1);
-          p2Tgt = globalTgt - p1Tgt;
+          if (activeMembers.length <= 2) {
+            p1Tgt = Math.round(globalTgt * r1);
+            p2Tgt = globalTgt - p1Tgt;
+            memberTarget.person1 = p1Tgt;
+            memberTarget.person2 = p2Tgt;
+          } else {
+            const weights = activeMembers.map((m) => memberAmounts[m.id] || 0);
+            const shares = allocateCents(
+              toCents(globalTgt),
+              weights.some((w) => w > 0) ? weights.map((w) => toCents(w)) : activeMembers.map(() => 1n),
+            );
+            activeMembers.forEach((m, i) => {
+              memberTarget[m.id] = fromCents(shares[i]);
+            });
+          }
         }
 
+        const memberCurrent: Record<string, number> = {};
+        if (poc.memberCurrent && typeof poc.memberCurrent === "object") {
+          for (const [key, value] of Object.entries(poc.memberCurrent)) {
+            const num = Number(value);
+            if (Number.isFinite(num)) memberCurrent[key] = num;
+          }
+        }
+        if (poc.person1Current != null && memberCurrent.person1 == null) {
+          memberCurrent.person1 = Number(poc.person1Current) || 0;
+        }
+        if (poc.person2Current != null && memberCurrent.person2 == null) {
+          memberCurrent.person2 = Number(poc.person2Current) || 0;
+        }
         let p1Cur = poc.person1Current != null ? Number(poc.person1Current) : undefined;
         let p2Cur = poc.person2Current != null ? Number(poc.person2Current) : undefined;
+        if (p1Cur == null && memberCurrent.person1 != null) p1Cur = memberCurrent.person1;
+        if (p2Cur == null && memberCurrent.person2 != null) p2Cur = memberCurrent.person2;
         if (
           isDossier &&
           p1Cur == null &&
           p2Cur == null &&
+          Object.keys(memberCurrent).length === 0 &&
           poc.currentAmount != null &&
           Number(poc.currentAmount) > 0
         ) {
           const globalCur = Number(poc.currentAmount);
-          p1Cur = Math.round(globalCur * r1);
-          p2Cur = globalCur - p1Cur;
+          if (activeMembers.length <= 2) {
+            p1Cur = Math.round(globalCur * r1);
+            p2Cur = globalCur - p1Cur;
+            memberCurrent.person1 = p1Cur;
+            memberCurrent.person2 = p2Cur;
+          } else {
+            const weights = activeMembers.map((m) => memberAmounts[m.id] || 0);
+            const shares = allocateCents(
+              toCents(globalCur),
+              weights.some((w) => w > 0) ? weights.map((w) => toCents(w)) : activeMembers.map(() => 1n),
+            );
+            activeMembers.forEach((m, i) => {
+              memberCurrent[m.id] = fromCents(shares[i]);
+            });
+          }
         }
 
         const subItems = Array.isArray(poc.subItems)
           ? poc.subItems.map((sub: any) => {
-              const isPerson1 = sub.personId === "person1";
-              const isPerson2 = sub.personId === "person2";
+              const pid = sub.personId || "person1";
+              const isPerson1 = pid === "person1";
+              const isPerson2 = pid === "person2";
               return {
                 ...sub,
+                ...(sub.personId != null || activeMembers.length > 2
+                  ? { personId: pid }
+                  : {}),
                 amount: Number(sub.amount) || 0,
                 currentAmount:
                   sub.currentAmount != null
                     ? Number(sub.currentAmount) || 0
-                    : isPerson1
-                      ? p1Cur
-                      : isPerson2
-                        ? p2Cur
-                        : undefined,
+                    : memberCurrent[pid] != null
+                      ? memberCurrent[pid]
+                      : isPerson1
+                        ? p1Cur
+                        : isPerson2
+                          ? p2Cur
+                          : undefined,
                 targetAmount:
                   sub.targetAmount != null
                     ? Number(sub.targetAmount) || 0
-                    : isPerson1
-                      ? p1Tgt
-                      : isPerson2
-                        ? p2Tgt
-                        : undefined,
+                    : memberTarget[pid] != null
+                      ? memberTarget[pid]
+                      : isPerson1
+                        ? p1Tgt
+                        : isPerson2
+                          ? p2Tgt
+                          : undefined,
                 expectedReturnRate:
                   sub.expectedReturnRate != null
                     ? Number(sub.expectedReturnRate) || 0
@@ -499,6 +623,11 @@ export const normalizeSavingsStrategy = (
             })
           : [];
 
+        const includeMemberMaps =
+          activeMembers.length > 2 ||
+          poc.memberAmounts != null ||
+          poc.memberCurrent != null ||
+          poc.memberTarget != null;
         return {
           ...poc,
           ownership,
@@ -506,6 +635,9 @@ export const normalizeSavingsStrategy = (
             poc.splitMethod ||
             (poc.category === "fixed_expense" ? "50_50" : "proportional"),
           subItems,
+          ...(includeMemberMaps
+            ? { memberAmounts, memberCurrent, memberTarget }
+            : {}),
           person1Amount: p1Amt,
           person2Amount: p2Amt,
           person1Current: p1Cur,
@@ -524,7 +656,7 @@ export const normalizeSavingsStrategy = (
     };
   } catch (e) {
     console.error("Erreur normalisation de stratégie:", e);
-    return DEFAULT_SAVINGS_STRATEGY;
+    return buildNeutralSavingsStrategy(userId, parsed);
   }
 };
 
@@ -570,7 +702,8 @@ const clearDirtyIfUnchanged = (key: string, token: string | null): void => {
 };
 
 const pushCurrentSavingsStrategy = async (profile: string): Promise<boolean> => {
-  const key = strategyDirtyKey(profile);
+  const scope = getBudgetStorageScope(profile);
+  const key = strategyDirtyKey(scope);
   const token =
     typeof window !== "undefined" ? localStorage.getItem(key) : null;
   const ok = await pushSavingsStrategyToDatabase(profile);
@@ -579,7 +712,8 @@ const pushCurrentSavingsStrategy = async (profile: string): Promise<boolean> => 
 };
 
 const pushCurrentMonthlyStrategies = async (profile: string): Promise<boolean> => {
-  const key = monthlyDirtyKey(profile);
+  const scope = getBudgetStorageScope(profile);
+  const key = monthlyDirtyKey(scope);
   const token =
     typeof window !== "undefined" ? localStorage.getItem(key) : null;
   const ok = await pushMonthlyStrategiesToDatabase(profile);
@@ -594,12 +728,13 @@ export const saveSavingsStrategy = (
   const profile = requireProfile(userId, "à la stratégie d'épargne");
   try {
     // Isolation stricte : on n'écrit jamais la stratégie dans le stockage
-    // d'un autre profil, même en mode couple.
+    // d'un autre profil. En foyer explicite, l'espace est partagé (household_<id>).
+    const scope = getBudgetStorageScope(profile);
     localStorage.setItem(
-      `savings_strategy_${profile}`,
+      `savings_strategy_${scope}`,
       JSON.stringify(strategy)
     );
-    markDirty(strategyDirtyKey(profile));
+    markDirty(strategyDirtyKey(scope));
     // Sauvegarde serveur sérialisée par profil. On pousse la version locale
     // courante au moment de l'exécution (pas un instantané obsolète).
     void enqueueSavingsWrite(profile, () =>
@@ -619,11 +754,10 @@ export const getCurrentMonthKey = (): string => {
 
 export const STORAGE_KEY_MONTHLY_STRATEGIES = "mage_monthly_savings_strategies";
 
-export const getMonthlyStrategiesStorageKey = (userId: string): string =>
-  `${STORAGE_KEY_MONTHLY_STRATEGIES}_${requireProfile(
-    userId,
-    "aux stratégies mensuelles"
-  )}`;
+export const getMonthlyStrategiesStorageKey = (userId: string): string => {
+  const profile = requireProfile(userId, "aux stratégies mensuelles");
+  return `${STORAGE_KEY_MONTHLY_STRATEGIES}_${getBudgetStorageScope(profile)}`;
+};
 
 export const getStoredMonthlyStrategies = (
   userId: string
@@ -631,11 +765,13 @@ export const getStoredMonthlyStrategies = (
   if (typeof window === "undefined") {
     return {};
   }
-  const key = getMonthlyStrategiesStorageKey(userId);
+  const profile = requireProfile(userId, "aux stratégies mensuelles");
+  const scope = getBudgetStorageScope(profile);
+  const key = getMonthlyStrategiesStorageKey(profile);
   try {
     let raw = localStorage.getItem(key);
-    // Migration unique de l'ancienne clé globale vers le profil courant.
-    if (raw == null) {
+    // Migration unique de l'ancienne clé globale vers le profil courant (solo).
+    if (raw == null && scope === profile) {
       const legacy = localStorage.getItem(STORAGE_KEY_MONTHLY_STRATEGIES);
       if (legacy != null) {
         raw = legacy;
@@ -666,11 +802,12 @@ export const saveStoredMonthlyStrategies = (
   if (typeof window === "undefined") return;
   const profile = requireProfile(userId, "aux stratégies mensuelles");
   try {
+    const scope = getBudgetStorageScope(profile);
     localStorage.setItem(
       getMonthlyStrategiesStorageKey(profile),
       JSON.stringify(strategies)
     );
-    markDirty(monthlyDirtyKey(profile));
+    markDirty(monthlyDirtyKey(scope));
     void enqueueSavingsWrite(profile, () =>
       pushCurrentMonthlyStrategies(profile)
     );
@@ -710,7 +847,10 @@ export const pushSavingsStrategyToDatabase = async (
     const res = await fetch(`${SAVINGS_API_BASE}/strategy`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...getBudgetHouseholdScopeHeaders(profile),
+      },
       body: JSON.stringify({ strategy: strat, userId: profile }),
     });
     return res.ok;
@@ -748,7 +888,10 @@ export const pushMonthlyStrategiesToDatabase = async (
     const res = await fetch(`${SAVINGS_API_BASE}/monthly/batch`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...getBudgetHouseholdScopeHeaders(profile),
+      },
       body: JSON.stringify({ strategies: strats, userId: profile }),
     });
     return res.ok;
@@ -766,10 +909,11 @@ export const syncSavingsWithDatabase = async (
     // 1. Synchroniser la stratégie générale. Une modification locale encore
     // marquée dirty est poussée en priorité et n'est jamais écrasée.
     const serverStrat = await fetchSavingsStrategyFromDatabase(profile);
-    const strategyKey = `savings_strategy_${profile}`;
+    const scope = getBudgetStorageScope(profile);
+    const strategyKey = `savings_strategy_${scope}`;
     const localStratRaw =
       typeof window !== "undefined" ? localStorage.getItem(strategyKey) : null;
-    const strategyIsDirty = isDirty(strategyDirtyKey(profile));
+    const strategyIsDirty = isDirty(strategyDirtyKey(scope));
 
     if (strategyIsDirty && localStratRaw) {
       await enqueueSavingsWrite(profile, () =>
@@ -791,7 +935,7 @@ export const syncSavingsWithDatabase = async (
     const monthlyKey = getMonthlyStrategiesStorageKey(profile);
     const localMonthlyRaw =
       typeof window !== "undefined" ? localStorage.getItem(monthlyKey) : null;
-    const monthlyIsDirty = isDirty(monthlyDirtyKey(profile));
+    const monthlyIsDirty = isDirty(monthlyDirtyKey(scope));
 
     if (monthlyIsDirty && localMonthlyRaw) {
       await enqueueSavingsWrite(profile, () =>
@@ -1007,6 +1151,8 @@ export const getPocketMonthlyAmount = (
       }
       if (val > 0) return roundCents(val);
     }
+    const memberSum = sumRecord(pocket.memberAmounts);
+    if (memberSum > 0) return roundCents(memberSum);
     return roundCents((Number(pocket.person1Amount) || 0) + (Number(pocket.person2Amount) || 0));
   }
   const val = Number(pocket.allocationValue) || 0;
@@ -1023,7 +1169,10 @@ export const getPocketPercent = (
   if (pocket.ownership === "dossier") {
     const method = pocket.splitMethod || "custom";
     if (method === "custom") {
-      const totalDossier = (Number(pocket.person1Amount) || 0) + (Number(pocket.person2Amount) || 0);
+      const memberSum = sumRecord(pocket.memberAmounts);
+      const totalDossier = memberSum > 0
+        ? memberSum
+        : (Number(pocket.person1Amount) || 0) + (Number(pocket.person2Amount) || 0);
       return totalMonthlyIncome > 0 ? (totalDossier / totalMonthlyIncome) * 100 : 0;
     }
   }
@@ -1036,7 +1185,7 @@ export const getPocketPercent = (
 };
 
 export interface PersonSummary {
-  personId: "person1" | "person2";
+  personId: string;
   name: string;
   color?: string;
   monthlyIncome: number;
@@ -1054,6 +1203,16 @@ export interface PersonSummary {
   investmentsEur: number; // Total investissements & épargne (Section 3)
 }
 
+export interface PocketBreakdown {
+  monthlyAmount: number;
+  paidByP1: number;
+  paidByP2: number;
+  paidByMember: Record<string, number>;
+  ownership: PocketOwnership;
+  splitMethod?: SplitMode;
+  subItemsTotal: number;
+}
+
 export interface HouseholdSummary {
   enabled: boolean;
   splitMode: SplitMode;
@@ -1067,17 +1226,9 @@ export interface HouseholdSummary {
   splitRatioP2: number;
   p1: PersonSummary;
   p2: PersonSummary;
-  pocketBreakdowns: Record<
-    string,
-    {
-      monthlyAmount: number;
-      paidByP1: number;
-      paidByP2: number;
-      ownership: PocketOwnership;
-      splitMethod?: SplitMode;
-      subItemsTotal: number;
-    }
-  >;
+  members: PersonSummary[];
+  byId: Record<string, PersonSummary>;
+  pocketBreakdowns: Record<string, PocketBreakdown>;
 }
 
 export const calculateHouseholdSummary = (
@@ -1086,309 +1237,413 @@ export const calculateHouseholdSummary = (
   const household = strategy.household || DEFAULT_HOUSEHOLD_CONFIG;
   const isEnabled = household.enabled !== false;
   const splitMode = household.splitMode || "proportional";
+  const rawMembers = getHouseholdMembersList(household);
+  const members = rawMembers.length > 0
+    ? rawMembers
+    : [household.person1 || { id: "person1", name: "Personne 1" }];
+  const memberIds = members.map((member) => member.id);
+  const firstId = memberIds[0] || "person1";
+  const p1Id = memberIds.includes("person1") ? "person1" : firstId;
+  const p2Id =
+    memberIds.includes("person2") && memberIds.indexOf("person2") !== memberIds.indexOf(p1Id)
+      ? "person2"
+      : memberIds.find((id) => id !== p1Id) || "person2";
 
-  // Incomes per person
-  let incomeP1 = 0;
-  let incomeP2 = 0;
-  let incomeShared = 0;
+  const emptyMap = (): Record<string, number> => {
+    const map: Record<string, number> = {};
+    for (const id of memberIds) map[id] = 0;
+    return map;
+  };
+  const addTo = (map: Record<string, number>, id: string, value: number): void => {
+    if (!id) return;
+    map[id] = roundCents((map[id] || 0) + value);
+  };
+  const allocateByWeights = (amount: number, weights: number[]): number[] => {
+    const cents = toCents(roundCents(amount));
+    // Les poids sont des ratios (0..1) : on les convertit en unités entières
+    // de haute précision pour ne pas arrondir 0,6111 en 0,61.
+    const weightUnits = weights.map((weight) =>
+      Math.round(
+        Math.max(0, Number.isFinite(weight) ? weight : 0) * 1_000_000,
+      ),
+    );
+    return allocateCents(cents, weightUnits).map((share) => fromCents(share));
+  };
 
+  // Revenus par membre (les revenus communs sont répartis à parts égales).
+  const incomeMap = emptyMap();
+  let sharedIncome = 0;
   strategy.incomes.forEach((inc) => {
     const monthlyVal =
       inc.frequency === "yearly"
         ? (Number(inc.amount) || 0) / 12
         : Number(inc.amount) || 0;
-
     const pid = inc.personId || "person1";
-    if (pid === "person1") {
-      incomeP1 += monthlyVal;
-    } else if (pid === "person2") {
-      if (isEnabled) incomeP2 += monthlyVal;
+    if (!isEnabled) {
+      // En solo, tous les revenus de la stratégie sont perçus par le membre principal.
+      addTo(incomeMap, firstId, monthlyVal);
+      return;
+    }
+    if (pid === "shared") {
+      sharedIncome += monthlyVal;
+    } else if (memberIds.includes(pid)) {
+      addTo(incomeMap, pid, monthlyVal);
     } else {
-      incomeShared += monthlyVal;
+      // Revenu d'un membre parti : traité comme commun pour ne rien perdre.
+      sharedIncome += monthlyVal;
     }
   });
-
-  // If there are shared incomes
-  if (incomeShared > 0) {
-    if (isEnabled) {
-      incomeP1 += incomeShared / 2;
-      incomeP2 += incomeShared / 2;
+  if (sharedIncome > 0) {
+    if (!isEnabled) {
+      addTo(incomeMap, firstId, sharedIncome);
     } else {
-      incomeP1 += incomeShared;
+      const shares = allocateByWeights(sharedIncome, memberIds.map(() => 1));
+      memberIds.forEach((id, index) => addTo(incomeMap, id, shares[index]));
     }
   }
+  memberIds.forEach((id) => {
+    incomeMap[id] = roundCents(incomeMap[id] || 0);
+  });
+  const totalMonthlyIncome = roundCents(
+    memberIds.reduce((sum, id) => sum + (incomeMap[id] || 0), 0),
+  );
 
-  incomeP1 = roundCents(incomeP1);
-  incomeP2 = isEnabled ? roundCents(incomeP2) : 0;
-  const totalMonthlyIncome = isEnabled
-    ? roundCents(incomeP1 + incomeP2)
-    : incomeP1;
+  const ratioMap = emptyMap();
+  memberIds.forEach((id) => {
+    ratioMap[id] =
+      totalMonthlyIncome > 0
+        ? (incomeMap[id] || 0) / totalMonthlyIncome
+        : 1 / Math.max(1, memberIds.length);
+  });
+  const splitWeights = emptyMap();
+  memberIds.forEach((id) => {
+    splitWeights[id] =
+      splitMode === "50_50" ? 1 / Math.max(1, memberIds.length) : ratioMap[id];
+  });
 
-  // Ratios
-  const ratioP1 = totalMonthlyIncome > 0 ? incomeP1 / totalMonthlyIncome : 0.5;
-  const ratioP2 = totalMonthlyIncome > 0 ? incomeP2 / totalMonthlyIncome : 0.5;
-
-  const splitRatioP1 = splitMode === "50_50" ? 0.5 : ratioP1;
-  const splitRatioP2 = splitMode === "50_50" ? 0.5 : ratioP2;
-
-  // Breakdown per pocket
-  let sharedContributionP1 = 0;
-  let sharedContributionP2 = 0;
-  let personalContributionP1 = 0;
-  let personalContributionP2 = 0;
-
-  let savingsP1 = 0;
-  let savingsP2 = 0;
+  const sharedContrib = emptyMap();
+  const personalContrib = emptyMap();
+  const savingsMap = emptyMap();
+  const fixedCharges = emptyMap();
+  const sharedFixed = emptyMap();
+  const personalFixed = emptyMap();
+  const pocketBreakdowns: Record<string, PocketBreakdown> = {};
   let totalSavingsEur = 0;
   let totalAllocatedEur = 0;
 
-  const pocketBreakdowns: Record<
-    string,
-    {
-      monthlyAmount: number;
-      paidByP1: number;
-      paidByP2: number;
-      ownership: PocketOwnership;
-      splitMethod?: SplitMode;
-      subItemsTotal: number;
+  const allocatePocketAmount = (
+    monthlyAmt: number,
+    pocket: SavingsPocket,
+    ownership: string,
+    ratioKind: "income" | "net",
+    fallbackMethod: string,
+  ): Record<string, number> => {
+    const paid = emptyMap();
+    const method = pocket.splitMethod || fallbackMethod;
+    if (!isEnabled) {
+      paid[firstId] = roundCents(monthlyAmt);
+      return paid;
     }
-  > = {};
+    if (
+      ownership !== "shared" &&
+      ownership !== "dossier" &&
+      memberIds.includes(ownership)
+    ) {
+      paid[ownership] = roundCents(monthlyAmt);
+      return paid;
+    }
+    const target = getSplitTarget(method, members);
+    if (target) {
+      paid[target] = roundCents(monthlyAmt);
+      return paid;
+    }
+    if (isFixedSplitMethod(method)) {
+      const amounts = getPocketMemberAmounts(pocket, members);
+      let sum = 0;
+      for (const id of memberIds) {
+        const value = roundCents(Number(amounts[id]) || 0);
+        paid[id] = value;
+        sum += value;
+      }
+      if (roundCents(sum) === 0 && monthlyAmt > 0) {
+        const shares = allocateByWeights(monthlyAmt, memberIds.map(() => 1));
+        memberIds.forEach((id, index) => {
+          paid[id] = shares[index];
+        });
+      }
+      return paid;
+    }
+    const weights = memberIds.map((id) =>
+      method === "50_50"
+        ? 1
+        : ratioKind === "net"
+          ? netRatioMap[id] ?? ratioMap[id] ?? 0
+          : ratioMap[id] ?? 0,
+    );
+    const shares = allocateByWeights(monthlyAmt, weights);
+    memberIds.forEach((id, index) => {
+      paid[id] = shares[index];
+    });
+    return paid;
+  };
 
-  // ÉTAPE 1 : Calcul prioritaire des charges fixes (Loyer, alimentation, charges...)
-  let fixedChargesP1 = 0;
-  let fixedChargesP2 = 0;
-  let sharedFixedP1 = 0;
-  let sharedFixedP2 = 0;
-  let personalFixedP1 = 0;
-  let personalFixedP2 = 0;
+  const netRatioMap = emptyMap();
 
+  // ÉTAPE 1 : charges fixes prioritaires.
   strategy.pockets.forEach((pocket) => {
-    if (pocket.category === "fixed_expense") {
-      const monthlyAmt = roundCents(getPocketMonthlyAmount(pocket, totalMonthlyIncome));
-      totalAllocatedEur = roundCents(totalAllocatedEur + monthlyAmt);
+    if (pocket.category !== "fixed_expense") return;
+    const ownership: PocketOwnership = pocket.ownership || "shared";
+    const pocketSplitMethod: SplitMode = pocket.splitMethod || "50_50";
+    let monthlyAmt = roundCents(getPocketMonthlyAmount(pocket, totalMonthlyIncome));
+    if (isFixedSplitMethod(pocketSplitMethod)) {
+      const amounts = getPocketMemberAmounts(pocket, members);
+      const sum = roundCents(sumRecord(amounts));
+      if (sum > 0) monthlyAmt = sum;
+    }
+    totalAllocatedEur = roundCents(totalAllocatedEur + monthlyAmt);
+    const subItemsTotal = roundCents(getSubItemsTotal(pocket));
+    const paid = emptyMap();
 
-      const ownership: PocketOwnership = pocket.ownership || "shared";
-      const pocketSplitMethod: SplitMode = pocket.splitMethod || "50_50";
-      const pocketRatioP1 = pocketSplitMethod === "50_50" ? 0.5 : ratioP1;
-      const subItemsTotal = roundCents(getSubItemsTotal(pocket));
+    if (!isEnabled) {
+      paid[firstId] = monthlyAmt;
+      addTo(personalContrib, firstId, monthlyAmt);
+      addTo(personalFixed, firstId, monthlyAmt);
+    } else if (
+      ownership !== "shared" &&
+      ownership !== "dossier" &&
+      memberIds.includes(ownership)
+    ) {
+      paid[ownership] = monthlyAmt;
+      addTo(personalContrib, ownership, monthlyAmt);
+      addTo(personalFixed, ownership, monthlyAmt);
+    } else if (ownership === "dossier") {
+      const allocated = allocatePocketAmount(
+        monthlyAmt,
+        pocket,
+        "dossier",
+        "income",
+        "50_50",
+      );
+      for (const id of memberIds) {
+        paid[id] = allocated[id] || 0;
+        addTo(personalContrib, id, paid[id]);
+        addTo(personalFixed, id, paid[id]);
+      }
+    } else {
+      const allocated = allocatePocketAmount(
+        monthlyAmt,
+        pocket,
+        "shared",
+        "income",
+        "50_50",
+      );
+      for (const id of memberIds) {
+        paid[id] = allocated[id] || 0;
+        addTo(sharedContrib, id, paid[id]);
+        addTo(sharedFixed, id, paid[id]);
+      }
+    }
+    for (const id of memberIds) addTo(fixedCharges, id, paid[id] || 0);
+    pocketBreakdowns[pocket.id] = {
+      monthlyAmount: monthlyAmt,
+      paidByP1: paid[p1Id] || 0,
+      paidByP2: paid[p2Id] || 0,
+      paidByMember: paid,
+      ownership,
+      splitMethod: pocketSplitMethod,
+      subItemsTotal,
+    };
+  });
 
-      let paidByP1 = 0;
-      let paidByP2 = 0;
+  // ÉTAPE 2 : capacité nette disponible avant épargne / placements.
+  const netAvailable = emptyMap();
+  for (const id of memberIds) {
+    netAvailable[id] = Math.max(
+      0,
+      roundCents((incomeMap[id] || 0) - (fixedCharges[id] || 0)),
+    );
+  }
+  const totalNetAvailable = roundCents(
+    memberIds.reduce((sum, id) => sum + netAvailable[id], 0),
+  );
+  for (const id of memberIds) {
+    netRatioMap[id] =
+      totalNetAvailable > 0
+        ? netAvailable[id] / totalNetAvailable
+        : ratioMap[id] ?? 0;
+  }
 
+  // ÉTAPE 3 : poches d'épargne, investissements & loisirs.
+  strategy.pockets.forEach((pocket) => {
+    if (pocket.category === "fixed_expense") return;
+    const ownership: PocketOwnership = pocket.ownership || "shared";
+    const pocketSplitMethod: SplitMode = pocket.splitMethod || "50_50";
+    const subItemsTotal = roundCents(getSubItemsTotal(pocket));
+    const paid = emptyMap();
+    let monthlyAmt = 0;
+
+    if (pocket.allocationType === "percent") {
+      const pct = Number(pocket.allocationValue) || 0;
       if (!isEnabled) {
-        paidByP1 = monthlyAmt;
-        paidByP2 = 0;
-        personalContributionP1 = roundCents(personalContributionP1 + monthlyAmt);
-        personalFixedP1 = roundCents(personalFixedP1 + monthlyAmt);
-      } else if (ownership === "person1") {
-        paidByP1 = monthlyAmt;
-        paidByP2 = 0;
-        personalContributionP1 = roundCents(personalContributionP1 + monthlyAmt);
-        personalFixedP1 = roundCents(personalFixedP1 + monthlyAmt);
-      } else if (ownership === "person2") {
-        paidByP1 = 0;
-        paidByP2 = monthlyAmt;
-        personalContributionP2 = roundCents(personalContributionP2 + monthlyAmt);
-        personalFixedP2 = roundCents(personalFixedP2 + monthlyAmt);
+        paid[firstId] = roundCents((netAvailable[firstId] * pct) / 100);
+        addTo(personalContrib, firstId, paid[firstId]);
+      } else if (
+        ownership !== "shared" &&
+        ownership !== "dossier" &&
+        memberIds.includes(ownership)
+      ) {
+        paid[ownership] = roundCents((netAvailable[ownership] * pct) / 100);
+        addTo(personalContrib, ownership, paid[ownership]);
+        monthlyAmt = paid[ownership];
+      } else {
+        // Poche partagée ou dossier en pourcentage : le total est calculé sur
+        // la capacité nette du foyer puis réparti selon la méthode choisie
+        // (part égale, prorata, 100 % à un membre ou montants fixes).
+        monthlyAmt = roundCents((totalNetAvailable * pct) / 100);
+        if (isFixedSplitMethod(pocketSplitMethod)) {
+          const sum = roundCents(
+            sumRecord(getPocketMemberAmounts(pocket, members)),
+          );
+          if (sum > 0) monthlyAmt = sum;
+        }
+        const allocated = allocatePocketAmount(
+          monthlyAmt,
+          pocket,
+          ownership === "dossier" ? "dossier" : "shared",
+          "net",
+          "proportional",
+        );
+        for (const id of memberIds) {
+          paid[id] = allocated[id] || 0;
+          if (ownership === "dossier") addTo(personalContrib, id, paid[id]);
+          else addTo(sharedContrib, id, paid[id]);
+        }
+      }
+    } else {
+      monthlyAmt = roundCents(getPocketMonthlyAmount(pocket, totalMonthlyIncome));
+      if (isFixedSplitMethod(pocketSplitMethod)) {
+        const amounts = getPocketMemberAmounts(pocket, members);
+        const sum = roundCents(sumRecord(amounts));
+        if (sum > 0) monthlyAmt = sum;
+      }
+      if (!isEnabled) {
+        paid[firstId] = monthlyAmt;
+        addTo(personalContrib, firstId, monthlyAmt);
+      } else if (
+        ownership !== "shared" &&
+        ownership !== "dossier" &&
+        memberIds.includes(ownership)
+      ) {
+        paid[ownership] = monthlyAmt;
+        addTo(personalContrib, ownership, monthlyAmt);
       } else if (ownership === "dossier") {
-        const dossierSplitMode: SplitMode = pocket.splitMethod || "50_50";
-        if (dossierSplitMode === "50_50") {
-          paidByP1 = roundCents(monthlyAmt * 0.5);
-          paidByP2 = roundCents(monthlyAmt - paidByP1);
-        } else if (dossierSplitMode === "proportional") {
-          paidByP1 = roundCents(monthlyAmt * ratioP1);
-          paidByP2 = roundCents(monthlyAmt - paidByP1);
-        } else {
-          paidByP1 = roundCents(Number(pocket.person1Amount) || 0);
-          paidByP2 = roundCents(Number(pocket.person2Amount) || 0);
+        const allocated = allocatePocketAmount(
+          monthlyAmt,
+          pocket,
+          "dossier",
+          "net",
+          "50_50",
+        );
+        for (const id of memberIds) {
+          paid[id] = allocated[id] || 0;
+          addTo(personalContrib, id, paid[id]);
         }
-        personalContributionP1 = roundCents(personalContributionP1 + paidByP1);
-        personalContributionP2 = roundCents(personalContributionP2 + paidByP2);
-        personalFixedP1 = roundCents(personalFixedP1 + paidByP1);
-        personalFixedP2 = roundCents(personalFixedP2 + paidByP2);
       } else {
-        // Shared pocket
-        paidByP1 = roundCents(monthlyAmt * pocketRatioP1);
-        paidByP2 = roundCents(monthlyAmt - paidByP1);
-        sharedContributionP1 = roundCents(sharedContributionP1 + paidByP1);
-        sharedContributionP2 = roundCents(sharedContributionP2 + paidByP2);
-        sharedFixedP1 = roundCents(sharedFixedP1 + paidByP1);
-        sharedFixedP2 = roundCents(sharedFixedP2 + paidByP2);
-      }
-
-      fixedChargesP1 = roundCents(fixedChargesP1 + paidByP1);
-      fixedChargesP2 = roundCents(fixedChargesP2 + paidByP2);
-
-      pocketBreakdowns[pocket.id] = {
-        monthlyAmount: monthlyAmt,
-        paidByP1,
-        paidByP2,
-        ownership,
-        splitMethod: pocketSplitMethod,
-        subItemsTotal,
-      };
-    }
-  });
-
-  // ÉTAPE 2 : Capacité nette disponible de chacun avant épargne / placements
-  const netAvailableP1 = Math.max(0, roundCents(incomeP1 - fixedChargesP1));
-  const netAvailableP2 = isEnabled ? Math.max(0, roundCents(incomeP2 - fixedChargesP2)) : 0;
-  const totalNetAvailable = roundCents(netAvailableP1 + netAvailableP2);
-  const netRatioP1 = totalNetAvailable > 0 ? netAvailableP1 / totalNetAvailable : ratioP1;
-
-  // ÉTAPE 3 : Poches d'épargne, investissements & loisirs (Section 3)
-  strategy.pockets.forEach((pocket) => {
-    if (pocket.category !== "fixed_expense") {
-      const ownership: PocketOwnership = pocket.ownership || "shared";
-      const pocketSplitMethod: SplitMode = pocket.splitMethod || "50_50";
-      const subItemsTotal = roundCents(getSubItemsTotal(pocket));
-
-      let paidByP1 = 0;
-      let paidByP2 = 0;
-      let monthlyAmt = 0;
-
-      if (pocket.allocationType === "percent") {
-        const pct = Number(pocket.allocationValue) || 0;
-        if (!isEnabled) {
-          paidByP1 = roundCents((netAvailableP1 * pct) / 100);
-          paidByP2 = 0;
-          personalContributionP1 = roundCents(personalContributionP1 + paidByP1);
-        } else if (ownership === "person1") {
-          paidByP1 = roundCents((netAvailableP1 * pct) / 100);
-          paidByP2 = 0;
-          personalContributionP1 = roundCents(personalContributionP1 + paidByP1);
-        } else if (ownership === "person2") {
-          paidByP1 = 0;
-          paidByP2 = roundCents((netAvailableP2 * pct) / 100);
-          personalContributionP2 = roundCents(personalContributionP2 + paidByP2);
-        } else {
-          // Shared ou Dossier : chacun alloue son % sur son reste net disponible
-          paidByP1 = roundCents((netAvailableP1 * pct) / 100);
-          paidByP2 = roundCents((netAvailableP2 * pct) / 100);
-          if (ownership === "dossier") {
-            personalContributionP1 = roundCents(personalContributionP1 + paidByP1);
-            personalContributionP2 = roundCents(personalContributionP2 + paidByP2);
-          } else {
-            sharedContributionP1 = roundCents(sharedContributionP1 + paidByP1);
-            sharedContributionP2 = roundCents(sharedContributionP2 + paidByP2);
-          }
-        }
-        monthlyAmt = roundCents(paidByP1 + paidByP2);
-      } else {
-        // allocationType === "fixed"
-        monthlyAmt = roundCents(getPocketMonthlyAmount(pocket, totalMonthlyIncome));
-
-        if (!isEnabled) {
-          paidByP1 = monthlyAmt;
-          paidByP2 = 0;
-          personalContributionP1 = roundCents(personalContributionP1 + monthlyAmt);
-        } else if (ownership === "person1") {
-          paidByP1 = monthlyAmt;
-          paidByP2 = 0;
-          personalContributionP1 = roundCents(personalContributionP1 + monthlyAmt);
-        } else if (ownership === "person2") {
-          paidByP1 = 0;
-          paidByP2 = monthlyAmt;
-          personalContributionP2 = roundCents(personalContributionP2 + monthlyAmt);
-        } else if (ownership === "dossier") {
-          const dossierSplitMode: SplitMode = pocket.splitMethod || "50_50";
-          if (dossierSplitMode === "50_50") {
-            paidByP1 = roundCents(monthlyAmt * 0.5);
-            paidByP2 = roundCents(monthlyAmt - paidByP1);
-          } else if (dossierSplitMode === "proportional") {
-            paidByP1 = roundCents(monthlyAmt * netRatioP1);
-            paidByP2 = roundCents(monthlyAmt - paidByP1);
-          } else {
-            paidByP1 = roundCents(Number(pocket.person1Amount) || 0);
-            paidByP2 = roundCents(Number(pocket.person2Amount) || 0);
-          }
-          personalContributionP1 = roundCents(personalContributionP1 + paidByP1);
-          personalContributionP2 = roundCents(personalContributionP2 + paidByP2);
-        } else {
-          // Shared
-          if (pocketSplitMethod === "50_50") {
-            paidByP1 = roundCents(monthlyAmt * 0.5);
-            paidByP2 = roundCents(monthlyAmt - paidByP1);
-          } else {
-            paidByP1 = roundCents(monthlyAmt * netRatioP1);
-            paidByP2 = roundCents(monthlyAmt - paidByP1);
-          }
-          sharedContributionP1 = roundCents(sharedContributionP1 + paidByP1);
-          sharedContributionP2 = roundCents(sharedContributionP2 + paidByP2);
+        const allocated = allocatePocketAmount(
+          monthlyAmt,
+          pocket,
+          "shared",
+          "net",
+          "50_50",
+        );
+        for (const id of memberIds) {
+          paid[id] = allocated[id] || 0;
+          addTo(sharedContrib, id, paid[id]);
         }
       }
-
-      totalAllocatedEur = roundCents(totalAllocatedEur + monthlyAmt);
-      savingsP1 = roundCents(savingsP1 + paidByP1);
-      savingsP2 = roundCents(savingsP2 + paidByP2);
-      totalSavingsEur = roundCents(totalSavingsEur + paidByP1 + paidByP2);
-
-      pocketBreakdowns[pocket.id] = {
-        monthlyAmount: monthlyAmt,
-        paidByP1,
-        paidByP2,
-        ownership,
-        splitMethod: pocketSplitMethod,
-        subItemsTotal,
-      };
     }
+
+    totalAllocatedEur = roundCents(totalAllocatedEur + monthlyAmt);
+    let pocketSavings = 0;
+    for (const id of memberIds) {
+      const value = paid[id] || 0;
+      addTo(savingsMap, id, value);
+      pocketSavings += value;
+    }
+    totalSavingsEur = roundCents(totalSavingsEur + pocketSavings);
+    pocketBreakdowns[pocket.id] = {
+      monthlyAmount: monthlyAmt,
+      paidByP1: paid[p1Id] || 0,
+      paidByP2: paid[p2Id] || 0,
+      paidByMember: paid,
+      ownership,
+      splitMethod: pocketSplitMethod,
+      subItemsTotal,
+    };
   });
 
-  const totalAllocatedP1 = roundCents(sharedContributionP1 + personalContributionP1);
-  const totalAllocatedP2 = roundCents(sharedContributionP2 + personalContributionP2);
+  const totalAllocatedMap = emptyMap();
+  const remainingMap = emptyMap();
+  for (const id of memberIds) {
+    totalAllocatedMap[id] = roundCents(
+      (sharedContrib[id] || 0) + (personalContrib[id] || 0),
+    );
+    remainingMap[id] = snapZero(
+      roundCents((incomeMap[id] || 0) - totalAllocatedMap[id]),
+    );
+  }
 
-  const remainingP1 = snapZero(roundCents(incomeP1 - totalAllocatedP1));
-  const remainingP2 = snapZero(roundCents(incomeP2 - totalAllocatedP2));
+  const buildPersonSummary = (
+    id: string,
+    fallback?: { name?: string; color?: string },
+  ): PersonSummary => {
+    const member = members.find((item) => item.id === id);
+    const income = incomeMap[id] ?? 0;
+    const remaining = remainingMap[id] ?? 0;
+    const savings = savingsMap[id] ?? 0;
+    return {
+      personId: id,
+      name: member?.name || fallback?.name || "Personne 1",
+      color: member?.color || fallback?.color || "#3b82f6",
+      monthlyIncome: income,
+      incomeRatio:
+        incomeMap[id] != null
+          ? ratioMap[id] ?? 0
+          : totalMonthlyIncome > 0
+            ? 0
+            : 0.5,
+      sharedContributionEur: sharedContrib[id] ?? 0,
+      personalContributionEur: personalContrib[id] ?? 0,
+      totalAllocatedEur: totalAllocatedMap[id] ?? 0,
+      remainingEur: remaining,
+      remainingPercent: income > 0 ? (remaining / income) * 100 : 0,
+      savingsAmountEur: savings,
+      savingsRate: income > 0 ? (savings / income) * 100 : 0,
+      fixedExpensesEur: fixedCharges[id] ?? 0,
+      sharedFixedEur: sharedFixed[id] ?? 0,
+      personalFixedEur: personalFixed[id] ?? 0,
+      investmentsEur: savings,
+    };
+  };
 
-  const remainingPctP1 = incomeP1 > 0 ? (remainingP1 / incomeP1) * 100 : 0;
-  const remainingPctP2 = incomeP2 > 0 ? (remainingP2 / incomeP2) * 100 : 0;
+  const memberSummaries = memberIds.map((id) => buildPersonSummary(id));
+  const byId: Record<string, PersonSummary> = {};
+  for (const summary of memberSummaries) byId[summary.personId] = summary;
+  const p1Summary = byId[p1Id] || buildPersonSummary(p1Id, household.person1);
+  const p2Summary =
+    byId[p2Id] ||
+    buildPersonSummary(p2Id, {
+      name: household.person2?.name || "Personne 2",
+      color: household.person2?.color || "#ec4899",
+    });
 
-  const savingsRateP1 = incomeP1 > 0 ? (savingsP1 / incomeP1) * 100 : 0;
-  const savingsRateP2 = incomeP2 > 0 ? (savingsP2 / incomeP2) * 100 : 0;
-
-  const totalRemainingEur = snapZero(roundCents(totalMonthlyIncome - totalAllocatedEur));
+  const totalRemainingEur = snapZero(
+    roundCents(totalMonthlyIncome - totalAllocatedEur),
+  );
   const remainingPercent =
     totalMonthlyIncome > 0 ? (totalRemainingEur / totalMonthlyIncome) * 100 : 0;
   const globalSavingsRate =
     totalMonthlyIncome > 0 ? (totalSavingsEur / totalMonthlyIncome) * 100 : 0;
-
-  const p1Summary: PersonSummary = {
-    personId: "person1",
-    name: household.person1?.name || "Personne 1",
-    color: household.person1?.color || "#3b82f6",
-    monthlyIncome: incomeP1,
-    incomeRatio: ratioP1,
-    sharedContributionEur: sharedContributionP1,
-    personalContributionEur: personalContributionP1,
-    totalAllocatedEur: totalAllocatedP1,
-    remainingEur: remainingP1,
-    remainingPercent: remainingPctP1,
-    savingsAmountEur: savingsP1,
-    savingsRate: savingsRateP1,
-    fixedExpensesEur: fixedChargesP1,
-    sharedFixedEur: sharedFixedP1,
-    personalFixedEur: personalFixedP1,
-    investmentsEur: savingsP1,
-  };
-
-  const p2Summary: PersonSummary = {
-    personId: "person2",
-    name: household.person2?.name || "Personne 2",
-    color: household.person2?.color || "#ec4899",
-    monthlyIncome: incomeP2,
-    incomeRatio: ratioP2,
-    sharedContributionEur: sharedContributionP2,
-    personalContributionEur: personalContributionP2,
-    totalAllocatedEur: totalAllocatedP2,
-    remainingEur: remainingP2,
-    remainingPercent: remainingPctP2,
-    savingsAmountEur: savingsP2,
-    savingsRate: savingsRateP2,
-    fixedExpensesEur: fixedChargesP2,
-    sharedFixedEur: sharedFixedP2,
-    personalFixedEur: personalFixedP2,
-    investmentsEur: savingsP2,
-  };
 
   return {
     enabled: isEnabled,
@@ -1399,10 +1654,12 @@ export const calculateHouseholdSummary = (
     remainingPercent,
     totalSavingsEur,
     savingsRate: globalSavingsRate,
-    splitRatioP1,
-    splitRatioP2,
+    splitRatioP1: splitWeights[p1Id] ?? 0,
+    splitRatioP2: splitWeights[p2Id] ?? 0,
     p1: p1Summary,
     p2: p2Summary,
+    members: memberSummaries,
+    byId,
     pocketBreakdowns,
   };
 };
@@ -1423,7 +1680,7 @@ export interface ProjectionSeries {
 }
 
 export interface DossierPersonEstimation {
-  personId: "person1" | "person2";
+  personId: string;
   personName: string;
   subItemName?: string;
   targetAmount: number;
@@ -1445,7 +1702,7 @@ export interface GoalEstimation {
   isReached: boolean;
   projectedDate: string | null;
   ownership?: PocketOwnership;
-  personId?: "person1" | "person2" | "shared";
+  personId?: string;
   personName?: string;
   dossierId?: string;
   dossierName?: string;
@@ -1470,9 +1727,15 @@ export const calculateSavingsProjection = (
   const totalIncome = household.totalMonthlyIncome;
   const totalMonths = Math.max(1, Math.round(years * 12));
 
-  const p1Name = strategy.household?.person1?.name || "Personne 1";
-  const p2Name = strategy.household?.person2?.name || "Personne 2";
-  const isHouseholdEnabled = strategy.household?.enabled ?? true;
+  const projectionHousehold = strategy.household || DEFAULT_HOUSEHOLD_CONFIG;
+  const projectionMembers = getHouseholdMembersList(projectionHousehold);
+  const p1Name = projectionMembers[0]?.name || projectionHousehold.person1?.name || "Personne 1";
+  const isHouseholdEnabled = projectionHousehold.enabled ?? true;
+  const resolveProjectionMember = (personId?: string) => {
+    const found = projectionMembers.find((member) => member.id === personId);
+    if (found) return found;
+    return projectionMembers[0] || { id: "person1", name: p1Name };
+  };
 
   type ProjectionEntry = {
     id: string;
@@ -1597,7 +1860,8 @@ export const calculateSavingsProjection = (
           target > 0
             ? simulateTarget(target, current, monthly, expectedReturnRate)
             : { monthsNeeded: null, isReached: false, projectedDate: null };
-        const personId = sub.personId === "person2" ? "person2" : "person1";
+        const resolvedMember = resolveProjectionMember(sub.personId);
+        const personId = resolvedMember.id;
         goalEstimations.push({
           pocketId: `${p.id}:${sub.id}`,
           pocketName: sub.name || p.name,
@@ -1610,7 +1874,7 @@ export const calculateSavingsProjection = (
           projectedDate: sim.projectedDate,
           ownership: "dossier",
           personId,
-          personName: personId === "person2" ? p2Name : p1Name,
+          personName: resolvedMember.name,
           dossierId: p.id,
           dossierName: p.name,
         });
@@ -1623,14 +1887,12 @@ export const calculateSavingsProjection = (
       const sim = simulateTarget(target, current, monthly, rate);
 
       const ownership = p.ownership || "shared";
-      let personId: "person1" | "person2" | "shared" = "shared";
+      let personId = "shared";
       let personName = "Commun";
-      if (ownership === "person1") {
-        personId = "person1";
-        personName = p1Name;
-      } else if (ownership === "person2") {
-        personId = "person2";
-        personName = p2Name;
+      const ownerMember = projectionMembers.find((member) => member.id === ownership);
+      if (ownerMember) {
+        personId = ownerMember.id;
+        personName = ownerMember.name;
       }
 
       goalEstimations.push({

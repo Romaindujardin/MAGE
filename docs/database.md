@@ -37,7 +37,7 @@ npm run db:migrate
 DATABASE_PATH=/app/data/mage.db npm run db:migrate
 ```
 
-Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité), `004_accounts_setup` (rôles, statuts et première initialisation), `005_sharing_tricount_groups` (partage en lecture et anciens groupes Tricount), `006_drop_tricount_groups` (suppression des tables et données Tricount multi-membres, le partage de comptes restant intact).
+Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité), `004_accounts_setup` (rôles, statuts et première initialisation), `005_sharing_tricount_groups` (partage en lecture et anciens groupes Tricount), `006_drop_tricount_groups` (suppression des tables et données Tricount multi-membres, le partage de comptes restant intact), `007_budget_households` (foyers Budget & Stratégie, membres et invitations entre comptes réels), `008_legacy_couple_household` (reprise de l'ancien couple implicite Romain/Sophie dans un foyer Couple avec fusion des données, sans suppression des espaces solo).
 
 ## Tables
 
@@ -88,6 +88,18 @@ Il n'existe pas de table dédiée aux profils. La liste des profils affichés vi
 | `properties` | Biens | `account_id` |
 | `property_valuations` | Historique d'estimation | `property_id` vers `properties` |
 | `loans` | Prêts | `account_id`, `property_id` |
+
+### Foyers Budget & Stratégie
+
+| Table | Rôle | Clé |
+| :--- | :--- | :--- |
+| `budget_households` | Foyer partagé (mode `couple` ou `family`) | `id` |
+| `budget_household_members` | Membres du foyer, un seul foyer par compte | `username` (unique) |
+| `budget_household_invitations` | Invitations entre comptes réels | `id` |
+
+Les données Budget et Stratégie d'un foyer sont stockées dans les tables existantes sous un identifiant d'espace dédié `hh_<householdId>`. Les données personnelles de chaque compte restent sous son propre identifiant et sont restaurées quand le compte quitte le foyer. Quand le dernier membre quitte, le foyer et son espace `hh_` sont supprimés.
+
+La migration 008 crée automatiquement le foyer Couple des comptes actifs `Romain` et `Sophie` (ou complète leur foyer existant), puis fusionne leurs données dans l'espace `hh_` sans supprimer leurs données solo. Les lignes déjà présentes dans le foyer ne sont pas dupliquées.
 
 ### Modules historiques
 

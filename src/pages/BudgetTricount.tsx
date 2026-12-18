@@ -13,6 +13,7 @@ import {
   DollarSign,
   X,
   Sliders,
+  User,
   Users,
 } from "lucide-react";
 import {
@@ -50,6 +51,8 @@ import {
 import { useUser } from "../contexts/UserContext";
 import { useCurrency, formatMoney } from "../contexts/CurrencyContext";
 import { getPersonTheme, getUserAccentColor } from "../utils/theme";
+import { getHouseholdMembersList, getSplitTarget } from "../utils/household";
+import { BUDGET_HOUSEHOLD_UPDATED_EVENT } from "../utils/budgetHousehold";
 
 const formatEur = (val: number | null | undefined): string => {
   return formatMoney(val, { fallback: "0,00 €" });
@@ -102,9 +105,7 @@ const BudgetTricount: React.FC = () => {
 
   // Filtres et tri
   const [searchTerm, setSearchTerm] = useState("");
-  const [payerFilter, setPayerFilter] = useState<"all" | "person1" | "person2">(
-    "all",
-  );
+  const [payerFilter, setPayerFilter] = useState<string>("all");
   const [expandedPockets, setExpandedPockets] = useState<
     Record<string, boolean>
   >({});
@@ -124,6 +125,9 @@ const BudgetTricount: React.FC = () => {
 
   // Modale de règlement de l'équilibre (dépense d'équilibrage)
   const [isSettleModalOpen, setIsSettleModalOpen] = useState(false);
+  const [settleDebtor, setSettleDebtor] = useState<string>("");
+  const [settleCreditor, setSettleCreditor] = useState<string>("");
+  const [settleAmount, setSettleAmount] = useState<number>(0);
   const [settlePocketId, setSettlePocketId] = useState<string>("unallocated");
   const [settleSubPocketId, setSettleSubPocketId] = useState<string>("");
   const [settleLabel, setSettleLabel] = useState<string>("");
@@ -144,6 +148,9 @@ const BudgetTricount: React.FC = () => {
   );
   const [formSplitMethod, setFormSplitMethod] =
     useState<TricountSplitMethod>("50_50");
+  const [formSplitAmounts, setFormSplitAmounts] = useState<
+    Record<string, string>
+  >({});
   const [formNotes, setFormNotes] = useState("");
 
   // Formulaire d'ajout/édition de revenu détaillé
@@ -157,17 +164,42 @@ const BudgetTricount: React.FC = () => {
   const [incomeFormNotes, setIncomeFormNotes] = useState("");
 
   // Formulaire de revenus globaux
-  const [formP1Income, setFormP1Income] = useState<number | "">("");
-  const [formP2Income, setFormP2Income] = useState<number | "">("");
+  const [formMemberIncomes, setFormMemberIncomes] = useState<
+    Record<string, number | "">
+  >({});
 
-  // Mode Solo vs Couple et Détection automatique des profils
+  // Mode Solo / Couple / Famille : membres actifs du foyer
   const isSoloMode =
-    availableUsers.length < 2 || strategy.household?.enabled === false;
-  const p1Name = strategy.household?.person1?.name || currentUser || "Romain";
-  const p2Name =
+    strategy.household?.enabled === false ||
+    strategy.household?.mode === "solo" ||
+    (!strategy.household?.mode && availableUsers.length < 2);
+  const baseP1Name = strategy.household?.person1?.name || currentUser || "Romain";
+  const baseP2Name =
     strategy.household?.person2?.name ||
-    availableUsers.find((u) => u.toLowerCase() !== p1Name.toLowerCase()) ||
+    availableUsers.find(
+      (u) => u.toLowerCase() !== baseP1Name.toLowerCase(),
+    ) ||
     "Sophie";
+  const householdMembers: any[] = useMemo(() => {
+    const list = getHouseholdMembersList(strategy.household);
+    if (isSoloMode) {
+      const primary = list[0];
+      return [
+        primary
+          ? { ...primary, name: primary.name || baseP1Name }
+          : { id: "person1", name: baseP1Name, displayName: baseP1Name },
+      ];
+    }
+    if (list.length >= 2) return list;
+    return [
+      { id: "person1", name: baseP1Name, displayName: baseP1Name },
+      { id: "person2", name: baseP2Name, displayName: baseP2Name },
+    ];
+  }, [strategy.household, isSoloMode, baseP1Name, baseP2Name]);
+  const p1Name = householdMembers[0]?.name || baseP1Name;
+  const p2Name = householdMembers[1]?.name || baseP2Name;
+  const p1Id = householdMembers[0]?.id || "person1";
+  const p2Id = householdMembers[1]?.id || p1Id;
   const p1Color = getUserAccentColor(p1Name);
   const p2Color = getUserAccentColor(p2Name);
   const p1Theme = useMemo(
@@ -178,6 +210,95 @@ const BudgetTricount: React.FC = () => {
     () => getPersonTheme(p2Color, p2Name),
     [p2Color, p2Name],
   );
+  const memberThemes = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getPersonTheme>> = {};
+    for (const member of householdMembers) {
+      map[member.id] = getPersonTheme(
+        member.color || getUserAccentColor(member.name),
+        member.name,
+      );
+    }
+    return map;
+  }, [householdMembers]);
+  const themeForMember = (personId: string) =>
+    memberThemes[personId] || (personId === p2Id ? p2Theme : p1Theme);
+  const memberName = (personId?: string): string => {
+    if (!personId) return "—";
+    if (personId === "shared") return "Commun";
+    return (
+      householdMembers.find((member) => member.id === personId)?.name ||
+      (personId === "person1"
+        ? p1Name
+        : personId === "person2"
+          ? p2Name
+          : personId)
+    );
+  };
+  const defaultMemberId =
+    householdMembers.find(
+      (member) =>
+        member.name.toLowerCase() === currentUser.toLowerCase() ||
+        (member.displayName || "").toLowerCase() ===
+          currentUser.toLowerCase(),
+    )?.id || p1Id;
+  const getBeneficiaryLabel = (personId?: string): string =>
+    personId === "shared" ? "Commun / Foyer" : memberName(personId || p1Id);
+  const getBeneficiaryTheme = (personId?: string) =>
+    personId === "shared"
+      ? undefined
+      : themeForMember(personId || p1Id);
+  const resolveSplitMethodForPocket = (
+    pocket: any,
+    subItem?: any,
+  ): TricountSplitMethod => {
+    if (isSoloMode) return `100_${p1Id}`;
+    const direct =
+      subItem?.personId ||
+      (pocket?.ownership &&
+      pocket.ownership !== "shared" &&
+      pocket.ownership !== "dossier"
+        ? pocket.ownership
+        : undefined);
+    if (direct) return `100_${direct}`;
+    if (pocket?.splitMethod) return pocket.splitMethod;
+    return "50_50";
+  };
+  const initSplitAmountsForPocket = (pocket: any) => {
+    const next: Record<string, string> = {};
+    if (pocket?.splitMethod === "custom" && pocket.memberAmounts) {
+      for (const member of householdMembers) {
+        const amount = pocket.memberAmounts[member.id];
+        next[member.id] = amount != null ? String(amount) : "";
+      }
+    }
+    setFormSplitAmounts(next);
+  };
+  const getSplitLabel = (exp: {
+    splitMethod?: string;
+    splitAmounts?: Record<string, number>;
+  }): { label: string; style?: React.CSSProperties } => {
+    if (isSoloMode) {
+      return { label: `100% ${p1Name}`, style: p1Theme.badgeStyle };
+    }
+    const method = exp.splitMethod || "50_50";
+    const target = getSplitTarget(method, householdMembers);
+    if (target) {
+      return {
+        label: `100% ${memberName(target)}`,
+        style: themeForMember(target).badgeStyle,
+      };
+    }
+    if (method === "proportional") {
+      return { label: "Prorata", style: p1Theme.badgeStyle };
+    }
+    if (
+      method === "custom" ||
+      (exp.splitAmounts && Object.keys(exp.splitAmounts).length > 0)
+    ) {
+      return { label: "Montants fixes", style: p1Theme.badgeStyle };
+    }
+    return { label: "50/50", style: p1Theme.badgeStyle };
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -213,9 +334,11 @@ const BudgetTricount: React.FC = () => {
     const handleUpdate = () => loadData();
     window.addEventListener("tricount_data_updated", handleUpdate);
     window.addEventListener("savings_strategy_updated", handleUpdate);
+    window.addEventListener(BUDGET_HOUSEHOLD_UPDATED_EVENT, handleUpdate);
     return () => {
       window.removeEventListener("tricount_data_updated", handleUpdate);
       window.removeEventListener("savings_strategy_updated", handleUpdate);
+      window.removeEventListener(BUDGET_HOUSEHOLD_UPDATED_EVENT, handleUpdate);
     };
   }, [selectedMonth, currentUser]);
 
@@ -224,16 +347,37 @@ const BudgetTricount: React.FC = () => {
     return calculateMonthlyBudgetSummary(selectedMonth, strategy, currentUser);
   }, [selectedMonth, expenses, incomes, monthlyConfig, strategy, currentUser]);
 
-  // Règlement de l'équilibre : possible uniquement en couple et avec une dette réelle
-  const canSettle =
-    !isSoloMode &&
-    summary.balance.debtor !== "none" &&
-    summary.balance.creditor !== "none" &&
-    summary.balance.transferAmount > 0;
-  const settlementDebtorName =
-    summary.balance.debtor === "person1" ? p1Name : p2Name;
-  const settlementCreditorName =
-    summary.balance.creditor === "person1" ? p1Name : p2Name;
+  // Règlements de l'équilibre : un ou plusieurs virements selon les membres
+  const settlementList: Array<{
+    debtor: string;
+    creditor: string;
+    amount: number;
+  }> = useMemo(() => {
+    const list = summary.balance.settlements;
+    if (Array.isArray(list) && list.length > 0) {
+      return list.map((item) => ({
+        debtor: item.from,
+        creditor: item.to,
+        amount: item.amount,
+      }));
+    }
+    if (
+      !isSoloMode &&
+      summary.balance.debtor !== "none" &&
+      summary.balance.creditor !== "none" &&
+      summary.balance.transferAmount > 0
+    ) {
+      return [
+        {
+          debtor: summary.balance.debtor,
+          creditor: summary.balance.creditor,
+          amount: summary.balance.transferAmount,
+        },
+      ];
+    }
+    return [];
+  }, [summary.balance, isSoloMode]);
+  const canSettle = settlementList.length > 0;
 
   // Date du règlement : aujourd'hui si le mois est en cours, sinon le dernier jour du mois
   const settlementDate = useMemo(() => {
@@ -246,7 +390,10 @@ const BudgetTricount: React.FC = () => {
   }, [selectedMonth]);
 
   // Répartition prorata dynamique basée sur les revenus du mois
-  const totalMonthlyIncome = (summary.p1Income || 0) + (summary.p2Income || 0);
+  const totalMonthlyIncome = Object.values(summary.memberIncomes || {}).reduce(
+    (sum, value) => sum + (Number(value) || 0),
+    0,
+  ) || (summary.p1Income || 0) + (summary.p2Income || 0);
   const p1Ratio =
     totalMonthlyIncome > 0
       ? Math.round(((summary.p1Income || 0) / totalMonthlyIncome) * 100)
@@ -315,11 +462,7 @@ const BudgetTricount: React.FC = () => {
     setFormAmount(
       suggestedAmount && suggestedAmount > 0 ? suggestedAmount : "",
     );
-    const initialPayer: TricountPayer =
-      defaultPayer ||
-      (currentUser.toLowerCase() === p2Name.toLowerCase() && !isSoloMode
-        ? "person2"
-        : "person1");
+    const initialPayer: TricountPayer = defaultPayer || defaultMemberId;
     setFormPayer(initialPayer);
 
     const pocketId = defaultPocketId || "unallocated";
@@ -333,32 +476,33 @@ const BudgetTricount: React.FC = () => {
     const isPlac = isPlacementPocket(pocket) || defaultNature === "placement";
     setFormNature(isPlac ? "placement" : "expense");
 
+    const directMember =
+      defaultPayer ||
+      subItem?.personId ||
+      (pocket?.ownership &&
+      pocket.ownership !== "shared" &&
+      pocket.ownership !== "dossier"
+        ? pocket.ownership
+        : undefined);
     if (isSoloMode) {
-      setFormSplitMethod("100_person1");
-    } else if (defaultPayer === "person1") {
-      setFormSplitMethod("100_person1");
-      setFormPayer("person1");
-    } else if (defaultPayer === "person2") {
-      setFormSplitMethod("100_person2");
-      setFormPayer("person2");
-    } else if (subItem?.personId === "person1") {
-      setFormSplitMethod("100_person1");
-      setFormPayer("person1");
-    } else if (subItem?.personId === "person2") {
-      setFormSplitMethod("100_person2");
-      setFormPayer("person2");
-    } else if (pocket?.ownership === "person1") {
-      setFormSplitMethod("100_person1");
-      setFormPayer("person1");
-    } else if (pocket?.ownership === "person2") {
-      setFormSplitMethod("100_person2");
-      setFormPayer("person2");
-    } else if (pocket?.splitMethod === "proportional") {
-      setFormSplitMethod("proportional");
+      setFormSplitMethod(`100_${p1Id}`);
+      setFormPayer(p1Id);
+    } else if (directMember) {
+      setFormSplitMethod(`100_${directMember}`);
+      setFormPayer(directMember);
+    } else if (pocket?.splitMethod) {
+      setFormSplitMethod(pocket.splitMethod);
     } else {
       setFormSplitMethod("50_50");
     }
-
+    const initialAmounts: Record<string, string> = {};
+    if (pocket?.splitMethod === "custom" && pocket.memberAmounts) {
+      for (const member of householdMembers) {
+        const amount = pocket.memberAmounts[member.id];
+        initialAmounts[member.id] = amount != null ? String(amount) : "";
+      }
+    }
+    setFormSplitAmounts(initialAmounts);
     setFormNotes("");
     setIsExpenseModalOpen(true);
   };
@@ -369,11 +513,19 @@ const BudgetTricount: React.FC = () => {
     setFormDate(exp.date);
     setFormLabel(exp.label);
     setFormAmount(exp.amount);
-    setFormPayer(isSoloMode ? "person1" : exp.payerPersonId);
+    setFormPayer(isSoloMode ? p1Id : exp.payerPersonId || defaultMemberId);
     setFormPocketId(exp.pocketId || "unallocated");
     setFormSubPocketId(exp.subPocketId || "");
     setFormSubPocketName(exp.subPocketName || "");
-    setFormSplitMethod(isSoloMode ? "100_person1" : exp.splitMethod || "50_50");
+    setFormSplitMethod(
+      isSoloMode ? `100_${p1Id}` : exp.splitMethod || "50_50",
+    );
+    const editAmounts: Record<string, string> = {};
+    for (const member of householdMembers) {
+      const amount = exp.splitAmounts?.[member.id];
+      editAmounts[member.id] = amount != null ? String(amount) : "";
+    }
+    setFormSplitAmounts(editAmounts);
     setFormNotes(exp.notes || "");
     const pocket = strategy.pockets.find((p) => p.id === exp.pocketId);
     setFormNature(
@@ -402,6 +554,26 @@ const BudgetTricount: React.FC = () => {
       : formSubPocketName || undefined;
 
     const expenseMonth = formDate.slice(0, 7) || selectedMonth;
+    const expenseAmount = Math.round(Number(formAmount) * 100) / 100;
+    let splitAmounts: Record<string, number> | undefined;
+    if (formSplitMethod === "custom") {
+      splitAmounts = {};
+      let totalShares = 0;
+      for (const member of householdMembers) {
+        const share =
+          parseFloat(
+            String(formSplitAmounts[member.id] ?? "").replace(",", "."),
+          ) || 0;
+        splitAmounts[member.id] = Math.round(share * 100) / 100;
+        totalShares += share;
+      }
+      if (Math.abs(totalShares - Number(formAmount)) > 0.01) {
+        alert(
+          "La somme des montants fixes doit être égale au montant de l'opération.",
+        );
+        return;
+      }
+    }
 
     const newExpense: TricountExpense = {
       id: editingExpense
@@ -410,7 +582,7 @@ const BudgetTricount: React.FC = () => {
       month: expenseMonth,
       date: formDate,
       label: formLabel.trim(),
-      amount: Math.round(Number(formAmount) * 100) / 100,
+      amount: expenseAmount,
       payerPersonId: formPayer,
       pocketId: formPocketId,
       pocketName,
@@ -418,6 +590,7 @@ const BudgetTricount: React.FC = () => {
       subPocketName,
       nature: formNature,
       splitMethod: formSplitMethod,
+      splitAmounts,
       source: editingExpense?.source || "manual",
       bankAccount: editingExpense?.bankAccount,
       bankReference: editingExpense?.bankReference,
@@ -445,14 +618,22 @@ const BudgetTricount: React.FC = () => {
     );
   };
 
-  // Ouvrir le popup de règlement de l'équilibre
-  const handleOpenSettlement = () => {
-    if (!canSettle) return;
+  // Ouvrir le popup de règlement de l'équilibre (un virement précis)
+  const handleOpenSettlement = (settlement?: {
+    debtor: string;
+    creditor: string;
+    amount: number;
+  }) => {
+    const target = settlement || settlementList[0];
+    if (!target || isSoloMode) return;
     settleSubmittingRef.current = false;
+    setSettleDebtor(target.debtor);
+    setSettleCreditor(target.creditor);
+    setSettleAmount(target.amount);
     setSettlePocketId("unallocated");
     setSettleSubPocketId("");
     setSettleLabel(
-      `Règlement du solde — ${settlementDebtorName} → ${settlementCreditorName}`,
+      `Règlement du solde — ${memberName(target.debtor)} → ${memberName(target.creditor)}`,
     );
     setIsSettleModalOpen(true);
   };
@@ -463,18 +644,19 @@ const BudgetTricount: React.FC = () => {
     // Verrou anti double-soumission : une seule écriture par ouverture.
     if (settleSubmittingRef.current) return;
     settleSubmittingRef.current = true;
-    const debtor = summary.balance.debtor;
-    const creditor = summary.balance.creditor;
-    const amount = summary.balance.transferAmount;
-    if (debtor === "none" || creditor === "none" || amount <= 0) {
+    const debtor = settleDebtor;
+    const creditor = settleCreditor;
+    const amount = settleAmount;
+    if (!debtor || !creditor || amount <= 0) {
       setIsSettleModalOpen(false);
+      settleSubmittingRef.current = false;
       return;
     }
 
     const pocket = strategy.pockets.find((p) => p.id === settlePocketId);
     const subItem = pocket?.subItems?.find((s) => s.id === settleSubPocketId);
-    const debtorName = debtor === "person1" ? p1Name : p2Name;
-    const creditorName = creditor === "person1" ? p1Name : p2Name;
+    const debtorName = memberName(debtor);
+    const creditorName = memberName(creditor);
 
     const settlement = buildSettlementExpense({
       amount,
@@ -523,11 +705,7 @@ const BudgetTricount: React.FC = () => {
     setIncomeFormDate(today.startsWith(selectedMonth) ? today : defaultDate);
     setIncomeFormLabel("");
     setIncomeFormAmount("");
-    const defaultBen: TricountBeneficiary =
-      currentUser.toLowerCase() === p2Name.toLowerCase() && !isSoloMode
-        ? "person2"
-        : "person1";
-    setIncomeFormBeneficiary(defaultBen);
+    setIncomeFormBeneficiary(isSoloMode ? p1Id : defaultMemberId);
     setIncomeFormNotes("");
     setIsIncomeItemModalOpen(true);
   };
@@ -538,7 +716,9 @@ const BudgetTricount: React.FC = () => {
     setIncomeFormLabel(inc.label);
     setIncomeFormAmount(inc.amount);
     setIncomeFormBeneficiary(
-      isSoloMode ? "person1" : inc.beneficiaryPersonId || "person1",
+      isSoloMode
+        ? p1Id
+        : inc.beneficiaryPersonId || defaultMemberId,
     );
     setIncomeFormNotes(inc.notes || "");
     setIsIncomeItemModalOpen(true);
@@ -565,7 +745,7 @@ const BudgetTricount: React.FC = () => {
       date: incomeFormDate,
       label: incomeFormLabel.trim(),
       amount: Math.round(Number(incomeFormAmount) * 100) / 100,
-      beneficiaryPersonId: isSoloMode ? "person1" : incomeFormBeneficiary,
+      beneficiaryPersonId: isSoloMode ? p1Id : incomeFormBeneficiary,
       source: editingIncome?.source || "manual",
       bankAccount: editingIncome?.bankAccount,
       bankReference: editingIncome?.bankReference,
@@ -598,74 +778,74 @@ const BudgetTricount: React.FC = () => {
 
   // Ouvrir modale d'édition globale des revenus du mois
   const handleOpenIncomeModal = () => {
-    setFormP1Income(summary.p1Income);
-    setFormP2Income(isSoloMode ? 0 : summary.p2Income);
+    const initial: Record<string, number | ""> = {};
+    for (const member of householdMembers) {
+      initial[member.id] =
+        isSoloMode && member.id !== p1Id
+          ? 0
+          : summary.memberIncomes?.[member.id] ??
+            (member.id === p1Id
+              ? summary.p1Income || 0
+              : member.id === p2Id
+                ? summary.p2Income || 0
+                : 0);
+    }
+    setFormMemberIncomes(initial);
     setIsIncomeModalOpen(true);
   };
 
   const handleSaveIncomes = (e: React.FormEvent) => {
     e.preventDefault();
-    if (formP1Income === "" || (!isSoloMode && formP2Income === "")) return;
-    const p1Val = Number(formP1Income) || 0;
-    const p2Val = isSoloMode ? 0 : Number(formP2Income) || 0;
+    const members = isSoloMode ? [householdMembers[0]] : householdMembers;
+    const values: Record<string, number> = {};
+    for (const member of members) {
+      const rawValue = formMemberIncomes[member.id];
+      if (rawValue === "" || rawValue === undefined) return;
+      values[member.id] = Number(rawValue) || 0;
+    }
+    const p1Val = values[p1Id] || 0;
+    const p2Val = p2Id !== p1Id ? values[p2Id] || 0 : 0;
 
     saveMonthlyConfig(
       {
         month: selectedMonth,
         p1Income: p1Val,
         p2Income: p2Val,
+        ...(householdMembers.length > 2 ? { memberIncomes: values } : {}),
         isStrategyApplied: monthlyConfig?.isStrategyApplied ?? false,
         targetSavingsRate: monthlyConfig?.targetSavingsRate,
       },
       currentUser,
     );
 
-    // Synchroniser directement avec la table des opérations de revenus
+    // Synchroniser les opérations de revenus pour chaque membre
     const currentMonthIncomes = getIncomesForMonth(selectedMonth, currentUser);
-    const existingP1 = currentMonthIncomes.find(
-      (i) => (i.beneficiaryPersonId || "person1") === "person1",
-    );
-    const existingP2 = currentMonthIncomes.find(
-      (i) => i.beneficiaryPersonId === "person2",
-    );
-
-    if (p1Val > 0) {
-      if (existingP1) {
-        addOrUpdateIncome({ ...existingP1, amount: p1Val }, currentUser);
-      } else {
-        addOrUpdateIncome(
-          {
-            id: `inc_${Date.now()}_p1`,
-            month: selectedMonth,
-            date: `${selectedMonth}-01`,
-            label: `Salaire / Revenu net ${p1Name}`,
-            amount: p1Val,
-            beneficiaryPersonId: "person1",
-            source: "manual",
-            createdAt: Date.now(),
-          },
-          currentUser,
-        );
-      }
-    }
-
-    if (!isSoloMode && p2Val > 0) {
-      if (existingP2) {
-        addOrUpdateIncome({ ...existingP2, amount: p2Val }, currentUser);
-      } else {
-        addOrUpdateIncome(
-          {
-            id: `inc_${Date.now()}_p2`,
-            month: selectedMonth,
-            date: `${selectedMonth}-01`,
-            label: `Salaire / Revenu net ${p2Name}`,
-            amount: p2Val,
-            beneficiaryPersonId: "person2",
-            source: "manual",
-            createdAt: Date.now() + 1,
-          },
-          currentUser,
-        );
+    let offset = 0;
+    for (const member of members) {
+      const memberVal = values[member.id] || 0;
+      const existing = currentMonthIncomes.find(
+        (income) =>
+          (income.beneficiaryPersonId || p1Id) === member.id,
+      );
+      if (memberVal > 0) {
+        if (existing) {
+          addOrUpdateIncome({ ...existing, amount: memberVal }, currentUser);
+        } else {
+          addOrUpdateIncome(
+            {
+              id: `inc_${Date.now()}_${member.id}`,
+              month: selectedMonth,
+              date: `${selectedMonth}-01`,
+              label: `Salaire / Revenu net ${member.name}`,
+              amount: memberVal,
+              beneficiaryPersonId: member.id,
+              source: "manual",
+              createdAt: Date.now() + offset,
+            },
+            currentUser,
+          );
+          offset += 1;
+        }
       }
     }
 
@@ -695,7 +875,12 @@ const BudgetTricount: React.FC = () => {
               Budget
             </h1>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
-              <Users className="w-3.5 h-3.5" /> Espace Foyer
+              {isSoloMode ? (
+                <User className="w-3.5 h-3.5" />
+              ) : (
+                <Users className="w-3.5 h-3.5" />
+              )}{" "}
+              {isSoloMode ? "Espace Solo" : "Espace Foyer"}
             </span>
           </div>
           <p className="text-sm text-[#8a8a8a] mt-1">
@@ -834,14 +1019,26 @@ const BudgetTricount: React.FC = () => {
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
               {formatEur(summary.totalIncome)}
             </div>
-            <div className="flex items-center justify-center gap-2 text-xs text-[#555555] mt-2">
-              <span style={p1Theme.textStyle} className="font-semibold">
-                {p1Name}: {formatEur(summary.p1Income)}
-              </span>
-              •
-              <span style={p2Theme.textStyle} className="font-semibold">
-                {p2Name}: {formatEur(summary.p2Income)}
-              </span>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#555555] mt-2">
+              {householdMembers.map((member, index) => {
+                const income =
+                  summary.memberIncomes?.[member.id] ??
+                  (member.id === p1Id
+                    ? summary.p1Income
+                    : member.id === p2Id
+                      ? summary.p2Income
+                      : 0);
+                return (
+                  <span
+                    key={member.id}
+                    style={themeForMember(member.id).textStyle}
+                    className="font-semibold"
+                  >
+                    {index > 0 && " • "}
+                    {member.name}: {formatEur(income)}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -860,16 +1057,26 @@ const BudgetTricount: React.FC = () => {
             <div className="text-2xl font-bold text-[#f5f5f5]">
               {formatEur(summary.totalExpenses)}
             </div>
-            <div className="flex items-center justify-center gap-2 text-xs text-[#555555] mt-2">
-              <span style={p1Theme.textStyle} className="font-medium">
-                Payé {p1Name}:{" "}
-                {formatEur(summary.p1BudgetPaid ?? summary.balance.totalP1Paid)}
-              </span>
-              •
-              <span style={p2Theme.textStyle} className="font-medium">
-                {p2Name}:{" "}
-                {formatEur(summary.p2BudgetPaid ?? summary.balance.totalP2Paid)}
-              </span>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#555555] mt-2">
+              {householdMembers.map((member, index) => {
+                const paid =
+                  summary.memberBudgetPaid?.[member.id] ??
+                  (member.id === p1Id
+                    ? summary.p1BudgetPaid ?? summary.balance.totalP1Paid
+                    : member.id === p2Id
+                      ? summary.p2BudgetPaid ?? summary.balance.totalP2Paid
+                      : 0);
+                return (
+                  <span
+                    key={member.id}
+                    style={themeForMember(member.id).textStyle}
+                    className="font-medium"
+                  >
+                    {index > 0 && " • "}
+                    {member.name}: {formatEur(paid)}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -904,21 +1111,25 @@ const BudgetTricount: React.FC = () => {
               className="flex items-center justify-center gap-2 text-xs text-[#555555] mt-2"
               title={`Total placé : ${formatEur(summary.totalPlacements)} • Libre : ${formatEur(summary.unplacedSavings)}`}
             >
-              {isSoloMode ? (
-                <span style={p1Theme.textStyle} className="font-semibold">
-                  {p1Name}: {formatEur(summary.p1SavingsAmount ?? summary.realSavingsAmount)}
-                </span>
-              ) : (
-                <>
-                  <span style={p1Theme.textStyle} className="font-semibold">
-                    {p1Name}: {formatEur(summary.p1SavingsAmount ?? 0)}
+              {householdMembers.map((member, index) => {
+                const amount =
+                  summary.memberSavingsAmount?.[member.id] ??
+                  (member.id === p1Id
+                    ? summary.p1SavingsAmount ?? summary.realSavingsAmount
+                    : member.id === p2Id
+                      ? summary.p2SavingsAmount ?? 0
+                      : 0);
+                return (
+                  <span
+                    key={member.id}
+                    style={themeForMember(member.id).textStyle}
+                    className="font-semibold"
+                  >
+                    {index > 0 && " • "}
+                    {member.name}: {formatEur(amount)}
                   </span>
-                  •
-                  <span style={p2Theme.textStyle} className="font-semibold">
-                    {p2Name}: {formatEur(summary.p2SavingsAmount ?? 0)}
-                  </span>
-                </>
-              )}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -928,7 +1139,7 @@ const BudgetTricount: React.FC = () => {
           className={`card flex flex-col items-center justify-center text-center transition ${
             canSettle ? "cursor-pointer hover:border-[#c8a55e]/40" : ""
           }`}
-          onClick={canSettle ? handleOpenSettlement : undefined}
+          onClick={canSettle ? () => handleOpenSettlement() : undefined}
           onKeyDown={
             canSettle
               ? (e) => {
@@ -943,7 +1154,7 @@ const BudgetTricount: React.FC = () => {
           tabIndex={canSettle ? 0 : undefined}
           aria-label={
             canSettle
-              ? `Ajouter une dépense de ${formatEur(summary.balance.transferAmount)} pour équilibrer les comptes`
+              ? `Ajouter une dépense de ${formatEur(settlementList[0]?.amount ?? 0)} pour équilibrer les comptes`
               : undefined
           }
         >
@@ -960,7 +1171,7 @@ const BudgetTricount: React.FC = () => {
                   Gestion individuelle — 100% alloué à {p1Name}
                 </p>
               </div>
-            ) : summary.balance.debtor === "none" ? (
+            ) : settlementList.length === 0 ? (
               <div>
                 <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
                   Comptes équilibrés
@@ -970,36 +1181,57 @@ const BudgetTricount: React.FC = () => {
                   {summary.balance.sharedExpensesCount} dépenses partagées)
                 </p>
               </div>
-            ) : (
+            ) : settlementList.length === 1 ? (
               <div>
                 <div className="text-lg font-bold text-[#f5f5f5]">
                   <span
                     style={
-                      summary.balance.debtor === "person1"
-                        ? p1Theme.textStyle
-                        : p2Theme.textStyle
+                      themeForMember(settlementList[0].debtor).textStyle
                     }
                   >
-                    {summary.balance.debtor === "person1" ? p1Name : p2Name}
+                    {memberName(settlementList[0].debtor)}
                   </span>{" "}
                   doit{" "}
-                  <span className="text-[#c8a55e] text-[#c8a55e] font-extrabold">
-                    {formatEur(summary.balance.transferAmount)}
+                  <span className="text-[#c8a55e] font-extrabold">
+                    {formatEur(settlementList[0].amount)}
                   </span>
                 </div>
                 <p className="text-xs text-[#555555] mt-1">
                   À rembourser à{" "}
                   <strong
                     style={
-                      summary.balance.creditor === "person1"
-                        ? p1Theme.textStyle
-                        : p2Theme.textStyle
+                      themeForMember(settlementList[0].creditor).textStyle
                     }
                   >
-                    {summary.balance.creditor === "person1" ? p1Name : p2Name}
+                    {memberName(settlementList[0].creditor)}
                   </strong>{" "}
                   pour clore {formatMonthLabel(selectedMonth).split(" ")[0]}
                 </p>
+              </div>
+            ) : (
+              <div className="w-full space-y-1">
+                <div className="text-sm font-bold text-[#f5f5f5]">
+                  {settlementList.length} règlements à faire
+                </div>
+                {settlementList.map((settlement, index) => (
+                  <button
+                    key={`${settlement.debtor}-${settlement.creditor}-${index}`}
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleOpenSettlement(settlement);
+                    }}
+                    className="w-full text-[11px] px-2 py-1 rounded-lg border border-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.04)] flex items-center justify-between gap-2"
+                  >
+                    <span>
+                      {memberName(settlement.debtor)} →{" "}
+                      {memberName(settlement.creditor)}
+                    </span>
+                    <strong className="text-[#c8a55e]">
+                      {formatEur(settlement.amount)}
+                    </strong>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -1042,9 +1274,12 @@ const BudgetTricount: React.FC = () => {
                 onChange={(e) => setPayerFilter(e.target.value as any)}
                 className="input-field py-1 px-2 text-xs w-auto cursor-pointer"
               >
-                <option value="all">Tous payeurs</option>
-                <option value="person1">{p1Name}</option>
-                <option value="person2">{p2Name}</option>
+                <option value="all">Tous les membres</option>
+                {householdMembers.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name}
+                  </option>
+                ))}
               </select>
             )}
 
@@ -1093,11 +1328,8 @@ const BudgetTricount: React.FC = () => {
               const displayedIncomes = incomes
                 .filter((i) => {
                   if (payerFilter !== "all") {
-                    const ben = i.beneficiaryPersonId || "person1";
-                    if (payerFilter === "person1" && ben === "person2")
-                      return false;
-                    if (payerFilter === "person2" && ben === "person1")
-                      return false;
+                    const ben = i.beneficiaryPersonId || p1Id;
+                    if (ben !== "shared" && ben !== payerFilter) return false;
                   }
                   if (searchTerm.trim()) {
                     const s = searchTerm.toLowerCase();
@@ -1254,20 +1486,11 @@ const BudgetTricount: React.FC = () => {
                             </thead>
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                               {displayedIncomes.map((inc) => {
-                                const ben =
-                                  inc.beneficiaryPersonId || "person1";
-                                const isP1 = ben === "person1";
+                                const ben = inc.beneficiaryPersonId || p1Id;
                                 const isShared = ben === "shared";
-                                const benName = isP1
-                                  ? p1Name
-                                  : isShared
-                                    ? "Commun / Foyer"
-                                    : p2Name;
-                                const benTheme = isP1
-                                  ? p1Theme
-                                  : isShared
-                                    ? p1Theme
-                                    : p2Theme;
+                                const benName = getBeneficiaryLabel(ben);
+                                const benTheme =
+                                  getBeneficiaryTheme(ben) || p1Theme;
 
                                 return (
                                   <tr
@@ -1458,13 +1681,13 @@ const BudgetTricount: React.FC = () => {
                       {comp.ownership && (
                         <span
                           style={
-                            comp.ownership === "person1"
-                              ? p1Theme.badgeStyle
-                              : comp.ownership === "person2"
-                                ? p2Theme.badgeStyle
-                                : comp.ownership === "shared"
-                                  ? p1Theme.badgeStyle
-                                  : undefined
+                            comp.ownership === "dossier"
+                              ? undefined
+                              : comp.ownership === "shared"
+                                ? getSplitLabel({
+                                    splitMethod: pocketObj?.splitMethod,
+                                  }).style
+                                : themeForMember(comp.ownership).badgeStyle
                           }
                           className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                             comp.ownership === "dossier"
@@ -1475,12 +1698,10 @@ const BudgetTricount: React.FC = () => {
                           {comp.ownership === "dossier"
                             ? "Dossier"
                             : comp.ownership === "shared"
-                              ? pocketObj?.splitMethod === "proportional"
-                                ? "Prorata"
-                                : "50/50"
-                              : comp.ownership === "person1"
-                                ? p1Name
-                                : p2Name}
+                              ? getSplitLabel({
+                                  splitMethod: pocketObj?.splitMethod,
+                                }).label
+                              : memberName(comp.ownership)}
                         </span>
                       )}
                     </div>
@@ -1639,9 +1860,13 @@ const BudgetTricount: React.FC = () => {
                             </thead>
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                               {pocketExpenses.map((exp) => {
-                                const isP1 = exp.payerPersonId === "person1";
-                                const payerName = isP1 ? p1Name : p2Name;
-                                const payerTheme = isP1 ? p1Theme : p2Theme;
+                                const payerName = memberName(
+                                  exp.payerPersonId || p1Id,
+                                );
+                                const payerTheme = themeForMember(
+                                  exp.payerPersonId || p1Id,
+                                );
+                                const splitBadge = getSplitLabel(exp);
 
                                 return (
                                   <tr
@@ -1688,42 +1913,12 @@ const BudgetTricount: React.FC = () => {
                                       </span>
                                     </td>
                                     <td className="px-3 py-2 whitespace-nowrap">
-                                      {isSoloMode ? (
-                                        <span
-                                          style={p1Theme.badgeStyle}
-                                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                        >
-                                          100% {p1Name}
-                                        </span>
-                                      ) : exp.splitMethod === "50_50" ? (
-                                        <span
-                                          style={p1Theme.badgeStyle}
-                                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                        >
-                                          50/50
-                                        </span>
-                                      ) : exp.splitMethod === "proportional" ? (
-                                        <span
-                                          style={p1Theme.badgeStyle}
-                                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                        >
-                                          Prorata
-                                        </span>
-                                      ) : exp.splitMethod === "100_person1" ? (
-                                        <span
-                                          style={p1Theme.badgeStyle}
-                                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                        >
-                                          100% {p1Name}
-                                        </span>
-                                      ) : (
-                                        <span
-                                          style={p2Theme.badgeStyle}
-                                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                        >
-                                          100% {p2Name}
-                                        </span>
-                                      )}
+                                      <span
+                                        style={splitBadge.style}
+                                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                                      >
+                                        {splitBadge.label}
+                                      </span>
                                     </td>
                                     <td className="px-3 py-2 text-right whitespace-nowrap font-bold text-[#f5f5f5]">
                                       {formatEur(exp.amount)}
@@ -1942,128 +2137,105 @@ const BudgetTricount: React.FC = () => {
                       {percentPlaced}% placé
                     </div>
 
-                    {/* Détail par personne pour cette poche (si couple) */}
+                    {/* Détail par membre pour cette poche (si foyer) */}
                     {!isSoloMode && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 pb-1">
-                        {/* Personne 1 */}
-                        <div className="p-2 rounded-lg bg-white/70 dark:bg-[#0a0a0a]/30 border border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="font-bold px-1.5 py-0.5 rounded text-[11px]"
-                              style={p1Theme.badgeStyle}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1 pb-1">
+                        {householdMembers.map((member) => {
+                          const id = member.id;
+                          const theme = themeForMember(id);
+                          const allocated =
+                            comp.memberAllocated?.[id] ??
+                            (id === p1Id
+                              ? comp.p1Allocated
+                              : id === p2Id
+                                ? comp.p2Allocated
+                                : 0) ??
+                            0;
+                          const placed =
+                            comp.memberPlaced?.[id] ??
+                            (id === p1Id
+                              ? comp.p1Placed
+                              : id === p2Id
+                                ? comp.p2Placed
+                                : 0) ??
+                            0;
+                          const planned =
+                            comp.memberPlanned?.[id] ??
+                            (id === p1Id
+                              ? comp.p1Planned
+                              : id === p2Id
+                                ? comp.p2Planned
+                                : undefined);
+                          const remaining =
+                            comp.memberRemaining?.[id] ??
+                            (id === p1Id
+                              ? comp.p1Remaining
+                              : id === p2Id
+                                ? comp.p2Remaining
+                                : 0) ??
+                            0;
+                          return (
+                            <div
+                              key={id}
+                              className="p-2 rounded-lg bg-white/70 dark:bg-[#0a0a0a]/30 border border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs"
                             >
-                              {p1Name}
-                            </span>
-                            <div className="flex flex-col">
-                              <span className="text-[#f5f5f5] font-semibold">
-                                {formatEur(comp.p1Allocated || 0)}{" "}
-                                <span className="text-[10px] font-normal text-[#555555]">
-                                  à placer
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="font-bold px-1.5 py-0.5 rounded text-[11px]"
+                                  style={theme.badgeStyle}
+                                >
+                                  {member.name}
                                 </span>
-                              </span>
-                              <span className="text-[10px] text-[#555555]">
-                                Déjà placé : {formatEur(comp.p1Placed || 0)}
-                                {comp.p1Planned !== undefined &&
-                                  comp.p1Planned !== comp.p1Allocated && (
-                                    <span className="text-[#555555]">
-                                      {" "}
-                                      (Plan : {formatEur(comp.p1Planned)})
+                                <div className="flex flex-col">
+                                  <span className="text-[#f5f5f5] font-semibold">
+                                    {formatEur(allocated)}{" "}
+                                    <span className="text-[10px] font-normal text-[#555555]">
+                                      à placer
                                     </span>
-                                  )}
-                              </span>
+                                  </span>
+                                  <span className="text-[10px] text-[#555555]">
+                                    Déjà placé : {formatEur(placed)}
+                                    {planned !== undefined &&
+                                      planned !== allocated && (
+                                        <span className="text-[#555555]">
+                                          {" "}
+                                          (Plan : {formatEur(planned)})
+                                        </span>
+                                      )}
+                                  </span>
+                                </div>
+                              </div>
+                              <div>
+                                {remaining > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenAddExpense(
+                                        comp.pocketId === "unallocated_placement"
+                                          ? "unallocated"
+                                          : comp.pocketId,
+                                        undefined,
+                                        "placement",
+                                        remaining,
+                                        id,
+                                      );
+                                    }}
+                                    className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md text-white transition hover:opacity-90 shadow-2xs"
+                                    style={{ backgroundColor: theme.hex }}
+                                  >
+                                    <Plus size={11} />
+                                    <span>Reste {formatEur(remaining)}</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 px-2 py-1">
+                                    ✓ Placé
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                          <div>
-                            {(comp.p1Remaining || 0) > 0 ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenAddExpense(
-                                    comp.pocketId === "unallocated_placement"
-                                      ? "unallocated"
-                                      : comp.pocketId,
-                                    undefined,
-                                    "placement",
-                                    comp.p1Remaining,
-                                    "person1",
-                                  );
-                                }}
-                                className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md text-white transition hover:opacity-90 shadow-2xs"
-                                style={{ backgroundColor: p1Theme.hex }}
-                              >
-                                <Plus size={11} />
-                                <span>
-                                  Reste {formatEur(comp.p1Remaining || 0)}
-                                </span>
-                              </button>
-                            ) : (
-                              <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 px-2 py-1">
-                                ✓ Placé
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Personne 2 */}
-                        <div className="p-2 rounded-lg bg-white/70 dark:bg-[#0a0a0a]/30 border border-[rgba(255,255,255,0.06)] flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="font-bold px-1.5 py-0.5 rounded text-[11px]"
-                              style={p2Theme.badgeStyle}
-                            >
-                              {p2Name}
-                            </span>
-                            <div className="flex flex-col">
-                              <span className="text-[#f5f5f5] font-semibold">
-                                {formatEur(comp.p2Allocated || 0)}{" "}
-                                <span className="text-[10px] font-normal text-[#555555]">
-                                  à placer
-                                </span>
-                              </span>
-                              <span className="text-[10px] text-[#555555]">
-                                Déjà placé : {formatEur(comp.p2Placed || 0)}
-                                {comp.p2Planned !== undefined &&
-                                  comp.p2Planned !== comp.p2Allocated && (
-                                    <span className="text-[#555555]">
-                                      {" "}
-                                      (Plan : {formatEur(comp.p2Planned)})
-                                    </span>
-                                  )}
-                              </span>
-                            </div>
-                          </div>
-                          <div>
-                            {(comp.p2Remaining || 0) > 0 ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenAddExpense(
-                                    comp.pocketId === "unallocated_placement"
-                                      ? "unallocated"
-                                      : comp.pocketId,
-                                    undefined,
-                                    "placement",
-                                    comp.p2Remaining,
-                                    "person2",
-                                  );
-                                }}
-                                className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md text-white transition hover:opacity-90 shadow-2xs"
-                                style={{ backgroundColor: p2Theme.hex }}
-                              >
-                                <Plus size={11} />
-                                <span>
-                                  Reste {formatEur(comp.p2Remaining || 0)}
-                                </span>
-                              </button>
-                            ) : (
-                              <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 px-2 py-1">
-                                ✓ Placé
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                          );
+                        })}
                       </div>
                     )}
 
@@ -2076,50 +2248,43 @@ const BudgetTricount: React.FC = () => {
                             {placementOps.length})
                           </span>
                           <div className="flex items-center gap-2">
-                            {!isSoloMode && (comp.p1Remaining || 0) > 0 && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenAddExpense(
-                                    comp.pocketId === "unallocated_placement"
-                                      ? "unallocated"
-                                      : comp.pocketId,
-                                    undefined,
-                                    "placement",
-                                    comp.p1Remaining,
-                                    "person1",
-                                  );
-                                }}
-                                className="flex items-center gap-1 text-xs font-semibold hover:underline"
-                                style={{ color: p1Theme.hex }}
-                              >
-                                <Plus size={12} />
-                                <span>+ {p1Name}</span>
-                              </button>
-                            )}
-                            {!isSoloMode && (comp.p2Remaining || 0) > 0 && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenAddExpense(
-                                    comp.pocketId === "unallocated_placement"
-                                      ? "unallocated"
-                                      : comp.pocketId,
-                                    undefined,
-                                    "placement",
-                                    comp.p2Remaining,
-                                    "person2",
-                                  );
-                                }}
-                                className="flex items-center gap-1 text-xs font-semibold hover:underline"
-                                style={{ color: p2Theme.hex }}
-                              >
-                                <Plus size={12} />
-                                <span>+ {p2Name}</span>
-                              </button>
-                            )}
+                            {!isSoloMode &&
+                              householdMembers.map((member) => {
+                                const remaining =
+                                  comp.memberRemaining?.[member.id] ??
+                                  (member.id === p1Id
+                                    ? comp.p1Remaining
+                                    : member.id === p2Id
+                                      ? comp.p2Remaining
+                                      : 0) ??
+                                  0;
+                                if (remaining <= 0) return null;
+                                return (
+                                  <button
+                                    key={member.id}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenAddExpense(
+                                        comp.pocketId === "unallocated_placement"
+                                          ? "unallocated"
+                                          : comp.pocketId,
+                                        undefined,
+                                        "placement",
+                                        remaining,
+                                        member.id,
+                                      );
+                                    }}
+                                    className="flex items-center gap-1 text-xs font-semibold hover:underline"
+                                    style={{
+                                      color: themeForMember(member.id).hex,
+                                    }}
+                                  >
+                                    <Plus size={12} />
+                                    <span>+ {member.name}</span>
+                                  </button>
+                                );
+                              })}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -2175,9 +2340,13 @@ const BudgetTricount: React.FC = () => {
                               </thead>
                               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                                 {placementOps.map((exp) => {
-                                  const isP1 = exp.payerPersonId === "person1";
-                                  const payerName = isP1 ? p1Name : p2Name;
-                                  const payerTheme = isP1 ? p1Theme : p2Theme;
+                                  const payerName = memberName(
+                                    exp.payerPersonId || p1Id,
+                                  );
+                                  const payerTheme = themeForMember(
+                                    exp.payerPersonId || p1Id,
+                                  );
+                                  const splitBadge = getSplitLabel(exp);
 
                                   return (
                                     <tr
@@ -2231,44 +2400,12 @@ const BudgetTricount: React.FC = () => {
                                         </span>
                                       </td>
                                       <td className="px-3 py-2 whitespace-nowrap">
-                                        {isSoloMode ? (
-                                          <span
-                                            style={p1Theme.badgeStyle}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                          >
-                                            100% {p1Name}
-                                          </span>
-                                        ) : exp.splitMethod === "50_50" ? (
-                                          <span
-                                            style={p1Theme.badgeStyle}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                          >
-                                            50/50
-                                          </span>
-                                        ) : exp.splitMethod ===
-                                          "proportional" ? (
-                                          <span
-                                            style={p1Theme.badgeStyle}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                          >
-                                            Prorata
-                                          </span>
-                                        ) : exp.splitMethod ===
-                                          "100_person1" ? (
-                                          <span
-                                            style={p1Theme.badgeStyle}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                          >
-                                            100% {p1Name}
-                                          </span>
-                                        ) : (
-                                          <span
-                                            style={p2Theme.badgeStyle}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                                          >
-                                            100% {p2Name}
-                                          </span>
-                                        )}
+                                        <span
+                                          style={splitBadge.style}
+                                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                                        >
+                                          {splitBadge.label}
+                                        </span>
                                       </td>
                                       <td className="px-3 py-2 text-right whitespace-nowrap font-bold text-indigo-600 dark:text-indigo-400">
                                         {formatEur(exp.amount)}
@@ -2424,60 +2561,32 @@ const BudgetTricount: React.FC = () => {
                   <label className="block font-bold text-[#8a8a8a] mb-1">
                     Payé par *
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFormPayer("person1")}
-                      style={
-                        formPayer === "person1" ? p1Theme.cardStyle : undefined
-                      }
-                      className={`p-2.5 rounded-xl border text-center font-bold transition flex items-center justify-center gap-2 ${
-                        formPayer === "person1"
-                          ? "border-current"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={p1Theme.dotStyle}
-                      />
-                      <span
-                        style={
-                          formPayer === "person1"
-                            ? p1Theme.textStyle
-                            : undefined
-                        }
-                      >
-                        {p1Name}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFormPayer("person2")}
-                      style={
-                        formPayer === "person2" ? p2Theme.cardStyle : undefined
-                      }
-                      className={`p-2.5 rounded-xl border text-center font-bold transition flex items-center justify-center gap-2 ${
-                        formPayer === "person2"
-                          ? "border-current"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={p2Theme.dotStyle}
-                      />
-                      <span
-                        style={
-                          formPayer === "person2"
-                            ? p2Theme.textStyle
-                            : undefined
-                        }
-                      >
-                        {p2Name}
-                      </span>
-                    </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {householdMembers.map((member) => {
+                      const theme = themeForMember(member.id);
+                      const active = formPayer === member.id;
+                      return (
+                        <button
+                          key={member.id}
+                          type="button"
+                          onClick={() => setFormPayer(member.id)}
+                          style={active ? theme.cardStyle : undefined}
+                          className={`p-2.5 rounded-xl border text-center font-bold transition flex items-center justify-center gap-2 ${
+                            active
+                              ? "border-current"
+                              : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={theme.dotStyle}
+                          />
+                          <span style={active ? theme.textStyle : undefined}>
+                            {member.name}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -2501,23 +2610,11 @@ const BudgetTricount: React.FC = () => {
                       );
                       // Le payeur reste un choix explicite de l'utilisateur :
                       // changer de poche ne modifie pas qui a payé.
-                      if (isSoloMode) {
-                        setFormSplitMethod("100_person1");
-                      } else if (found.ownership === "person1") {
-                        setFormSplitMethod("100_person1");
-                      } else if (found.ownership === "person2") {
-                        setFormSplitMethod("100_person2");
-                      } else if (found.splitMethod) {
-                        setFormSplitMethod(
-                          found.splitMethod === "50_50"
-                            ? "50_50"
-                            : "proportional",
-                        );
-                      } else {
-                        setFormSplitMethod("50_50");
-                      }
+                      setFormSplitMethod(resolveSplitMethodForPocket(found));
+                      initSplitAmountsForPocket(found);
                     } else {
                       if (!isSoloMode) setFormSplitMethod("50_50");
+                      setFormSplitAmounts({});
                     }
                   }}
                   className="input-field w-full py-2"
@@ -2579,21 +2676,9 @@ const BudgetTricount: React.FC = () => {
                         setFormSubPocketName(subItem ? subItem.name : "");
                         // Le payeur reste un choix explicite de l'utilisateur :
                         // choisir une sous-poche ne modifie pas qui a payé.
-                        if (isSoloMode) {
-                          setFormSplitMethod("100_person1");
-                        } else if (subItem?.personId === "person1") {
-                          setFormSplitMethod("100_person1");
-                        } else if (subItem?.personId === "person2") {
-                          setFormSplitMethod("100_person2");
-                        } else if (curPocket.ownership === "person1") {
-                          setFormSplitMethod("100_person1");
-                        } else if (curPocket.ownership === "person2") {
-                          setFormSplitMethod("100_person2");
-                        } else if (curPocket.splitMethod === "proportional") {
-                          setFormSplitMethod("proportional");
-                        } else {
-                          setFormSplitMethod("50_50");
-                        }
+                        setFormSplitMethod(
+                          resolveSplitMethodForPocket(curPocket, subItem),
+                        );
                       }}
                       className="input-field w-full py-2"
                     >
@@ -2604,11 +2689,7 @@ const BudgetTricount: React.FC = () => {
                         <option key={sub.id} value={sub.id}>
                           {sub.name}{" "}
                           {sub.amount > 0 ? `(${formatEur(sub.amount)}/m)` : ""}
-                          {sub.personId === "person1"
-                            ? ` · ${p1Name}`
-                            : sub.personId === "person2"
-                              ? ` · ${p2Name}`
-                              : ""}
+                          {sub.personId ? ` · ${memberName(sub.personId)}` : ""}
                         </option>
                       ))}
                     </select>
@@ -2622,54 +2703,133 @@ const BudgetTricount: React.FC = () => {
                   Répartition de la dépense *
                 </label>
                 {!isSoloMode ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setFormSplitMethod("50_50")}
-                      className={`p-2 rounded-lg border text-center font-bold transition ${
-                        formSplitMethod === "50_50"
-                          ? "bg-[#c8a55e] text-white border-primary-600"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      50 / 50
-                    </button>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormSplitMethod("50_50");
+                          setFormSplitAmounts({});
+                        }}
+                        className={`p-2 rounded-lg border text-center font-bold transition ${
+                          formSplitMethod === "50_50"
+                            ? "bg-[#c8a55e] text-white border-primary-600"
+                            : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
+                        }`}
+                      >
+                        50 / 50
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setFormSplitMethod("proportional")}
-                      className={`p-2 rounded-lg border text-center font-bold transition ${
-                        formSplitMethod === "proportional"
-                          ? "bg-[#c8a55e] text-white border-primary-600"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      Prorata ({p1Ratio}% / {p2Ratio}%)
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormSplitMethod("proportional");
+                          setFormSplitAmounts({});
+                        }}
+                        className={`p-2 rounded-lg border text-center font-bold transition ${
+                          formSplitMethod === "proportional"
+                            ? "bg-[#c8a55e] text-white border-primary-600"
+                            : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
+                        }`}
+                      >
+                        Prorata
+                        {householdMembers.length === 2
+                          ? ` (${p1Ratio}% / ${p2Ratio}%)`
+                          : ""}
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setFormSplitMethod("100_person1")}
-                      className={`p-2 rounded-lg border text-center font-bold transition ${
-                        formSplitMethod === "100_person1"
-                          ? "bg-[#c8a55e] text-white border-primary-600"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      100% {p1Name}
-                    </button>
+                      {householdMembers.map((member) => (
+                        <button
+                          key={member.id}
+                          type="button"
+                          onClick={() => {
+                            setFormSplitMethod(`100_${member.id}`);
+                            setFormSplitAmounts({});
+                          }}
+                          className={`p-2 rounded-lg border text-center font-bold transition ${
+                            formSplitMethod === `100_${member.id}`
+                              ? "bg-[#c8a55e] text-white border-primary-600"
+                              : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
+                          }`}
+                        >
+                          100% {member.name}
+                        </button>
+                      ))}
 
-                    <button
-                      type="button"
-                      onClick={() => setFormSplitMethod("100_person2")}
-                      className={`p-2 rounded-lg border text-center font-bold transition ${
-                        formSplitMethod === "100_person2"
-                          ? "bg-[#c8a55e] text-white border-primary-600"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      100% {p2Name}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormSplitMethod("custom");
+                          const amount = Number(formAmount) || 0;
+                          const count = householdMembers.length || 1;
+                          const init: Record<string, string> = {};
+                          let allocated = 0;
+                          householdMembers.forEach((member, index) => {
+                            const share =
+                              amount > 0
+                                ? Math.round((amount / count) * 100) / 100
+                                : 0;
+                            const value =
+                              index === count - 1 && amount > 0
+                                ? Math.round((amount - allocated) * 100) / 100
+                                : share;
+                            allocated += value;
+                            init[member.id] = String(value);
+                          });
+                          setFormSplitAmounts(init);
+                        }}
+                        className={`p-2 rounded-lg border text-center font-bold transition ${
+                          formSplitMethod === "custom"
+                            ? "bg-[#c8a55e] text-white border-primary-600"
+                            : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[#1a1a1a]"
+                        }`}
+                      >
+                        Montants fixes
+                      </button>
+                    </div>
+
+                    {formSplitMethod === "custom" && (
+                      <div className="p-2.5 rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#0a0a0a] space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {householdMembers.map((member) => (
+                            <div key={member.id}>
+                              <label className="block text-[10px] font-bold text-[#8a8a8a] mb-1">
+                                {member.name} (€)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={formSplitAmounts[member.id] ?? ""}
+                                onChange={(e) =>
+                                  setFormSplitAmounts((prev) => ({
+                                    ...prev,
+                                    [member.id]: e.target.value,
+                                  }))
+                                }
+                                className="input-field w-full py-1.5"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-[10px] text-[#8a8a8a]">
+                          Somme :{" "}
+                          {formatEur(
+                            householdMembers.reduce(
+                              (sum, member) =>
+                                sum +
+                                (parseFloat(
+                                  String(
+                                    formSplitAmounts[member.id] ?? "",
+                                  ).replace(",", "."),
+                                ) || 0),
+                              0,
+                            ),
+                          )}{" "}
+                          / {formatEur(Number(formAmount) || 0)}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="p-2.5 rounded-xl bg-[#0a0a0a] dark:bg-[#222222] border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a] font-medium">
@@ -2741,37 +2901,26 @@ const BudgetTricount: React.FC = () => {
 
             <div className="rounded-xl border border-[#c8a55e]/25 bg-[#161616] p-3.5 space-y-1.5">
               <p className="text-sm font-bold text-[#f5f5f5]">
-                <span
-                  style={
-                    summary.balance.debtor === "person1"
-                      ? p1Theme.textStyle
-                      : p2Theme.textStyle
-                  }
-                >
-                  {settlementDebtorName}
+                <span style={themeForMember(settleDebtor).textStyle}>
+                  {memberName(settleDebtor)}
                 </span>{" "}
                 doit{" "}
                 <span className="text-[#c8a55e] font-extrabold text-base">
-                  {formatEur(summary.balance.transferAmount)}
+                  {formatEur(settleAmount)}
                 </span>{" "}
                 à{" "}
-                <span
-                  style={
-                    summary.balance.creditor === "person1"
-                      ? p1Theme.textStyle
-                      : p2Theme.textStyle
-                  }
-                >
-                  {settlementCreditorName}
+                <span style={themeForMember(settleCreditor).textStyle}>
+                  {memberName(settleCreditor)}
                 </span>
               </p>
               <p className="text-[11px] leading-relaxed text-[#8a8a8a]">
-                Une dépense de {formatEur(summary.balance.transferAmount)} sera
-                ajoutée, payée par{" "}
-                <strong className="text-[#f5f5f5]">{settlementDebtorName}</strong>{" "}
+                Une dépense de {formatEur(settleAmount)} sera ajoutée, payée par{" "}
+                <strong className="text-[#f5f5f5]">
+                  {memberName(settleDebtor)}
+                </strong>{" "}
                 et imputée à 100 % à{" "}
                 <strong className="text-[#f5f5f5]">
-                  {settlementCreditorName}
+                  {memberName(settleCreditor)}
                 </strong>
                 . La dette est soldée et le budget du mois reste inchangé.
               </p>
@@ -2949,30 +3098,21 @@ const BudgetTricount: React.FC = () => {
                   <label className="block font-bold text-[#8a8a8a] mb-1">
                     Bénéficiaire du revenu *
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIncomeFormBeneficiary("person1")}
-                      className={`p-2 rounded-xl border text-center font-bold transition ${
-                        incomeFormBeneficiary === "person1"
-                          ? "bg-primary-50 text-[#c8a55e] border-[#c8a55e] dark:bg-primary-950/40 text-[#c8a55e]"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      {p1Name}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIncomeFormBeneficiary("person2")}
-                      className={`p-2 rounded-xl border text-center font-bold transition ${
-                        incomeFormBeneficiary === "person2"
-                          ? "bg-primary-50 text-[#c8a55e] border-[#c8a55e] dark:bg-primary-950/40 text-[#c8a55e]"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
-                      }`}
-                    >
-                      {p2Name}
-                    </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {householdMembers.map((member) => (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() => setIncomeFormBeneficiary(member.id)}
+                        className={`p-2 rounded-xl border text-center font-bold transition ${
+                          incomeFormBeneficiary === member.id
+                            ? "bg-primary-50 text-[#c8a55e] border-[#c8a55e] dark:bg-primary-950/40"
+                            : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
+                        }`}
+                      >
+                        {member.name}
+                      </button>
+                    ))}
 
                     <button
                       type="button"
@@ -2980,10 +3120,10 @@ const BudgetTricount: React.FC = () => {
                       className={`p-2 rounded-xl border text-center font-bold transition ${
                         incomeFormBeneficiary === "shared"
                           ? "bg-emerald-50 text-emerald-700 border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-300"
-                          : "border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
+                          : "border-[rgba(255,255,255,0.06)] text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.04)]"
                       }`}
                     >
-                      Commun (50/50)
+                      Commun (réparti)
                     </button>
                   </div>
                 </div>
@@ -3051,51 +3191,36 @@ const BudgetTricount: React.FC = () => {
                 d'épargne.
               </p>
 
-              <div>
-                <label className="block font-bold text-[#8a8a8a] mb-1 flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={p1Theme.dotStyle}
-                  />
-                  Revenu net réel de {p1Name} (€)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={formP1Income}
-                  onChange={(e) =>
-                    setFormP1Income(
-                      e.target.value === "" ? "" : Number(e.target.value),
-                    )
-                  }
-                  className="input-field w-full py-2 font-bold"
-                />
-              </div>
-
-              {!isSoloMode && (
-                <div>
+              {(isSoloMode
+                ? householdMembers.slice(0, 1)
+                : householdMembers
+              ).map((member) => (
+                <div key={member.id}>
                   <label className="block font-bold text-[#8a8a8a] mb-1 flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-2.5 rounded-full"
-                      style={p2Theme.dotStyle}
+                      style={themeForMember(member.id).dotStyle}
                     />
-                    Revenu net réel de {p2Name} (€)
+                    Revenu net réel de {member.name} (€)
                   </label>
                   <input
                     type="number"
                     step="0.01"
                     required
-                    value={formP2Income}
+                    value={formMemberIncomes[member.id] ?? ""}
                     onChange={(e) =>
-                      setFormP2Income(
-                        e.target.value === "" ? "" : Number(e.target.value),
-                      )
+                      setFormMemberIncomes((prev) => ({
+                        ...prev,
+                        [member.id]:
+                          e.target.value === ""
+                            ? ""
+                            : Number(e.target.value),
+                      }))
                     }
                     className="input-field w-full py-2 font-bold"
                   />
                 </div>
-              )}
+              ))}
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)]">
                 <button

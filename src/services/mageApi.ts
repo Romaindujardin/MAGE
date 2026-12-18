@@ -1156,3 +1156,110 @@ export const setAccountShares = (accountId: string, members: string[]) =>
     `/accounts/${encodeURIComponent(accountId)}/shares`,
     { method: "PUT", body: JSON.stringify({ members }) },
   ).then((data) => data.shares);
+
+// ─── Foyers Budget & Stratégie ─────────────────────────────────────────────
+
+export interface BudgetHouseholdMember {
+  username: string;
+  displayName?: string;
+  role: "owner" | "member" | string;
+  slotId: string;
+  joinedAt?: string;
+}
+
+export interface BudgetHouseholdInvitation {
+  id: string;
+  householdId?: string;
+  householdName?: string;
+  mode?: "couple" | "family" | string;
+  username: string;
+  displayName?: string;
+  invitedBy?: string;
+  inviterName?: string;
+  status?: string;
+  createdAt?: string;
+  memberCount?: number;
+}
+
+export interface BudgetHousehold {
+  id: string;
+  name?: string;
+  mode: "couple" | "family" | string;
+  owner: string;
+  createdAt?: string;
+  updatedAt?: string;
+  myRole: "owner" | "member" | string;
+  members: BudgetHouseholdMember[];
+  invitations: BudgetHouseholdInvitation[];
+}
+
+export interface BudgetHouseholdAccountOption {
+  username: string;
+  displayName?: string;
+}
+
+export interface BudgetHouseholdState {
+  household: BudgetHousehold | null;
+  invitations: BudgetHouseholdInvitation[];
+  accounts: BudgetHouseholdAccountOption[];
+}
+
+export const getBudgetHousehold = () =>
+  request<BudgetHouseholdState>("/budget-household");
+
+export const getBudgetHouseholdInvitations = () =>
+  request<{ invitations: BudgetHouseholdInvitation[] }>(
+    "/budget-household/invitations",
+  ).then((data) => (Array.isArray(data.invitations) ? data.invitations : []));
+
+export const createBudgetHousehold = (payload: {
+  mode: "couple" | "family";
+  invite: string[];
+  name?: string;
+}) =>
+  request<BudgetHouseholdState>("/budget-household", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateBudgetHousehold = (mode: "couple" | "family") =>
+  request<BudgetHouseholdState>("/budget-household", {
+    method: "PATCH",
+    body: JSON.stringify({ mode }),
+  });
+
+export const inviteToBudgetHousehold = (username: string) =>
+  request<BudgetHouseholdState>("/budget-household/invitations", {
+    method: "POST",
+    body: JSON.stringify({ username }),
+  });
+
+export const acceptBudgetHouseholdInvitation = (invitationId: string) =>
+  request<BudgetHouseholdState>(
+    `/budget-household/invitations/${encodeURIComponent(invitationId)}/accept`,
+    { method: "POST", body: "{}" },
+  );
+
+export const declineBudgetHouseholdInvitation = (invitationId: string) =>
+  request<BudgetHouseholdState>(
+    `/budget-household/invitations/${encodeURIComponent(invitationId)}/decline`,
+    { method: "POST", body: "{}" },
+  );
+
+export const cancelBudgetHouseholdInvitation = (invitationId: string) =>
+  request<BudgetHouseholdState>(
+    `/budget-household/invitations/${encodeURIComponent(invitationId)}`,
+    { method: "DELETE" },
+  );
+
+export const removeBudgetHouseholdMember = (username: string) =>
+  request<BudgetHouseholdState>(
+    `/budget-household/members/${encodeURIComponent(username)}`,
+    { method: "DELETE" },
+  );
+
+export const leaveBudgetHousehold = () =>
+  request<BudgetHouseholdState>("/budget-household/leave", {
+    method: "POST",
+    body: "{}",
+  });

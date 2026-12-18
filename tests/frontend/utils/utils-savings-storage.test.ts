@@ -81,14 +81,19 @@ describe("savingsStorage", () => {
       expect(errorSpy).toHaveBeenCalled();
     });
 
-    it("expose une stratégie par défaut cohérente", () => {
+    it("expose une stratégie par défaut solo cohérente sans foyer explicite", () => {
       expect(mod.DEFAULT_SAVINGS_STRATEGY.household?.enabled).toBe(true);
       expect(mod.DEFAULT_SAVINGS_STRATEGY.incomes.length).toBeGreaterThan(0);
       expect(mod.DEFAULT_SAVINGS_STRATEGY.pockets.length).toBeGreaterThan(0);
       expect(mod.DEFAULT_SAVINGS_STRATEGY.horizonYears).toBe(20);
-      expect(mod.getSavingsStrategy("Romain")).toEqual(
-        mod.DEFAULT_SAVINGS_STRATEGY,
-      );
+      const solo = mod.getSavingsStrategy("Romain");
+      expect(solo.horizonYears).toBe(20);
+      expect(solo.incomes).toEqual(mod.DEFAULT_SAVINGS_STRATEGY.incomes);
+      expect(solo.household).toMatchObject({
+        enabled: false,
+        mode: "solo",
+        person1: { id: "person1", name: "Romain" },
+      });
     });
 
     it("isole les stratégies par profil : aucun repli sur le partenaire", () => {
@@ -104,9 +109,9 @@ describe("savingsStorage", () => {
       });
       localStorage.setItem("savings_strategy_Bob", JSON.stringify(bobStrategy));
       // Alice n'a aucune stratégie : elle ne doit jamais recevoir celle de Bob.
-      expect(mod.getSavingsStrategy("Alice")).toBe(
-        mod.DEFAULT_SAVINGS_STRATEGY,
-      );
+      const alice = mod.getSavingsStrategy("Alice");
+      expect(alice.horizonYears).toBe(mod.DEFAULT_SAVINGS_STRATEGY.horizonYears);
+      expect(alice.household?.mode).toBe("solo");
       const bob = mod.getSavingsStrategy("Bob");
       expect(bob.horizonYears).toBe(25);
       expect(bob.household?.splitMode).toBe("50_50");
@@ -116,21 +121,22 @@ describe("savingsStorage", () => {
     it("retombe sur la stratégie par défaut si le stockage est corrompu", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       localStorage.setItem("savings_strategy_Romain", "{invalide");
-      expect(mod.getSavingsStrategy("Romain")).toBe(
-        mod.DEFAULT_SAVINGS_STRATEGY,
-      );
+      const fallback = mod.getSavingsStrategy("Romain");
+      expect(fallback.horizonYears).toBe(mod.DEFAULT_SAVINGS_STRATEGY.horizonYears);
+      expect(fallback.household?.mode).toBe("solo");
       expect(errorSpy).toHaveBeenCalled();
     });
   });
 
   describe("normalisation et migration des stratégies", () => {
-    it("retourne la stratégie par défaut pour une structure invalide", () => {
-      expect(mod.normalizeSavingsStrategy(null)).toBe(
-        mod.DEFAULT_SAVINGS_STRATEGY,
-      );
-      expect(mod.normalizeSavingsStrategy({ incomes: [] })).toBe(
-        mod.DEFAULT_SAVINGS_STRATEGY,
-      );
+    it("retourne une stratégie par défaut en Solo pour une structure invalide", () => {
+      const fromNull = mod.normalizeSavingsStrategy(null);
+      expect(fromNull.household?.mode).toBe("solo");
+      expect(fromNull.household?.enabled).toBe(false);
+      expect(fromNull.incomes).toEqual(mod.DEFAULT_SAVINGS_STRATEGY.incomes);
+      const fromInvalid = mod.normalizeSavingsStrategy({ incomes: [] });
+      expect(fromInvalid.household?.mode).toBe("solo");
+      expect(fromInvalid.pockets).toEqual(mod.DEFAULT_SAVINGS_STRATEGY.pockets);
     });
 
     it("restaure les poches et revenus par défaut s'ils sont vides", () => {
@@ -142,11 +148,30 @@ describe("savingsStorage", () => {
       expect(normalized.pockets).toEqual(mod.DEFAULT_SAVINGS_STRATEGY.pockets);
     });
 
-    it("détecte les profils du foyer, les couleurs et le mode solo", () => {
+    it("suit le foyer explicite et reste solo hors foyer", () => {
       localStorage.setItem("mage_users", JSON.stringify(["Alice", "Bob"]));
       localStorage.setItem(
         "user_settings_Bob",
         JSON.stringify({ accentColor: "emerald" }),
+      );
+      localStorage.setItem(
+        "mage_budget_household_state_Alice",
+        JSON.stringify({
+          household: {
+            id: "hh-couple",
+            name: "Foyer",
+            mode: "couple",
+            owner: "Alice",
+            myRole: "owner",
+            members: [
+              { username: "Alice", displayName: "Alice", role: "owner", slotId: "person1" },
+              { username: "Bob", displayName: "Bob", role: "member", slotId: "person2" },
+            ],
+            invitations: [],
+          },
+          invitations: [],
+          accounts: [],
+        }),
       );
       const mapped = mod.normalizeSavingsStrategy(
         {
@@ -171,7 +196,7 @@ describe("savingsStorage", () => {
       expect(mapped.incomes[0].personId).toBe("person1");
       expect(mapped.horizonYears).toBe(8);
 
-      localStorage.setItem("mage_users", JSON.stringify(["Alice"]));
+      localStorage.removeItem("mage_budget_household_state_Alice");
       const solo = mod.normalizeSavingsStrategy(
         {
           household: { enabled: true },
@@ -265,9 +290,9 @@ describe("savingsStorage", () => {
         pockets: badPockets,
         household: {},
       };
-      expect(mod.normalizeSavingsStrategy(broken)).toBe(
-        mod.DEFAULT_SAVINGS_STRATEGY,
-      );
+      const fallback = mod.normalizeSavingsStrategy(broken);
+      expect(fallback.household?.mode).toBe("solo");
+      expect(fallback.household?.enabled).toBe(false);
       expect(errorSpy).toHaveBeenCalled();
     });
   });
@@ -686,6 +711,74 @@ describe("savingsStorage", () => {
       });
     });
 
+    it("répartit une poche en pourcentage pour 3 membres selon la méthode choisie", () => {
+      const family = (pocketOverrides: Record<string, any>) =>
+        makeStrategy({
+          household: {
+            enabled: true,
+            mode: "family",
+            person1: { id: "person1", name: "Alice" },
+            person2: { id: "person2", name: "Bob" },
+            person3: { id: "person3", name: "Chloé" },
+            members: [
+              { id: "person1", name: "Alice" },
+              { id: "person2", name: "Bob" },
+              { id: "person3", name: "Chloé" },
+            ],
+            splitMode: "proportional",
+          } as any,
+          incomes: [
+            { id: "i1", name: "A", amount: 3000, frequency: "monthly", personId: "person1" },
+            { id: "i2", name: "B", amount: 2000, frequency: "monthly", personId: "person2" },
+            { id: "i3", name: "C", amount: 1000, frequency: "monthly", personId: "person3" },
+          ],
+          pockets: [
+            pocket({
+              id: "pct",
+              name: "Épargne 10 %",
+              allocationType: "percent",
+              allocationValue: 10,
+              ownership: "shared",
+              ...pocketOverrides,
+            }),
+          ],
+        });
+
+      const equal = mod.calculateHouseholdSummary(
+        family({ splitMethod: "50_50" }),
+      );
+      expect(equal.pocketBreakdowns.pct.monthlyAmount).toBe(600);
+      expect(equal.pocketBreakdowns.pct.paidByMember).toEqual({
+        person1: 200,
+        person2: 200,
+        person3: 200,
+      });
+
+      const targeted = mod.calculateHouseholdSummary(
+        family({ splitMethod: "100_person3" }),
+      );
+      expect(targeted.pocketBreakdowns.pct.paidByMember).toEqual({
+        person1: 0,
+        person2: 0,
+        person3: 600,
+      });
+
+      const custom = mod.calculateHouseholdSummary(
+        family({
+          splitMethod: "custom",
+          memberAmounts: { person1: 100, person2: 50, person3: 50 },
+        }),
+      );
+      expect(custom.pocketBreakdowns.pct.monthlyAmount).toBe(200);
+      expect(custom.pocketBreakdowns.pct.paidByMember).toEqual({
+        person1: 100,
+        person2: 50,
+        person3: 50,
+      });
+      expect(custom.members).toHaveLength(3);
+      expect(custom.byId.person3.name).toBe("Chloé");
+    });
+
     it("gère le mode célibataire et les revenus partagés", () => {
       const solo = mod.calculateHouseholdSummary(
         makeStrategy({
@@ -720,11 +813,11 @@ describe("savingsStorage", () => {
         }),
       );
       expect(solo.enabled).toBe(false);
-      expect(solo.totalMonthlyIncome).toBe(3100);
-      expect(solo.p1.monthlyIncome).toBe(3100);
+      expect(solo.totalMonthlyIncome).toBe(5100);
+      expect(solo.p1.monthlyIncome).toBe(5100);
       expect(solo.p2.monthlyIncome).toBe(0);
       expect(solo.p1.fixedExpensesEur).toBe(500);
-      expect(solo.p1.savingsAmountEur).toBe(260);
+      expect(solo.p1.savingsAmountEur).toBe(460);
       expect(solo.p2.totalAllocatedEur).toBe(0);
       expect(solo.p2.savingsAmountEur).toBe(0);
 

@@ -337,6 +337,51 @@ describe("page SavingsStrategy", () => {
     expect(screen.getByText("Revenus Mensuels (Foyer)")).toBeInTheDocument();
   });
 
+  it("affiche les onglets et KPI pour un foyer Famille de 3 membres", () => {
+    const familyStrategy = {
+      ...baseStrategy,
+      household: {
+        ...household,
+        mode: "family",
+        person3: { id: "person3", name: "Camille", color: "#f59e0b" },
+      },
+    };
+    const familyMember = (personId: string, name: string, income: number) => ({
+      personId,
+      name,
+      monthlyIncome: income,
+      incomeRatio: income / 6000,
+      fixedExpensesEur: 400,
+      personalFixedEur: 100,
+      sharedFixedEur: 300,
+      investmentsEur: 300,
+      savingsAmountEur: 500,
+      totalAllocatedEur: 1500,
+      remainingEur: 500,
+      remainingPercent: 25,
+      savingsRate: 45,
+    });
+    savingsMocks.getSavingsStrategyForMonth.mockReturnValue(familyStrategy);
+    savingsMocks.calculateHouseholdSummary.mockReturnValue({
+      ...householdSummary,
+      members: [
+        familyMember("person1", "Romain", 3000),
+        familyMember("person2", "Sophie", 2000),
+        familyMember("person3", "Camille", 1000),
+      ],
+    });
+    renderPage();
+    expect(screen.getByRole("button", { name: "Vue Camille" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Vue d'ensemble (Famille)" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Vue Camille" }));
+    expect(screen.getByText("Revenu Mensuel (Camille)")).toBeInTheDocument();
+    expect(screen.getByText("Taux d'Épargne (Camille)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Vue Sophie" }));
+    expect(screen.getByText("Revenu Mensuel (Sophie)")).toBeInTheDocument();
+  });
+
   it("bascule en mode solo et persiste la stratégie", () => {
     const onStrategySaved = vi.fn();
     renderPage({ onStrategySaved });

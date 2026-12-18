@@ -21,6 +21,16 @@ import {
 import { API_BASE as ROOT_API_BASE } from "./apiBase";
 import { createWriteQueue, requireProfile } from "./profileStorage";
 import {
+  getBudgetHouseholdScopeHeaders,
+  getBudgetStorageScope,
+} from "./budgetHousehold";
+import {
+  getHouseholdMembersList,
+  getSplitTarget,
+  isFixedSplitMethod,
+  sumRecord,
+} from "./household";
+import {
   allocateCents,
   fromCents,
   mulRatioCents,
@@ -55,6 +65,8 @@ const plannedPocketCents = (
       }
       if (val > 0) return toCents(val);
     }
+    const memberSum = sumRecord(pocket.memberAmounts);
+    if (memberSum > 0) return safeToCents(memberSum);
     return (
       safeToCents(Number(pocket.person1Amount) || 0) +
       safeToCents(Number(pocket.person2Amount) || 0)
@@ -159,14 +171,18 @@ const STORAGE_KEY_CONFIGS = "mage_tricount_monthly_configs";
 const STORAGE_KEY_TOMBSTONES = "mage_tricount_tombstones";
 const API_BASE = `${ROOT_API_BASE}/database/tricount`;
 
+const scopedKey = (base: string, userId: string, label: string): string => {
+  const profile = requireProfile(userId, label);
+  return `${base}_${getBudgetStorageScope(profile)}`;
+};
 const expensesKey = (userId: string) =>
-  `${STORAGE_KEY_EXPENSES}_${requireProfile(userId, "aux dépenses Tricount")}`;
+  scopedKey(STORAGE_KEY_EXPENSES, userId, "aux dépenses Tricount");
 const incomesKey = (userId: string) =>
-  `${STORAGE_KEY_INCOMES}_${requireProfile(userId, "aux revenus Tricount")}`;
+  scopedKey(STORAGE_KEY_INCOMES, userId, "aux revenus Tricount");
 const configsKey = (userId: string) =>
-  `${STORAGE_KEY_CONFIGS}_${requireProfile(userId, "aux configurations Tricount")}`;
+  scopedKey(STORAGE_KEY_CONFIGS, userId, "aux configurations Tricount");
 const tombstonesKey = (userId: string) =>
-  `${STORAGE_KEY_TOMBSTONES}_${requireProfile(userId, "aux suppressions Tricount")}`;
+  scopedKey(STORAGE_KEY_TOMBSTONES, userId, "aux suppressions Tricount");
 
 type TricountTombstones = {
   expenses: Record<string, number>;
@@ -262,6 +278,8 @@ const readScopedRaw = (baseKey: string, scopedKey: string): string | null => {
   if (typeof window === "undefined") return null;
   const scoped = localStorage.getItem(scopedKey);
   if (scoped != null) return scoped;
+  // Un foyer explicite ne doit jamais hériter des données solo globales.
+  if (scopedKey.includes("_household_")) return null;
   const legacy = localStorage.getItem(baseKey);
   if (legacy == null) return null;
   try {
@@ -307,7 +325,10 @@ export const pushTricountToDatabase = async (userId: string) => {
     const res = await fetch(`${API_BASE}/sync`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...getBudgetHouseholdScopeHeaders(profile),
+      },
       body: JSON.stringify({
         expenses,
         incomes,
@@ -876,29 +897,66 @@ export const applyStrategyToMonth = (
   userId: string,
 ): MonthlyTricountConfig => {
   const profile = requireProfile(userId, "aux configurations Tricount");
-  const isSolo = strategy.household?.enabled === false;
-  const p1Inc = strategy.incomes
-    .filter(
-      (i) =>
-        isSolo ||
-        (i.personId || "person1") === "person1" ||
-        i.personId === "shared",
-    )
-    .reduce(
-      (sum, i) => sum + (i.frequency === "yearly" ? i.amount / 12 : i.amount),
+  const household = strategy.household;
+  const isSolo = household?.enabled === false;
+  const listedMembers = getHouseholdMembersList(household);
+  const members = listedMembers.length > 0
+    ? listedMembers
+    : [
+        household?.person1 || { id: "person1", name: "Personne 1" },
+        ...(isSolo ? [] : [household?.person2 || { id: "person2", name: "Personne 2" }]),
+      ];
+  const memberIds = members.map((member) => member.id);
+  const p1Id = memberIds.includes("person1") ? "person1" : memberIds[0] || "person1";
+  const p2Id =
+    memberIds.includes("person2") && memberIds.indexOf("person2") !== memberIds.indexOf(p1Id)
+      ? "person2"
+      : memberIds.find((id) => id !== p1Id) || "person2";
+  const memberIncomes: Record<string, number> = {};
+  for (const id of memberIds) memberIncomes[id] = 0;
+
+  const monthlyAmount = (income: SavingsStrategy["incomes"][number]) => {
+    const amount = Number(income.amount) || 0;
+    return income.frequency === "yearly" ? amount / 12 : amount;
+  };
+
+  if (isSolo) {
+    // En solo, tous les revenus de la stratégie sont perçus par le membre principal.
+    memberIncomes[p1Id] = strategy.incomes.reduce(
+      (sum, income) => sum + monthlyAmount(income),
       0,
     );
-  const p2Inc = isSolo
-    ? 0
-    : strategy.incomes
-        .filter((i) => i.personId === "person2")
-        .reduce(
-          (sum, i) =>
-            sum + (i.frequency === "yearly" ? i.amount / 12 : i.amount),
-          0,
-        );
+  } else {
+    let sharedIncome = 0;
+    for (const income of strategy.incomes) {
+      const pid = income.personId || "person1";
+      if (pid === "shared") {
+        sharedIncome += monthlyAmount(income);
+      } else if (memberIds.includes(pid)) {
+        memberIncomes[pid] += monthlyAmount(income);
+      } else {
+        sharedIncome += monthlyAmount(income);
+      }
+    }
+    if (sharedIncome > 0) {
+      // Revenu commun : réparti à parts égales entre tous les membres,
+      // comme dans calculateHouseholdSummary et calculateMonthlyBudgetSummary.
+      const shares = allocateCents(
+        toCents(Math.round(sharedIncome * 100) / 100),
+        memberIds.map(() => 1n),
+      );
+      memberIds.forEach((id, index) => {
+        memberIncomes[id] += fromCents(shares[index]);
+      });
+    }
+  }
+  for (const id of memberIds) {
+    memberIncomes[id] = Math.round((memberIncomes[id] || 0) * 100) / 100;
+  }
 
-  const totalInc = p1Inc + p2Inc;
+  const p1Inc = memberIncomes[p1Id] || 0;
+  const p2Inc = isSolo ? 0 : memberIncomes[p2Id] || 0;
+  const totalInc = memberIds.reduce((sum, id) => sum + (memberIncomes[id] || 0), 0);
   const targetSavingsRate =
     totalInc > 0
       ? Math.round(
@@ -912,8 +970,9 @@ export const applyStrategyToMonth = (
 
   const newConfig: MonthlyTricountConfig = {
     month: monthKey,
-    p1Income: Math.round(p1Inc * 100) / 100,
-    p2Income: Math.round(p2Inc * 100) / 100,
+    p1Income: p1Inc,
+    p2Income: p2Inc,
+    memberIncomes,
     isStrategyApplied: true,
     appliedStrategyDate: new Date().toISOString(),
     targetSavingsRate,
@@ -923,12 +982,17 @@ export const applyStrategyToMonth = (
   // garde-fou, un appel effectué pendant le rendu (via getMonthlyConfig)
   // peut boucler lecture → recalcul → écriture → event → re-rendu → relecture.
   const existing = getStoredConfigs(profile)[monthKey];
+  const memberIncomesUnchanged =
+    memberIds.length <= 2 ||
+    JSON.stringify(existing?.memberIncomes || {}) ===
+      JSON.stringify(newConfig.memberIncomes || {});
   const unchanged =
     !!existing &&
     existing.p1Income === newConfig.p1Income &&
     existing.p2Income === newConfig.p2Income &&
     existing.isStrategyApplied === newConfig.isStrategyApplied &&
-    existing.targetSavingsRate === newConfig.targetSavingsRate;
+    existing.targetSavingsRate === newConfig.targetSavingsRate &&
+    memberIncomesUnchanged;
 
   if (!unchanged) saveMonthlyConfig(newConfig, profile);
   return newConfig;
@@ -939,20 +1003,12 @@ export const calculateTricountBalance = (
   p1Income: number,
   p2Income: number,
   householdConfig?: HouseholdConfig,
+  memberIncomes?: Record<string, number>,
 ): TricountBalanceSummary => {
   const isSolo = householdConfig?.enabled === false;
-
-  let totalSpentCents = 0n;
-  let totalP1PaidCents = 0n;
-  let totalP2PaidCents = 0n;
-  let p1ShouldPayCents = 0n;
-  let p2ShouldPayCents = 0n;
-  let p1PersonalSpentCents = 0n;
-  let p2PersonalSpentCents = 0n;
-  let sharedExpensesCount = 0;
+  const totalSpentCents = sumExpenseCents(expenses);
 
   if (isSolo) {
-    totalSpentCents = sumExpenseCents(expenses);
     return {
       totalSpent: fromCents(totalSpentCents),
       totalP1Paid: fromCents(totalSpentCents),
@@ -968,81 +1024,202 @@ export const calculateTricountBalance = (
     };
   }
 
-  const p1IncomeCents = safeToCents(p1Income);
-  const p2IncomeCents = safeToCents(p2Income);
-  const totalIncomeCents =
-    p1IncomeCents + p2IncomeCents > 0n
-      ? p1IncomeCents + p2IncomeCents
-      : 1n;
+  const listedMembers = getHouseholdMembersList(householdConfig);
+  const members = listedMembers.length > 0
+    ? listedMembers
+    : [
+        householdConfig?.person1 || { id: "person1", name: "Personne 1" },
+        householdConfig?.person2 || { id: "person2", name: "Personne 2" },
+      ];
+  const memberIds = members.map((member) => member.id);
+  const isMulti = memberIds.length > 2;
+  const firstId = memberIds[0] || "person1";
+  const p1Id = memberIds.includes("person1") ? "person1" : firstId;
+  const p2Id =
+    memberIds.includes("person2") && memberIds.indexOf("person2") !== memberIds.indexOf(p1Id)
+      ? "person2"
+      : memberIds.find((id) => id !== p1Id) || "person2";
+
+  const emptyBigMap = (): Record<string, bigint> => {
+    const map: Record<string, bigint> = {};
+    for (const id of memberIds) map[id] = 0n;
+    return map;
+  };
+  const paidCents = emptyBigMap();
+  const shouldPayCents = emptyBigMap();
+  const personalSpentCents = emptyBigMap();
+  const incomeCents = emptyBigMap();
+
+  if (memberIncomes) {
+    for (const id of memberIds) {
+      incomeCents[id] = safeToCents(memberIncomes[id] ?? 0);
+    }
+  } else {
+    incomeCents[p1Id] = safeToCents(p1Income);
+    if (p2Id !== p1Id) incomeCents[p2Id] = safeToCents(p2Income);
+  }
+  const totalIncomeCents = memberIds.reduce(
+    (sum, id) => sum + (incomeCents[id] || 0n),
+    0n,
+  );
+
+  let sharedExpensesCount = 0;
 
   for (const exp of expenses) {
     const amt = safeToCents(exp.amount);
-    totalSpentCents += amt;
+    const payerId = memberIds.includes(exp.payerPersonId)
+      ? exp.payerPersonId
+      : exp.payerPersonId === "person1"
+        ? p1Id
+        : memberIds.includes("person2")
+          ? "person2"
+          : firstId;
+    paidCents[payerId] += amt;
 
-    if (exp.payerPersonId === "person1") {
-      totalP1PaidCents += amt;
-    } else {
-      totalP2PaidCents += amt;
+    const target = getSplitTarget(exp.splitMethod, members);
+    if (target) {
+      shouldPayCents[target] += amt;
+      personalSpentCents[target] += amt;
+      continue;
     }
 
-    if (exp.splitMethod === "100_person1") {
-      p1ShouldPayCents += amt;
-      p1PersonalSpentCents += amt;
-    } else if (exp.splitMethod === "100_person2") {
-      p2ShouldPayCents += amt;
-      p2PersonalSpentCents += amt;
-    } else if (exp.splitMethod === "proportional") {
+    const fixedAmounts = exp.splitAmounts;
+    if (
+      isFixedSplitMethod(exp.splitMethod) ||
+      (fixedAmounts && Object.keys(fixedAmounts).length > 0)
+    ) {
+      let fixedTotal = 0n;
+      const shares: Record<string, bigint> = {};
+      for (const id of memberIds) {
+        const share = safeToCents(fixedAmounts?.[id] ?? 0);
+        shares[id] = share;
+        fixedTotal += share;
+      }
+      if (fixedTotal > 0n) {
+        sharedExpensesCount++;
+        for (const id of memberIds) shouldPayCents[id] += shares[id];
+        continue;
+      }
+      // Montants fixes absents : repli sur une part égale.
       sharedExpensesCount++;
-      const [p1Share, p2Share] = splitByRatio(
-        amt,
-        p1IncomeCents,
-        totalIncomeCents,
-      );
-      p1ShouldPayCents += p1Share;
-      p2ShouldPayCents += p2Share;
+      const equalShares = allocateCents(amt, memberIds.map(() => 1n));
+      memberIds.forEach((id, index) => {
+        shouldPayCents[id] += equalShares[index];
+      });
+      continue;
+    }
+
+    if (exp.splitMethod === "proportional") {
+      sharedExpensesCount++;
+      if (totalIncomeCents <= 0n) {
+        if (memberIds.length === 2) {
+          shouldPayCents[memberIds[1]] += amt;
+        } else {
+          const equalShares = allocateCents(amt, memberIds.map(() => 1n));
+          memberIds.forEach((id, index) => {
+            shouldPayCents[id] += equalShares[index];
+          });
+        }
+      } else {
+        const shares = allocateCents(
+          amt,
+          memberIds.map((id) => incomeCents[id] || 0n),
+        );
+        memberIds.forEach((id, index) => {
+          shouldPayCents[id] += shares[index];
+        });
+      }
     } else {
-      // "50_50" par défaut pour les dépenses partagées
+      // "50_50" par défaut pour les dépenses partagées.
       sharedExpensesCount++;
-      const p1Share = roundDivide(amt, 2n);
-      p1ShouldPayCents += p1Share;
-      p2ShouldPayCents += amt - p1Share;
+      const shares = allocateCents(amt, memberIds.map(() => 1n));
+      memberIds.forEach((id, index) => {
+        shouldPayCents[id] += shares[index];
+      });
     }
   }
 
-  // Équilibrage : Person 1 net = total payé - part due
-  const p1NetCents = totalP1PaidCents - p1ShouldPayCents;
+  const netCents = emptyBigMap();
+  for (const id of memberIds) {
+    netCents[id] = paidCents[id] - shouldPayCents[id];
+  }
 
-  let debtor: "person1" | "person2" | "none" = "none";
-  let creditor: "person1" | "person2" | "none" = "none";
+  // Règlements optimisés : les débiteurs paient les créanciers.
+  const debtors = memberIds
+    .filter((id) => netCents[id] < 0n)
+    .map((id) => ({ id, amount: -netCents[id] }))
+    .sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0));
+  const creditors = memberIds
+    .filter((id) => netCents[id] > 0n)
+    .map((id) => ({ id, amount: netCents[id] }))
+    .sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0));
+  const settlements: Array<{ from: string; to: string; amountCents: bigint }> = [];
+  let debtorIndex = 0;
+  let creditorIndex = 0;
+  while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
+    const debtor = debtors[debtorIndex];
+    const creditor = creditors[creditorIndex];
+    const amount = debtor.amount < creditor.amount ? debtor.amount : creditor.amount;
+    if (amount > 0n) {
+      settlements.push({ from: debtor.id, to: creditor.id, amountCents: amount });
+    }
+    debtor.amount -= amount;
+    creditor.amount -= amount;
+    if (debtor.amount === 0n) debtorIndex++;
+    if (creditor.amount === 0n) creditorIndex++;
+  }
+
+  const p1NetCents = netCents[p1Id] || 0n;
+  let debtor = "none";
+  let creditor = "none";
   let transferAmountCents = 0n;
-
-  if (p1NetCents !== 0n) {
+  if (isMulti) {
+    if (settlements.length > 0) {
+      debtor = settlements[0].from;
+      creditor = settlements[0].to;
+      transferAmountCents = settlements[0].amountCents;
+    }
+  } else if (p1NetCents !== 0n) {
     if (p1NetCents > 0n) {
-      // P1 a trop payé, P2 lui doit
-      debtor = "person2";
-      creditor = "person1";
+      debtor = p2Id;
+      creditor = p1Id;
       transferAmountCents = p1NetCents;
     } else {
-      // P2 a trop payé, P1 lui doit
-      debtor = "person1";
-      creditor = "person2";
+      debtor = p1Id;
+      creditor = p2Id;
       transferAmountCents = -p1NetCents;
     }
   }
 
-  return {
+  const result: TricountBalanceSummary = {
     totalSpent: fromCents(totalSpentCents),
-    totalP1Paid: fromCents(totalP1PaidCents),
-    totalP2Paid: fromCents(totalP2PaidCents),
-    p1ShouldPay: fromCents(p1ShouldPayCents),
-    p2ShouldPay: fromCents(p2ShouldPayCents),
+    totalP1Paid: fromCents(paidCents[p1Id] || 0n),
+    totalP2Paid: fromCents(paidCents[p2Id] || 0n),
+    p1ShouldPay: fromCents(shouldPayCents[p1Id] || 0n),
+    p2ShouldPay: fromCents(shouldPayCents[p2Id] || 0n),
     debtor,
     creditor,
     transferAmount: fromCents(transferAmountCents),
     sharedExpensesCount,
-    p1PersonalSpent: fromCents(p1PersonalSpentCents),
-    p2PersonalSpent: fromCents(p2PersonalSpentCents),
+    p1PersonalSpent: fromCents(personalSpentCents[p1Id] || 0n),
+    p2PersonalSpent: fromCents(personalSpentCents[p2Id] || 0n),
   };
+  if (isMulti) {
+    result.members = memberIds.map((id) => ({
+      personId: id,
+      name: members.find((member) => member.id === id)?.name || id,
+      paid: fromCents(paidCents[id] || 0n),
+      shouldPay: fromCents(shouldPayCents[id] || 0n),
+      balance: fromCents(netCents[id] || 0n),
+      personalSpent: fromCents(personalSpentCents[id] || 0n),
+    }));
+    result.settlements = settlements.map((settlement) => ({
+      from: settlement.from,
+      to: settlement.to,
+      amount: fromCents(settlement.amountCents),
+    }));
+  }
+  return result;
 };
 
 export const calculateMonthlyBudgetSummary = (
@@ -1055,35 +1232,71 @@ export const calculateMonthlyBudgetSummary = (
   const config = getMonthlyConfig(monthKey, profile, strategy);
   const monthlyIncomes = getIncomesForMonth(monthKey, profile);
 
-  const isSolo = strategy.household?.enabled === false;
-  let p1IncomeCents = 0n;
-  let p2IncomeCents = 0n;
+  const household = strategy.household;
+  const isSolo = household?.enabled === false;
+  const listedMembers = getHouseholdMembersList(household);
+  const members = listedMembers.length > 0
+    ? listedMembers
+    : [
+        household?.person1 || { id: "person1", name: "Personne 1" },
+        ...(isSolo ? [] : [household?.person2 || { id: "person2", name: "Personne 2" }]),
+      ];
+  const memberIds = members.map((member) => member.id);
+  const firstId = memberIds[0] || "person1";
+  const p1Id = memberIds.includes("person1") ? "person1" : firstId;
+  const p2Id =
+    memberIds.includes("person2") && memberIds.indexOf("person2") !== memberIds.indexOf(p1Id)
+      ? "person2"
+      : memberIds.find((id) => id !== p1Id) || "person2";
 
+  const emptyBigMap = (): Record<string, bigint> => {
+    const map: Record<string, bigint> = {};
+    for (const id of memberIds) map[id] = 0n;
+    return map;
+  };
+  const resolvePayerId = (payer?: string): string => {
+    if (isSolo) return firstId;
+    if (payer && memberIds.includes(payer)) return payer;
+    if (payer === "person1") return p1Id;
+    if (payer === "person2" && memberIds.includes("person2")) return "person2";
+    return firstId;
+  };
+
+  const incomeCents = emptyBigMap();
   if (monthlyIncomes.length > 0) {
     if (isSolo) {
-      p1IncomeCents = monthlyIncomes.reduce(
+      incomeCents[firstId] = monthlyIncomes.reduce(
         (sum, income) => sum + safeToCents(income.amount),
         0n,
       );
     } else {
-      const p1DirectCents = monthlyIncomes
-        .filter((i) => (i.beneficiaryPersonId || "person1") === "person1")
-        .reduce((sum, i) => sum + safeToCents(i.amount), 0n);
-      const p2DirectCents = monthlyIncomes
-        .filter((i) => i.beneficiaryPersonId === "person2")
-        .reduce((sum, i) => sum + safeToCents(i.amount), 0n);
-      const sharedCents = monthlyIncomes
-        .filter((i) => i.beneficiaryPersonId === "shared")
-        .reduce((sum, i) => sum + safeToCents(i.amount), 0n);
-      const [p1SharedCents, p2SharedCents] = allocateCents(sharedCents, [1n, 1n]);
-      p1IncomeCents = p1DirectCents + p1SharedCents;
-      p2IncomeCents = p2DirectCents + p2SharedCents;
+      let sharedCents = 0n;
+      for (const income of monthlyIncomes) {
+        const pid = income.beneficiaryPersonId || "person1";
+        const amount = safeToCents(income.amount);
+        if (pid === "shared") sharedCents += amount;
+        else if (memberIds.includes(pid)) incomeCents[pid] += amount;
+        else sharedCents += amount;
+      }
+      if (sharedCents > 0n) {
+        const shares = allocateCents(sharedCents, memberIds.map(() => 1n));
+        memberIds.forEach((id, index) => {
+          incomeCents[id] += shares[index];
+        });
+      }
     }
   }
 
-  const totalIncomeCents = p1IncomeCents + p2IncomeCents;
+  const totalIncomeCents = memberIds.reduce(
+    (sum, id) => sum + (incomeCents[id] || 0n),
+    0n,
+  );
+  const p1IncomeCents = incomeCents[p1Id] || 0n;
+  const p2IncomeCents = isSolo ? 0n : incomeCents[p2Id] || 0n;
   const p1Income = fromCents(p1IncomeCents);
   const p2Income = fromCents(p2IncomeCents);
+  const memberIncomes: Record<string, number> = {};
+  for (const id of memberIds) memberIncomes[id] = fromCents(incomeCents[id] || 0n);
 
   // Référence de revenus pour les cibles théoriques de la stratégie (plannedAmount)
   const plannedStrategyIncome = getTotalMonthlyIncome(strategy.incomes || []);
@@ -1091,36 +1304,27 @@ export const calculateMonthlyBudgetSummary = (
   const referenceIncomeCents =
     plannedStrategyIncomeCents > 0n
       ? plannedStrategyIncomeCents
-              : totalIncomeCents > 0n
-          ? totalIncomeCents
-          : 100n;
-
+      : totalIncomeCents > 0n
+        ? totalIncomeCents
+        : 100n;
 
   const balance = calculateTricountBalance(
     expenses,
     p1Income,
     p2Income,
     strategy.household,
+    memberIncomes,
   );
 
-  // 1. Séparer rigoureusement les dépenses réelles de vie des placements/épargne.
-  // Les règlements d'équilibre soldent une dette entre les deux personnes : ils
-  // restent visibles dans la liste et comptent dans calculateTricountBalance,
-  // mais ne sont ni une dépense de vie ni un placement. Sans cette exclusion,
-  // régler le solde gonflerait les dépenses du mois et ferait baisser la
-  // capacité d'épargne du créancier, qui reçoit pourtant l'argent.
+  // 1. Séparer les dépenses réelles de vie des placements/épargne.
   const budgetExpenses = expenses.filter((e) => !isSettlementExpense(e));
-
-  const p1BudgetPaidCents = budgetExpenses
-    .filter((e) => e.payerPersonId === "person1")
-    .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
-  const p2BudgetPaidCents = isSolo
-    ? 0n
-    : budgetExpenses
-        .filter((e) => e.payerPersonId === "person2")
-        .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
-  const p1BudgetPaid = fromCents(p1BudgetPaidCents);
-  const p2BudgetPaid = fromCents(p2BudgetPaidCents);
+  const budgetPaidCents = emptyBigMap();
+  for (const expense of budgetExpenses) {
+    const payerId = resolvePayerId(expense.payerPersonId);
+    budgetPaidCents[payerId] += safeToCents(expense.amount);
+  }
+  const p1BudgetPaid = fromCents(budgetPaidCents[p1Id] || 0n);
+  const p2BudgetPaid = isSolo ? 0 : fromCents(budgetPaidCents[p2Id] || 0n);
 
   const livingExpensesList = budgetExpenses.filter((e) => {
     const pocket = strategy.pockets.find((p) => p.id === e.pocketId);
@@ -1142,19 +1346,15 @@ export const calculateMonthlyBudgetSummary = (
   const totalPlacementsCents = sumExpenseCents(placementExpensesList);
 
   // 2. Capacité d'épargne réelle dégagée (Revenus réels - Dépenses réelles de vie)
-  const realSavingsAmountCents =
-    totalIncomeCents - totalLivingExpensesCents;
+  const realSavingsAmountCents = totalIncomeCents - totalLivingExpensesCents;
   const realSavingsAmount = fromCents(realSavingsAmountCents);
   const realSavingsRate =
     totalIncomeCents > 0n
-      ? Number(
-          roundDivide(realSavingsAmountCents * 1000n, totalIncomeCents),
-        ) / 10
+      ? Number(roundDivide(realSavingsAmountCents * 1000n, totalIncomeCents)) / 10
       : 0;
 
   // 3. Reste non encore placé (Cash libre sur le compte courant)
-  const unplacedSavingsCents =
-    realSavingsAmountCents - totalPlacementsCents;
+  const unplacedSavingsCents = realSavingsAmountCents - totalPlacementsCents;
   const unplacedSavings = fromCents(unplacedSavingsCents);
 
   // 4. Poches de dépenses de vie
@@ -1165,7 +1365,6 @@ export const calculateMonthlyBudgetSummary = (
       const spentInPocketCents = sumExpenseCents(
         livingExpensesList.filter((e) => e.pocketId === pocket.id),
       );
-
       const diffCents = plannedCents - spentInPocketCents;
       const status: "under_budget" | "over_budget" | "exact" =
         (diffCents < 0n ? -diffCents : diffCents) < 50n
@@ -1173,7 +1372,6 @@ export const calculateMonthlyBudgetSummary = (
           : diffCents > 0n
             ? "under_budget"
             : "over_budget";
-
       return {
         pocketId: pocket.id,
         pocketName: pocket.name,
@@ -1189,7 +1387,6 @@ export const calculateMonthlyBudgetSummary = (
     },
   );
 
-  // Dépenses de vie non classées
   const unclassifiedLivingSpentCents = sumExpenseCents(
     livingExpensesList.filter(
       (e) =>
@@ -1198,7 +1395,6 @@ export const calculateMonthlyBudgetSummary = (
         !strategy.pockets.some((p) => p.id === e.pocketId),
     ),
   );
-
   if (unclassifiedLivingSpentCents > 0n) {
     expenseComparisons.push({
       pocketId: "unallocated",
@@ -1213,199 +1409,275 @@ export const calculateMonthlyBudgetSummary = (
     });
   }
 
-  // 5. Poches de placement / épargne (Calcul séquentiel : charges fixes déduites d'abord)
+  // 5. Poches de placement / épargne (charges fixes déduites d'abord)
   const placementPockets = strategy.pockets.filter((p) => isPlacementPocket(p));
-
-  // Référence planifiée issue de la Stratégie d'épargne
   const plannedHousehold = calculateHouseholdSummary(strategy);
 
-  // Quote-part des dépenses de vie réelles dues par chaque personne
-  let p1LivingDueCents = 0n;
-  let p2LivingDueCents = 0n;
-
-  const plannedP1IncomeCents = safeToCents(
-    plannedHousehold.p1.monthlyIncome || 0,
+  const plannedIncomeCents = emptyBigMap();
+  for (const id of memberIds) {
+    const plannedMember = plannedHousehold.byId[id];
+    plannedIncomeCents[id] = safeToCents(
+      plannedMember?.monthlyIncome ??
+        (id === p1Id
+          ? plannedHousehold.p1.monthlyIncome
+          : id === p2Id
+            ? plannedHousehold.p2.monthlyIncome
+            : 0) ?? 0,
+    );
+  }
+  const plannedSumCents = memberIds.reduce(
+    (sum, id) => sum + (plannedIncomeCents[id] || 0n),
+    0n,
   );
-  const plannedP2IncomeCents = safeToCents(
-    plannedHousehold.p2.monthlyIncome || 0,
-  );
-  const plannedSumCents = plannedP1IncomeCents + plannedP2IncomeCents;
-  const fallbackRatio =
+  const fallbackWeights = memberIds.map((id) =>
     plannedSumCents > 0n
-      ? { numerator: plannedP1IncomeCents, denominator: plannedSumCents }
-      : { numerator: 1n, denominator: 2n };
-  const defaultRatio =
-    totalIncomeCents > 0n
-      ? { numerator: p1IncomeCents, denominator: totalIncomeCents }
-      : fallbackRatio;
+      ? plannedIncomeCents[id] || 0n
+      : 1n,
+  );
+  const defaultWeights = memberIds.map((id) =>
+    totalIncomeCents > 0n ? incomeCents[id] || 0n : fallbackWeights[memberIds.indexOf(id)],
+  );
 
+  const livingDueCents = emptyBigMap();
   for (const exp of livingExpensesList) {
     const amtCents = safeToCents(exp.amount);
     if (isSolo) {
-      p1LivingDueCents += amtCents;
-    } else if (exp.splitMethod === "100_person1") {
-      p1LivingDueCents += amtCents;
-    } else if (exp.splitMethod === "100_person2") {
-      p2LivingDueCents += amtCents;
-    } else if (exp.splitMethod === "proportional") {
-      const [p1Share, p2Share] = splitByRatio(
-        amtCents,
-        defaultRatio.numerator,
-        defaultRatio.denominator,
-      );
-      p1LivingDueCents += p1Share;
-      p2LivingDueCents += p2Share;
+      livingDueCents[firstId] += amtCents;
+      continue;
+    }
+    const target = getSplitTarget(exp.splitMethod, members);
+    if (target) {
+      livingDueCents[target] += amtCents;
+      continue;
+    }
+    if (
+      isFixedSplitMethod(exp.splitMethod) ||
+      (exp.splitAmounts && Object.keys(exp.splitAmounts).length > 0)
+    ) {
+      let fixedTotal = 0n;
+      const shares: Record<string, bigint> = {};
+      for (const id of memberIds) {
+        const share = safeToCents(exp.splitAmounts?.[id] ?? 0);
+        shares[id] = share;
+        fixedTotal += share;
+      }
+      if (fixedTotal > 0n) {
+        for (const id of memberIds) livingDueCents[id] += shares[id];
+      } else {
+        const equalShares = allocateCents(amtCents, memberIds.map(() => 1n));
+        memberIds.forEach((id, index) => {
+          livingDueCents[id] += equalShares[index];
+        });
+      }
+      continue;
+    }
+    if (exp.splitMethod === "proportional") {
+      if (memberIds.length === 2) {
+        const numerator = totalIncomeCents > 0n ? p1IncomeCents : fallbackWeights[0];
+        const denominator = totalIncomeCents > 0n ? totalIncomeCents : fallbackWeights[0] + fallbackWeights[1];
+        const [p1Share, p2Share] = splitByRatio(amtCents, numerator, denominator);
+        livingDueCents[p1Id] += p1Share;
+        livingDueCents[p2Id] += p2Share;
+      } else {
+        const shares = allocateCents(amtCents, defaultWeights);
+        memberIds.forEach((id, index) => {
+          livingDueCents[id] += shares[index];
+        });
+      }
     } else {
-      // 50_50 par défaut pour les charges communes
-      const p1Share = roundDivide(amtCents, 2n);
-      p1LivingDueCents += p1Share;
-      p2LivingDueCents += amtCents - p1Share;
+      const shares = allocateCents(amtCents, memberIds.map(() => 1n));
+      memberIds.forEach((id, index) => {
+        livingDueCents[id] += shares[index];
+      });
     }
   }
-  const p1LivingDue = fromCents(p1LivingDueCents);
-  const p2LivingDue = fromCents(p2LivingDueCents);
 
-  // Capacité réelle d'épargne dégagée par personne (Revenus personnels - quote-part des dépenses réelles de vie)
-  const p1SavingsAmountCents = p1IncomeCents - p1LivingDueCents;
-  const p2SavingsAmountCents = isSolo
-    ? 0n
-    : p2IncomeCents - p2LivingDueCents;
-  const p1SavingsAmount = fromCents(p1SavingsAmountCents);
-  const p2SavingsAmount = fromCents(p2SavingsAmountCents);
+  const savingsAmountCents = emptyBigMap();
+  const realNetCents = emptyBigMap();
+  for (const id of memberIds) {
+    savingsAmountCents[id] = (incomeCents[id] || 0n) - (livingDueCents[id] || 0n);
+    realNetCents[id] = savingsAmountCents[id] > 0n ? savingsAmountCents[id] : 0n;
+  }
+  const p1SavingsAmountCents = savingsAmountCents[p1Id] || 0n;
+  const p2SavingsAmountCents = isSolo ? 0n : savingsAmountCents[p2Id] || 0n;
+  const p1RealNetCents = realNetCents[p1Id] || 0n;
+  const p2RealNetCents = isSolo ? 0n : realNetCents[p2Id] || 0n;
+  const totalRealNetCents = memberIds.reduce(
+    (sum, id) => sum + (realNetCents[id] || 0n),
+    0n,
+  );
 
-  // Capacité nette réelle disponible de chacun avant épargne / placements
-  const p1RealNetCents =
-    p1SavingsAmountCents > 0n ? p1SavingsAmountCents : 0n;
-  const p2RealNetCents = isSolo
-    ? 0n
-    : p2SavingsAmountCents > 0n
-      ? p2SavingsAmountCents
-      : 0n;
-  const totalRealNetCents = p1RealNetCents + p2RealNetCents;
+  const totalAllocatedByMember = emptyBigMap();
+  const totalPlacedByMember = emptyBigMap();
+  const totalRemainingByMember = emptyBigMap();
 
   const placementComparisons: MonthlyPocketComparison[] = placementPockets.map(
     (pocket) => {
-      // Référence planifiée de la stratégie
       const planBreakdown = plannedHousehold.pocketBreakdowns[pocket.id];
-      const p1PlannedCents = safeToCents(
-        isSolo ? planBreakdown?.monthlyAmount ?? 0 : planBreakdown?.paidByP1 ?? 0,
+      const plannedByMember = emptyBigMap();
+      if (isSolo) {
+        plannedByMember[firstId] = safeToCents(planBreakdown?.monthlyAmount ?? 0);
+      } else {
+        for (const id of memberIds) {
+          const fromMap = planBreakdown?.paidByMember?.[id];
+          const fallback =
+            id === p1Id
+              ? planBreakdown?.paidByP1
+              : id === p2Id
+                ? planBreakdown?.paidByP2
+                : 0;
+          plannedByMember[id] = safeToCents(fromMap ?? fallback ?? 0);
+        }
+      }
+      const plannedAmountCents = memberIds.reduce(
+        (sum, id) => sum + (plannedByMember[id] || 0n),
+        0n,
       );
-      const p2PlannedCents = isSolo
-        ? 0n
-        : safeToCents(planBreakdown?.paidByP2 ?? 0);
-      const plannedAmountCents = p1PlannedCents + p2PlannedCents;
 
-      let p1AllocatedCents = 0n;
-      let p2AllocatedCents = 0n;
+      const allocatedByMember = emptyBigMap();
       let splitRuleLabel = "50/50";
 
       if (isSolo) {
         splitRuleLabel = "Solo";
         if (pocket.allocationType === "percent") {
           const pct = Number(pocket.allocationValue) || 0;
-          p1AllocatedCents = percentOfCents(p1RealNetCents, pct);
+          allocatedByMember[firstId] = percentOfCents(p1RealNetCents, pct);
         } else {
-          p1AllocatedCents = minCents(p1RealNetCents, p1PlannedCents);
+          allocatedByMember[firstId] = minCents(
+            p1RealNetCents,
+            plannedByMember[firstId] || 0n,
+          );
         }
-        p2AllocatedCents = 0n;
-      } else {
-        if (pocket.allocationType === "percent") {
-          const pct = Number(pocket.allocationValue) || 0;
-          splitRuleLabel = `${pct}% net`;
-
-          if (pocket.ownership === "person1") {
-            p1AllocatedCents = percentOfCents(p1RealNetCents, pct);
-            p2AllocatedCents = 0n;
-          } else if (pocket.ownership === "person2") {
-            p1AllocatedCents = 0n;
-            p2AllocatedCents = percentOfCents(p2RealNetCents, pct);
-          } else {
-            // shared ou dossier : chacun alloue son % sur son reste net disponible personnel
-            p1AllocatedCents = percentOfCents(p1RealNetCents, pct);
-            p2AllocatedCents = percentOfCents(p2RealNetCents, pct);
-          }
+      } else if (pocket.allocationType === "percent") {
+        const pct = Number(pocket.allocationValue) || 0;
+        splitRuleLabel = `${pct}% net`;
+        if (
+          pocket.ownership &&
+          pocket.ownership !== "shared" &&
+          pocket.ownership !== "dossier" &&
+          memberIds.includes(pocket.ownership)
+        ) {
+          allocatedByMember[pocket.ownership] = percentOfCents(
+            realNetCents[pocket.ownership] || 0n,
+            pct,
+          );
         } else {
-          // allocationType === "fixed"
-          if (pocket.ownership === "person1") {
-            splitRuleLabel = strategy.household?.person1?.name || "Personne 1";
-            p1AllocatedCents = minCents(p1RealNetCents, p1PlannedCents);
-            p2AllocatedCents = 0n;
-          } else if (pocket.ownership === "person2") {
-            splitRuleLabel = strategy.household?.person2?.name || "Personne 2";
-            p1AllocatedCents = 0n;
-            p2AllocatedCents = minCents(p2RealNetCents, p2PlannedCents);
-          } else if (pocket.ownership === "dossier") {
-            splitRuleLabel =
-              pocket.splitMethod === "50_50"
-                ? "50/50"
-                : pocket.splitMethod === "proportional"
-                  ? "Prorata"
-                  : "Dossier";
-            p1AllocatedCents = minCents(p1RealNetCents, p1PlannedCents);
-            p2AllocatedCents = minCents(p2RealNetCents, p2PlannedCents);
+          for (const id of memberIds) {
+            allocatedByMember[id] = percentOfCents(realNetCents[id] || 0n, pct);
+          }
+        }
+      } else if (
+        pocket.ownership &&
+        pocket.ownership !== "shared" &&
+        pocket.ownership !== "dossier" &&
+        memberIds.includes(pocket.ownership)
+      ) {
+        const owner = members.find((member) => member.id === pocket.ownership);
+        splitRuleLabel = owner?.name || "Personne";
+        allocatedByMember[pocket.ownership] = minCents(
+          realNetCents[pocket.ownership] || 0n,
+          plannedByMember[pocket.ownership] || 0n,
+        );
+      } else if (pocket.ownership === "dossier") {
+        splitRuleLabel =
+          pocket.splitMethod === "50_50"
+            ? "50/50"
+            : pocket.splitMethod === "proportional"
+              ? "Prorata"
+              : "Dossier";
+        for (const id of memberIds) {
+          allocatedByMember[id] = minCents(
+            realNetCents[id] || 0n,
+            plannedByMember[id] || 0n,
+          );
+        }
+      } else {
+        // shared
+        const method = pocket.splitMethod || "50_50";
+        if (method === "50_50") {
+          splitRuleLabel = "50/50";
+          const caps = allocateCents(plannedAmountCents, memberIds.map(() => 1n));
+          memberIds.forEach((id, index) => {
+            allocatedByMember[id] = minCents(realNetCents[id] || 0n, caps[index]);
+          });
+        } else if (isFixedSplitMethod(method)) {
+          splitRuleLabel = "Montants fixes";
+          for (const id of memberIds) {
+            allocatedByMember[id] = minCents(
+              realNetCents[id] || 0n,
+              plannedByMember[id] || 0n,
+            );
+          }
+        } else if (getSplitTarget(method, members)) {
+          const target = getSplitTarget(method, members) as string;
+          const targetMember = members.find((member) => member.id === target);
+          splitRuleLabel = `100 % ${targetMember?.name || target}`;
+          allocatedByMember[target] = minCents(
+            realNetCents[target] || 0n,
+            plannedAmountCents,
+          );
+        } else {
+          splitRuleLabel = "Prorata";
+          if (memberIds.length === 2) {
+            const numerator =
+              totalRealNetCents > 0n
+                ? p1RealNetCents
+                : totalIncomeCents > 0n
+                  ? p1IncomeCents
+                  : fallbackWeights[0];
+            const denominator =
+              totalRealNetCents > 0n
+                ? totalRealNetCents
+                : totalIncomeCents > 0n
+                  ? totalIncomeCents
+                  : fallbackWeights[0] + fallbackWeights[1];
+            const [p1Cap, p2Cap] = splitByRatio(
+              plannedAmountCents,
+              numerator,
+              denominator,
+            );
+            allocatedByMember[p1Id] = minCents(p1RealNetCents, p1Cap);
+            allocatedByMember[p2Id] = minCents(p2RealNetCents, p2Cap);
           } else {
-            // shared
-            if (pocket.splitMethod === "50_50") {
-              splitRuleLabel = "50/50";
-              const half = roundDivide(plannedAmountCents, 2n);
-              p1AllocatedCents = minCents(p1RealNetCents, half);
-              p2AllocatedCents = minCents(
-                p2RealNetCents,
-                plannedAmountCents - half,
-              );
-            } else {
-              splitRuleLabel = "Prorata";
-              const ratio =
-                totalRealNetCents > 0n
-                  ? {
-                      numerator: p1RealNetCents,
-                      denominator: totalRealNetCents,
-                    }
-                  : defaultRatio;
-              const [p1Cap, p2Cap] = splitByRatio(
-                plannedAmountCents,
-                ratio.numerator,
-                ratio.denominator,
-              );
-              p1AllocatedCents = minCents(p1RealNetCents, p1Cap);
-              p2AllocatedCents = minCents(p2RealNetCents, p2Cap);
-            }
+            const weights =
+              totalRealNetCents > 0n
+                ? memberIds.map((id) => realNetCents[id] || 0n)
+                : defaultWeights;
+            const caps = allocateCents(plannedAmountCents, weights);
+            memberIds.forEach((id, index) => {
+              allocatedByMember[id] = minCents(realNetCents[id] || 0n, caps[index]);
+            });
           }
         }
       }
 
-      const allocatedFromRealCents = p1AllocatedCents + p2AllocatedCents;
-
-      // Déjà placé par personne dans cette poche
-      const p1PlacedCents = placementExpensesList
-        .filter(
-          (e) =>
-            e.pocketId === pocket.id &&
-            (e.payerPersonId === "person1" || (!e.payerPersonId && isSolo)),
-        )
-        .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
-      const p2PlacedCents = isSolo
-        ? 0n
-        : placementExpensesList
-            .filter(
-              (e) => e.pocketId === pocket.id && e.payerPersonId === "person2",
-            )
-            .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
-
-      const placedInPocketCents = p1PlacedCents + p2PlacedCents;
-
-      // Reste à placer par personne
-      const p1RemainingCents =
-        p1AllocatedCents > p1PlacedCents
-          ? p1AllocatedCents - p1PlacedCents
-          : 0n;
-      const p2RemainingCents = isSolo
-        ? 0n
-        : p2AllocatedCents > p2PlacedCents
-          ? p2AllocatedCents - p2PlacedCents
-          : 0n;
-      const remainingToPlaceCents = p1RemainingCents + p2RemainingCents;
-
+      const placedByMember = emptyBigMap();
+      for (const expense of placementExpensesList) {
+        if (expense.pocketId !== pocket.id) continue;
+        const payerId = resolvePayerId(expense.payerPersonId);
+        placedByMember[payerId] += safeToCents(expense.amount);
+      }
+      const allocatedFromRealCents = memberIds.reduce(
+        (sum, id) => sum + (allocatedByMember[id] || 0n),
+        0n,
+      );
+      const placedInPocketCents = memberIds.reduce(
+        (sum, id) => sum + (placedByMember[id] || 0n),
+        0n,
+      );
+      const remainingByMember = emptyBigMap();
+      for (const id of memberIds) {
+        const allocated = allocatedByMember[id] || 0n;
+        const placed = placedByMember[id] || 0n;
+        remainingByMember[id] = allocated > placed ? allocated - placed : 0n;
+        totalAllocatedByMember[id] += allocated;
+        totalPlacedByMember[id] += placed;
+        totalRemainingByMember[id] += remainingByMember[id];
+      }
+      const remainingToPlaceCents = memberIds.reduce(
+        (sum, id) => sum + (remainingByMember[id] || 0n),
+        0n,
+      );
       const diffCents = allocatedFromRealCents - placedInPocketCents;
       const status: "under_budget" | "over_budget" | "exact" =
         (diffCents < 0n ? -diffCents : diffCents) < 50n
@@ -1413,6 +1685,12 @@ export const calculateMonthlyBudgetSummary = (
           : diffCents > 0n
             ? "under_budget"
             : "over_budget";
+
+      const memberMap = (map: Record<string, bigint>) => {
+        const result: Record<string, number> = {};
+        for (const id of memberIds) result[id] = fromCents(map[id] || 0n);
+        return result;
+      };
 
       return {
         pocketId: pocket.id,
@@ -1427,50 +1705,45 @@ export const calculateMonthlyBudgetSummary = (
         difference: fromCents(diffCents),
         remainingToPlace: fromCents(remainingToPlaceCents),
         status,
-        p1Planned: fromCents(p1PlannedCents),
-        p2Planned: fromCents(p2PlannedCents),
-        p1Allocated: fromCents(p1AllocatedCents),
-        p2Allocated: fromCents(p2AllocatedCents),
-        p1Placed: fromCents(p1PlacedCents),
-        p2Placed: fromCents(p2PlacedCents),
-        p1Remaining: fromCents(p1RemainingCents),
-        p2Remaining: fromCents(p2RemainingCents),
+        p1Planned: fromCents(plannedByMember[p1Id] || 0n),
+        p2Planned: isSolo ? 0 : fromCents(plannedByMember[p2Id] || 0n),
+        p1Allocated: fromCents(allocatedByMember[p1Id] || 0n),
+        p2Allocated: isSolo ? 0 : fromCents(allocatedByMember[p2Id] || 0n),
+        p1Placed: fromCents(placedByMember[p1Id] || 0n),
+        p2Placed: isSolo ? 0 : fromCents(placedByMember[p2Id] || 0n),
+        p1Remaining: fromCents(remainingByMember[p1Id] || 0n),
+        p2Remaining: isSolo ? 0 : fromCents(remainingByMember[p2Id] || 0n),
         splitRuleLabel,
+        memberPlanned: memberMap(plannedByMember),
+        memberAllocated: memberMap(allocatedByMember),
+        memberPlaced: memberMap(placedByMember),
+        memberRemaining: memberMap(remainingByMember),
       };
     },
   );
 
+  const isUnclassifiedPlacement = (e: TricountExpense) =>
+    !e.pocketId ||
+    e.pocketId === "unallocated" ||
+    !strategy.pockets.some((p) => p.id === e.pocketId);
   const unclassifiedPlacedCents = sumExpenseCents(
-    placementExpensesList.filter(
-      (e) =>
-        !e.pocketId ||
-        e.pocketId === "unallocated" ||
-        !strategy.pockets.some((p) => p.id === e.pocketId),
-    ),
+    placementExpensesList.filter(isUnclassifiedPlacement),
   );
-
   if (unclassifiedPlacedCents > 0n) {
-    const p1UnclassPlacedCents = placementExpensesList
-      .filter(
-        (e) =>
-          (!e.pocketId ||
-            e.pocketId === "unallocated" ||
-            !strategy.pockets.some((p) => p.id === e.pocketId)) &&
-          (e.payerPersonId === "person1" || (!e.payerPersonId && isSolo)),
-      )
-      .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
-    const p2UnclassPlacedCents = isSolo
-      ? 0n
-      : placementExpensesList
-          .filter(
-            (e) =>
-              (!e.pocketId ||
-                e.pocketId === "unallocated" ||
-                !strategy.pockets.some((p) => p.id === e.pocketId)) &&
-              e.payerPersonId === "person2",
-          )
-          .reduce((sum, e) => sum + safeToCents(e.amount), 0n);
-
+    const unclassByMember = emptyBigMap();
+    for (const expense of placementExpensesList) {
+      if (!isUnclassifiedPlacement(expense)) continue;
+      const payerId = resolvePayerId(expense.payerPersonId);
+      unclassByMember[payerId] += safeToCents(expense.amount);
+    }
+    for (const id of memberIds) {
+      totalPlacedByMember[id] += unclassByMember[id] || 0n;
+    }
+    const memberMap = (map: Record<string, bigint>) => {
+      const result: Record<string, number> = {};
+      for (const id of memberIds) result[id] = fromCents(map[id] || 0n);
+      return result;
+    };
     placementComparisons.push({
       pocketId: "unallocated_placement",
       pocketName: "Placements non classés",
@@ -1487,41 +1760,39 @@ export const calculateMonthlyBudgetSummary = (
       p2Planned: 0,
       p1Allocated: 0,
       p2Allocated: 0,
-      p1Placed: fromCents(p1UnclassPlacedCents),
-      p2Placed: fromCents(p2UnclassPlacedCents),
+      p1Placed: fromCents(unclassByMember[p1Id] || 0n),
+      p2Placed: isSolo ? 0 : fromCents(unclassByMember[p2Id] || 0n),
       p1Remaining: 0,
       p2Remaining: 0,
       splitRuleLabel: "Non classé",
+      memberPlanned: memberMap(emptyBigMap()),
+      memberAllocated: memberMap(emptyBigMap()),
+      memberPlaced: memberMap(unclassByMember),
+      memberRemaining: memberMap(emptyBigMap()),
     });
   }
 
-  const sumComparisonField = (
-    field:
-      | "p1Allocated"
-      | "p2Allocated"
-      | "p1Placed"
-      | "p2Placed"
-      | "p1Remaining"
-      | "p2Remaining",
-  ): bigint =>
-    placementComparisons.reduce(
-      (sum, comparison) => sum + safeToCents(comparison[field] || 0),
-      0n,
-    );
-  const p1TotalAllocatedCents = sumComparisonField("p1Allocated");
-  const p2TotalAllocatedCents = sumComparisonField("p2Allocated");
-  const p1TotalPlacedCents = sumComparisonField("p1Placed");
-  const p2TotalPlacedCents = sumComparisonField("p2Placed");
-  const p1TotalRemainingCents = sumComparisonField("p1Remaining");
-  const p2TotalRemainingCents = sumComparisonField("p2Remaining");
+  const p1TotalAllocatedCents = totalAllocatedByMember[p1Id] || 0n;
+  const p2TotalAllocatedCents = isSolo ? 0n : totalAllocatedByMember[p2Id] || 0n;
+  const p1TotalPlacedCents = totalPlacedByMember[p1Id] || 0n;
+  const p2TotalPlacedCents = isSolo ? 0n : totalPlacedByMember[p2Id] || 0n;
+  const p1TotalRemainingCents = totalRemainingByMember[p1Id] || 0n;
+  const p2TotalRemainingCents = isSolo ? 0n : totalRemainingByMember[p2Id] || 0n;
 
-  const p1UnplacedSavingsCents =
-    p1SavingsAmountCents - p1TotalPlacedCents;
-  const p2UnplacedSavingsCents = isSolo
-    ? 0n
-    : p2SavingsAmountCents - p2TotalPlacedCents;
+  const unplacedByMember = emptyBigMap();
+  for (const id of memberIds) {
+    unplacedByMember[id] =
+      (savingsAmountCents[id] || 0n) - (totalPlacedByMember[id] || 0n);
+  }
+  const p1UnplacedSavingsCents = unplacedByMember[p1Id] || 0n;
+  const p2UnplacedSavingsCents = isSolo ? 0n : unplacedByMember[p2Id] || 0n;
 
   const pocketComparisons = [...expenseComparisons, ...placementComparisons];
+  const memberNumberMap = (map: Record<string, bigint>) => {
+    const result: Record<string, number> = {};
+    for (const id of memberIds) result[id] = fromCents(map[id] || 0n);
+    return result;
+  };
 
   return {
     month: monthKey,
@@ -1531,12 +1802,12 @@ export const calculateMonthlyBudgetSummary = (
     totalExpenses: fromCents(totalLivingExpensesCents),
     realSavingsAmount,
     realSavingsRate,
-    p1SavingsAmount,
-    p2SavingsAmount,
+    p1SavingsAmount: fromCents(p1SavingsAmountCents),
+    p2SavingsAmount: fromCents(p2SavingsAmountCents),
     p1BudgetPaid,
     p2BudgetPaid,
-    p1LivingDue,
-    p2LivingDue,
+    p1LivingDue: fromCents(livingDueCents[p1Id] || 0n),
+    p2LivingDue: isSolo ? 0 : fromCents(livingDueCents[p2Id] || 0n),
     totalPlacements: fromCents(totalPlacementsCents),
     unplacedSavings,
     p1UnplacedSavings: fromCents(p1UnplacedSavingsCents),
@@ -1553,6 +1824,14 @@ export const calculateMonthlyBudgetSummary = (
     p2TotalPlaced: fromCents(p2TotalPlacedCents),
     p1TotalRemaining: fromCents(p1TotalRemainingCents),
     p2TotalRemaining: fromCents(p2TotalRemainingCents),
+    memberIncomes,
+    memberLivingDue: memberNumberMap(livingDueCents),
+    memberSavingsAmount: memberNumberMap(savingsAmountCents),
+    memberBudgetPaid: memberNumberMap(budgetPaidCents),
+    memberUnplacedSavings: memberNumberMap(unplacedByMember),
+    memberTotalAllocated: memberNumberMap(totalAllocatedByMember),
+    memberTotalPlaced: memberNumberMap(totalPlacedByMember),
+    memberTotalRemaining: memberNumberMap(totalRemainingByMember),
   };
 };
 

@@ -11,6 +11,7 @@ import { deleteUserData } from "../utils/storage";
 import { applyUserTheme, getUserAccentColor } from "../utils/theme";
 import { syncTricountWithDatabase } from "../utils/tricountStorage";
 import { syncSavingsWithDatabase } from "../utils/savingsStorage";
+import { syncBudgetHousehold } from "../utils/budgetHousehold";
 import {
   getAuthAccounts,
   getSession,
@@ -252,12 +253,26 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
   // Chaque profil a ses propres clés locales et son propre espace serveur.
   useEffect(() => {
     if (isLocked || isCheckingAuth || setupRequired || !currentUser) return;
-    void syncTricountWithDatabase(currentUser).catch((error) =>
-      console.warn("Synchronisation Tricount impossible:", error),
-    );
-    void syncSavingsWithDatabase(currentUser).catch((error) =>
-      console.warn("Synchronisation épargne impossible:", error),
-    );
+    let cancelled = false;
+    void (async () => {
+      // Le foyer Budget/Stratégie doit être connu avant de choisir l'espace
+      // de stockage local (solo ou household_<id>).
+      await syncBudgetHousehold(currentUser).catch((error) =>
+        console.warn("Synchronisation foyer Budget impossible:", error),
+      );
+      if (cancelled) return;
+      await Promise.all([
+        syncTricountWithDatabase(currentUser).catch((error) =>
+          console.warn("Synchronisation Tricount impossible:", error),
+        ),
+        syncSavingsWithDatabase(currentUser).catch((error) =>
+          console.warn("Synchronisation épargne impossible:", error),
+        ),
+      ]);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [isLocked, isCheckingAuth, setupRequired, currentUser]);
 
   // Sauvegarder l'utilisateur actuel dans le localStorage quand il change.

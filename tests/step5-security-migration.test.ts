@@ -49,7 +49,13 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       // Base complète, puis retour simulé à l'état « version 4 » : les tables
       // des migrations 5 et 6 ne sont pas encore appliquées.
       initializeMageSchema(db);
-      for (const table of ["account_shares", ...DROPPED_TRICOUNT_TABLES]) {
+      for (const table of [
+        "account_shares",
+        ...DROPPED_TRICOUNT_TABLES,
+        "budget_household_members",
+        "budget_household_invitations",
+        "budget_households",
+      ]) {
         db.exec(`DROP TABLE IF EXISTS ${table}`);
       }
       db.prepare("DELETE FROM schema_migrations WHERE version >= 5").run();
@@ -76,7 +82,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       initializeMageSchema(db);
 
       const versions = getAppliedMigrations(db).map((row) => row.version);
-      expect(versions).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       expect(tableExists(db, "account_shares")).toBe(true);
       for (const table of DROPPED_TRICOUNT_TABLES) {
         expect(tableExists(db, table), table).toBe(false);
@@ -94,7 +100,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       expect(fs.existsSync(backupDir)).toBe(true);
       const backups = fs
         .readdirSync(backupDir)
-        .filter((name) => name.startsWith("mage-pre-migration-v4-to-v6-"));
+        .filter((name) => name.startsWith("mage-pre-migration-v4-to-v8-"));
       expect(backups.length).toBe(1);
       // La sauvegarde contient bien la version 4, avant migration.
       const backupDb = new Database(path.join(backupDir, backups[0]), {
@@ -129,7 +135,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       const migration5 = require("../server/db/migrations/005_sharing_tricount_groups.cjs");
       const migration6 = require("../server/db/migrations/006_drop_tricount_groups.cjs");
       // Simule une base en version 5 contenant des groupes et invitations.
-      db.prepare("DELETE FROM schema_migrations WHERE version = 6").run();
+      db.prepare("DELETE FROM schema_migrations WHERE version >= 6").run();
       migration5.up(db);
       const now = "2026-12-01T10:00:00.000Z";
       db.prepare(
@@ -159,7 +165,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       ).run(now);
 
       const result = runMigrations(db);
-      expect(result.appliedVersions).toEqual([6]);
+      expect(result.appliedVersions).toEqual([6, 7, 8]);
       for (const table of DROPPED_TRICOUNT_TABLES) {
         expect(tableExists(db, table), table).toBe(false);
       }
@@ -235,7 +241,7 @@ describe("étape 5 — migrations et sauvegarde automatique", () => {
       });
       // Recrée l'état v5 (groupes Tricount présents) pour fabriquer une
       // sauvegarde antérieure à la migration 006.
-      db.prepare("DELETE FROM schema_migrations WHERE version = 6").run();
+      db.prepare("DELETE FROM schema_migrations WHERE version >= 6").run();
       require("../server/db/migrations/005_sharing_tricount_groups.cjs").up(db);
       const now = "2026-01-01T00:00:00.000Z";
       db.prepare(

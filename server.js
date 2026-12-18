@@ -10,6 +10,7 @@ import { createMageRouter } from "./server/routes/mage.js";
 import { createMcpRouter } from "./server/routes/mcp.js";
 import { createAdminAccountsRouter } from "./server/routes/adminAccounts.js";
 import { createSharingRouter } from "./server/routes/sharing.js";
+import { createBudgetHouseholdRouter } from "./server/routes/budgetHousehold.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
@@ -871,6 +872,7 @@ app.post("/api/database/tricount/sync", (req, res) => {
     const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     let expCount = 0;
     let incCount = 0;
     let confCount = 0;
@@ -915,7 +917,7 @@ app.post("/api/database/tricount/sync", (req, res) => {
     }
 
     // Sauvegarde de sécurité miroir immédiate sur disque en JSON pour tous les membres du foyer
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     for (const m of members) {
       writeDiskBackup(`tricount_${m}.json`, {
         expenses: cleanExpenses,
@@ -948,10 +950,11 @@ app.post("/api/database/tricount/expenses", (req, res) => {
     const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     if (!expense) return res.status(400).json({ error: "Expense data required" });
     const id = dbManager.saveTricountExpense(expense, userId);
     // Rafraîchir backup disque pour les membres du foyer
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     const allExpenses = dbManager.getAllTricountExpenses(userId);
     const allIncomes = dbManager.getAllTricountIncomes(userId);
     const configs = dbManager.getAllTricountConfigs(userId);
@@ -977,9 +980,10 @@ app.delete("/api/database/tricount/expenses/:id", (req, res) => {
     const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     const success = dbManager.deleteTricountExpense(id, userId);
     // Rafraîchir backup disque pour les membres du foyer
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     const allExpenses = dbManager.getAllTricountExpenses(userId);
     const allIncomes = dbManager.getAllTricountIncomes(userId);
     const configs = dbManager.getAllTricountConfigs(userId);
@@ -1005,10 +1009,11 @@ app.post("/api/database/tricount/incomes", (req, res) => {
     const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     if (!income) return res.status(400).json({ error: "Income data required" });
     const id = dbManager.saveTricountIncome(income, userId);
     // Rafraîchir backup disque pour les membres du foyer
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     const allExpenses = dbManager.getAllTricountExpenses(userId);
     const allIncomes = dbManager.getAllTricountIncomes(userId);
     const configs = dbManager.getAllTricountConfigs(userId);
@@ -1034,9 +1039,10 @@ app.delete("/api/database/tricount/incomes/:id", (req, res) => {
     const userId = resolveRequestUserId(req, req.query.user_id);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     const success = dbManager.deleteTricountIncome(id, userId);
     // Rafraîchir backup disque pour les membres du foyer
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     const allExpenses = dbManager.getAllTricountExpenses(userId);
     const allIncomes = dbManager.getAllTricountIncomes(userId);
     const configs = dbManager.getAllTricountConfigs(userId);
@@ -1062,10 +1068,11 @@ app.post("/api/database/tricount/configs", (req, res) => {
     const userId = resolveRequestUserId(req, rawUserId);
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     if (!config) return res.status(400).json({ error: "Config data required" });
     const id = dbManager.saveTricountConfig(config, userId);
     // Rafraîchir backup disque pour les membres du foyer
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     const allExpenses = dbManager.getAllTricountExpenses(userId);
     const allIncomes = dbManager.getAllTricountIncomes(userId);
     const configs = dbManager.getAllTricountConfigs(userId);
@@ -1086,6 +1093,32 @@ app.post("/api/database/tricount/configs", (req, res) => {
 
 // ===== GESTION PLAN D'ÉPARGNE & STRATÉGIE (SQLITE + DISQUE) =====
 
+// Vérifie qu'un client qui écrit dans un foyer explicite en est toujours membre.
+// Sans en-tête (mode solo ou ancien client), le serveur utilise le scope du compte.
+const rejectStaleBudgetHouseholdScope = (req, res, userId) => {
+  const raw = req.get("x-mage-budget-household");
+  if (raw == null) return false;
+  const householdId = String(raw).trim();
+  const clean = /^[A-Za-z0-9_-]{1,100}$/.test(householdId) ? householdId : "";
+  let membership = null;
+  try {
+    membership =
+      typeof dbManager.getBudgetHouseholdMembership === "function"
+        ? dbManager.getBudgetHouseholdMembership(userId)
+        : null;
+  } catch {
+    membership = null;
+  }
+  if (!clean || !membership || membership.household_id !== clean) {
+    res.status(409).json({
+      error:
+        "Foyer Budget & Stratégie inactif pour ce compte. Rechargez avant de sauvegarder.",
+    });
+    return true;
+  }
+  return false;
+};
+
 // GET /api/database/savings/strategy - Récupérer la stratégie d'épargne
 app.get("/api/database/savings/strategy", (req, res) => {
   try {
@@ -1094,7 +1127,7 @@ app.get("/api/database/savings/strategy", (req, res) => {
       return res.status(400).json({ error: "user_id invalide" });
     let strategy = dbManager.getSavingsStrategy(userId);
     if (!strategy) {
-      const members = dbManager.getHouseholdMembers(userId);
+      const members = dbManager.getBudgetMirrorIds(userId);
       for (const m of members) {
         strategy = readDiskBackup(`savings_strategy_${m}.json`);
         if (strategy) {
@@ -1118,8 +1151,9 @@ app.post("/api/database/savings/strategy", (req, res) => {
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!strategy) return res.status(400).json({ error: "Strategy data required" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     dbManager.saveSavingsStrategy(userId, strategy);
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     for (const m of members) {
       writeDiskBackup(`savings_strategy_${m}.json`, strategy);
     }
@@ -1138,7 +1172,7 @@ app.get("/api/database/savings/monthly", (req, res) => {
       return res.status(400).json({ error: "user_id invalide" });
     let strategies = dbManager.getAllSavingsMonthlyStrategies(userId);
     if (!strategies || Object.keys(strategies).length === 0) {
-      const members = dbManager.getHouseholdMembers(userId);
+      const members = dbManager.getBudgetMirrorIds(userId);
       for (const m of members) {
         strategies = readDiskBackup(`savings_monthly_${m}.json`) || {};
         if (Object.keys(strategies).length > 0) {
@@ -1162,9 +1196,10 @@ app.post("/api/database/savings/monthly", (req, res) => {
     if (!userId)
       return res.status(400).json({ error: "user_id invalide" });
     if (!month || !strategy) return res.status(400).json({ error: "Month and strategy required" });
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     dbManager.saveSavingsStrategyForMonth(userId, month, strategy);
     const all = dbManager.getAllSavingsMonthlyStrategies(userId);
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     for (const m of members) {
       writeDiskBackup(`savings_monthly_${m}.json`, all);
     }
@@ -1185,8 +1220,9 @@ app.post("/api/database/savings/monthly/batch", (req, res) => {
     if (!strategies || typeof strategies !== "object") {
       return res.status(400).json({ error: "Strategies map required" });
     }
+    if (rejectStaleBudgetHouseholdScope(req, res, userId)) return;
     dbManager.saveAllSavingsMonthlyStrategies(userId, strategies);
-    const members = dbManager.getHouseholdMembers(userId);
+    const members = dbManager.getBudgetMirrorIds(userId);
     for (const m of members) {
       writeDiskBackup(`savings_monthly_${m}.json`, strategies);
     }
@@ -1492,6 +1528,11 @@ app.use(
 app.use(
   "/api/mage/admin",
   createAdminAccountsRouter({ db: dbManager.getDatabase() }),
+);
+
+app.use(
+  "/api/mage",
+  createBudgetHouseholdRouter({ db: dbManager.getDatabase() }),
 );
 
 app.use(

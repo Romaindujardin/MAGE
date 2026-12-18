@@ -51,10 +51,9 @@ test.describe("Épargne et stratégie", () => {
     await context.close();
   });
 
-  test("la stratégie d'épargne permet de sauvegarder le plan et de passer en mode couple", async ({ browser, request }) => {
+  test("la stratégie d'épargne démarre en Solo et ouvre la création de foyer", async ({ browser, request }) => {
     const { context, page } = await openAuthenticatedApp(browser, { prefix: "strategy" });
-    // Un second compte membre est nécessaire pour activer le mode Couple :
-    // il est créé côté serveur sans écraser la session du navigateur.
+    // Un second compte réel est créé côté serveur pour la modale de foyer.
     await setupProfileViaApi(request, {
       username: uniqueUsername("partenaire"),
       password: DEFAULT_PASSWORD,
@@ -65,22 +64,23 @@ test.describe("Épargne et stratégie", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: "Mode Solo" })).toBeVisible();
+    await expect(page.getByText("Espace Solo")).toBeVisible();
 
     await page.getByRole("button", { name: "Sauvegarder le plan" }).click();
     await expect(page.getByText("Plan sauvegardé !")).toBeVisible();
 
-    // Avec deux comptes actifs, la stratégie démarre en mode Couple :
-    // ouvrir le menu, passer en Solo, puis revenir en Couple.
-    await page.getByRole("button", { name: "Mode Couple" }).click();
-    await page.getByRole("button", { name: "Mode Solo" }).click();
-    await expect(page.getByRole("button", { name: "Mode Solo" })).toBeVisible();
-    await page.getByRole("button", { name: "Mode Solo" }).click();
-    await page.getByRole("button", { name: "Mode Couple" }).click();
-    await expect(page.getByRole("button", { name: "Mode Couple" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Onglets de vue" })).toBeVisible();
+    // Ouvrir le menu des 3 modes puis la modale de création de foyer.
+    await page.locator("main").getByRole("button", { name: "Mode Solo" }).click();
+    await expect(page.getByRole("button", { name: /^Mode Couple/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Mode Famille/ })).toBeVisible();
+    await page.getByRole("button", { name: /^Mode Couple/ }).click();
     await expect(
-      page.getByRole("navigation", { name: "Onglets de vue" }).getByRole("button").first(),
+      page.getByRole("dialog").getByRole("heading", { name: "Créer un foyer" }),
     ).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
+    await expect(page.locator("main").getByRole("button", { name: "Mode Solo" })).toBeVisible();
+    expect(await page.getByRole("navigation", { name: "Onglets de vue" }).count()).toBe(0);
 
     await page.getByRole("button", { name: "Sauvegarder le plan" }).click();
     await expect(page.getByText("Plan sauvegardé !")).toBeVisible();
@@ -89,7 +89,7 @@ test.describe("Épargne et stratégie", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Mode Couple" })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: "Mode Solo" })).toBeVisible();
     await context.close();
   });
 });
