@@ -4,7 +4,6 @@ import Sidebar from "./components/Sidebar";
 import TopHeader from "./components/TopHeader";
 import Dashboard from "./pages/Dashboard";
 import BudgetTricount from "./pages/BudgetTricount";
-import TricountGroups from "./pages/TricountGroups";
 import ActivateAccount from "./pages/ActivateAccount";
 import Strategy from "./pages/Strategy";
 import Savings from "./pages/Savings";
@@ -106,7 +105,7 @@ const AppShell = () => {
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/investments" element={<Navigate to="/patrimoine?tab=crypto" replace />} />
                 <Route path="/budget" element={<BudgetTricount />} />
-                <Route path="/tricount" element={<TricountGroups />} />
+                <Route path="/tricount" element={<Navigate to="/budget" replace />} />
                 <Route
                   path="/household"
                   element={

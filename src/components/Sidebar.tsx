@@ -11,7 +11,6 @@ import {
   Menu,
   TrendingUp,
   Lock,
-  HandCoins,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { MageLogo, MageWordmark } from "./MageBrand";
@@ -57,11 +56,6 @@ const navItems: NavItem[] = [
     name: "Épargne",
     path: "/savings",
     icon: PiggyBank,
-  },
-  {
-    name: "Tricount",
-    path: "/tricount",
-    icon: HandCoins,
   },
   {
     name: "Mage",

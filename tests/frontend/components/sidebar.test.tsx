@@ -129,6 +129,11 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("link", { name: "Foyer" })).toBeNull();
   });
 
+  it("n'affiche plus le lien Tricount", () => {
+    renderSidebar("/");
+    expect(screen.queryByRole("link", { name: "Tricount" })).toBeNull();
+  });
+
   it("aligne le cadenas des profils verrouillés avec la croix du profil actif", () => {
     renderSidebar("/");
     fireEvent.click(screen.getByText("Romain"));

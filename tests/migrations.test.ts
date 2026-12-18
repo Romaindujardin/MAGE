@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import Database from "better-sqlite3";
 import { initializeMageSchema } from "../server/db/mageSchema.js";
 import {
@@ -15,6 +16,7 @@ import {
 } from "../server/db/migrator.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(import.meta.url);
 
 const makeTempDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), "mage-migrations-"));
@@ -102,6 +104,28 @@ describe("migrateur de schéma", () => {
       ]) {
         expect(indexExists(db, index), index).toBe(true);
       }
+      // La migration 006 supprime les tables Tricount multi-membres mais
+      // conserve le partage de comptes.
+      expect(
+        db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_shares'")
+          .get(),
+      ).toBeTruthy();
+      for (const table of [
+        "tricount_groups",
+        "tricount_group_members",
+        "tricount_group_invitations",
+        "tricount_group_expenses",
+        "tricount_group_incomes",
+        "tricount_legacy_migrations",
+      ]) {
+        expect(
+          db
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .get(table),
+          table,
+        ).toBeUndefined();
+      }
 
       // Un second initializeMageSchema ne casse rien et ne réapplique rien.
       expect(() => initializeMageSchema(db)).not.toThrow();
@@ -171,6 +195,8 @@ describe("migrateur de schéma", () => {
         "d3128f31d8e9070c12866d0c5e0ac6541f751403edc3badf5cfb1de58c6b0679",
       "005_sharing_tricount_groups.cjs":
         "ac59439eda4655efcefe83ad887d6dde7c4a410fa7120c7ef520d46fdc4bbef2",
+      "006_drop_tricount_groups.cjs":
+        "e711f7e8bdf5645ef138e4df85d2bdeafe5a7197e65636d38a970486a443266a",
     };
     for (const [file, expected] of Object.entries(expectedChecksums)) {
       const checksum = crypto
@@ -187,12 +213,16 @@ describe("migrateur de schéma", () => {
     const db = new Database(dbPath);
     try {
       initializeMageSchema(db);
-      const migration5 = listMigrations().find((m) => m.version === 5)!;
+      const migrations = listMigrations();
+      const migration5 = migrations.find((m) => m.version === 5)!;
+      const migration6 = migrations.find((m) => m.version === 6)!;
       const legacyChecksum =
         "cc13ef77bcf34e9c542c124d6a3aef2c0861e39a21241b39daf239a761fc4889";
-      // Simule une base migrée avant la publication du fichier 005 :
-      // ancienne empreinte enregistrée, table des revenus absente et
-      // données métier existantes à préserver.
+      // Simule une base en version 5 migrée avant la publication du fichier
+      // 005 : tables recréées, table des revenus absente, ancienne empreinte
+      // enregistrée et données métier existantes à préserver.
+      db.prepare("DELETE FROM schema_migrations WHERE version = 6").run();
+      require("../server/db/migrations/005_sharing_tricount_groups.cjs").up(db);
       db.prepare(
         `INSERT INTO accounts
            (id, user_id, provider, name, type, currency, balance, is_manual, is_archived, created_at, updated_at)
@@ -207,14 +237,26 @@ describe("migrateur de schéma", () => {
       const result = runMigrations(db);
       expect(result.repairedVersions).toEqual([5]);
       expect(result.repaired).toBe(1);
-      expect(result.applied).toBe(0);
-      expect(
-        getAppliedMigrations(db).find((item) => item.version === 5)?.checksum,
-      ).toBe(migration5.checksum);
+      expect(result.appliedVersions).toEqual([6]);
+      expect(result.applied).toBe(1);
+      const appliedRows = getAppliedMigrations(db);
+      expect(appliedRows.find((item) => item.version === 5)?.checksum).toBe(
+        migration5.checksum,
+      );
+      expect(appliedRows.find((item) => item.version === 6)?.checksum).toBe(
+        migration6.checksum,
+      );
       expect(
         db
           .prepare(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tricount_group_incomes'",
+          )
+          .get(),
+      ).toBeUndefined();
+      expect(
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_shares'",
           )
           .get(),
       ).toBeTruthy();
@@ -228,7 +270,7 @@ describe("migrateur de schéma", () => {
       const backupDir = path.join(tmpDir, "backups");
       const backups = fs
         .readdirSync(backupDir)
-        .filter((name) => name.startsWith("mage-pre-migration-v5-to-v5-"));
+        .filter((name) => name.startsWith("mage-pre-migration-v5-to-v6-"));
       expect(backups).toHaveLength(1);
       const backupDb = new Database(path.join(backupDir, backups[0]), {
         readonly: true,
@@ -245,6 +287,9 @@ describe("migrateur de schéma", () => {
           getAppliedMigrations(backupDb).find((item) => item.version === 5)
             ?.checksum,
         ).toBe(legacyChecksum);
+        expect(getAppliedMigrations(backupDb).map((item) => item.version)).toEqual([
+          1, 2, 3, 4, 5,
+        ]);
       } finally {
         backupDb.close();
       }

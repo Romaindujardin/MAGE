@@ -10,7 +10,6 @@ import { createMageRouter } from "./server/routes/mage.js";
 import { createMcpRouter } from "./server/routes/mcp.js";
 import { createAdminAccountsRouter } from "./server/routes/adminAccounts.js";
 import { createSharingRouter } from "./server/routes/sharing.js";
-import { createTricountRouter } from "./server/routes/tricount.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
@@ -1493,11 +1492,6 @@ app.use(
 app.use(
   "/api/mage/admin",
   createAdminAccountsRouter({ db: dbManager.getDatabase() }),
-);
-
-app.use(
-  "/api/mage/tricount",
-  createTricountRouter({ db: dbManager.getDatabase() }),
 );
 
 app.use(

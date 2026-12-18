@@ -288,12 +288,6 @@ describe("étape 2 — API administration des comptes", () => {
       db.prepare(
         "INSERT INTO account_shares (account_id, member_username, permission, created_at, created_by) VALUES (?, 'Romain', 'read', ?, ?)",
       ).run(`acc-${suffix}`, now, username);
-      db.prepare(
-        "INSERT INTO tricount_groups (id, name, created_by, created_at, updated_at) VALUES (?, 'Groupe Invité', ?, ?, ?)",
-      ).run(`grp-${suffix}`, username, now, now);
-      db.prepare(
-        "INSERT INTO tricount_group_members (group_id, username, role, status, created_at, joined_at) VALUES (?, ?, 'owner', 'active', ?, ?)",
-      ).run(`grp-${suffix}`, username, now, now);
     } finally {
       db.close();
     }
@@ -319,14 +313,6 @@ describe("étape 2 — API administration des comptes", () => {
       ).toBeUndefined();
       expect(
         checkDb.prepare("SELECT 1 FROM account_shares WHERE member_username = ?").get(username),
-      ).toBeUndefined();
-      expect(
-        checkDb.prepare("SELECT 1 FROM tricount_groups WHERE created_by = ?").get(username),
-      ).toBeUndefined();
-      expect(
-        checkDb
-          .prepare("SELECT 1 FROM tricount_group_members WHERE username = ?")
-          .get(username),
       ).toBeUndefined();
     } finally {
       checkDb.close();

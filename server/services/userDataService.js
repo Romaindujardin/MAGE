@@ -195,9 +195,9 @@ const deleteUserRows = (db, userId, counts = {}) => {
       .run(userId, userId).changes;
   }
 
-  // Tricount multi-membres : dans les groupes d'autres membres, retirer les
-  // dépenses/revenus liés au profil supprimé pour que les soldes restants
-  // restent cohérents, puis supprimer ses appartenances et ses groupes.
+  // Anciens groupes Tricount multi-membres : présents uniquement dans les
+  // sauvegardes antérieures à la migration 006. On les purge pour ne pas
+  // laisser de données de profil dans les copies de sauvegarde.
   if (
     tableExists(db, "tricount_group_expenses") &&
     tableExists(db, "tricount_groups")
@@ -242,9 +242,6 @@ const deleteUserRows = (db, userId, counts = {}) => {
       )
       .run(userId, userId, userId).changes;
   }
-
-  // Tricount multi-membres : retirer le profil des groupes et supprimer les
-  // groupes qu'il a créés, ainsi que ses invitations et demandes de migration.
   if (tableExists(db, "tricount_group_invitations")) {
     counts.tricount_group_invitations = db
       .prepare(

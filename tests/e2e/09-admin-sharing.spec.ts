@@ -21,7 +21,7 @@ const loginAs = async (
   await expect(page.getByRole("navigation")).toBeVisible();
 };
 
-test.describe("Étapes 2 à 4 — administration, partage et Tricount", () => {
+test.describe("Étapes 2 et 3 — administration et partage", () => {
   test("admin : création d'un compte invité puis activation par lien", async ({
     browser,
   }) => {
@@ -178,74 +178,5 @@ test.describe("Étapes 2 à 4 — administration, partage et Tricount", () => {
       partnerDialog.getByRole("button", { name: "Gérer le partage" }),
     ).toHaveCount(0);
     await partnerApp.context.close();
-  });
-
-  test("tricount : groupe à deux, invitation acceptée, dépense et règlement", async ({
-    browser,
-    request,
-  }) => {
-    const member = {
-      username: uniqueUsername("trimember"),
-      password: DEFAULT_PASSWORD,
-    };
-    await setupProfileViaApi(request, member);
-
-    const ownerApp = await openAuthenticatedApp(browser, { prefix: "triowner" });
-    const page = ownerApp.page;
-    await page.getByRole("link", { name: "Tricount" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Tricount par groupe" }),
-    ).toBeVisible();
-
-    const groupName = `Groupe E2E ${Date.now().toString(36)}`;
-    await page.getByLabel("Nom du groupe").fill(groupName);
-    await page
-      .locator(`label:has-text("${member.username}") input[type="checkbox"]`)
-      .check();
-    await page.getByRole("button", { name: "Créer le groupe" }).click();
-    await expect(
-      page.getByRole("heading", { name: groupName }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("invitation en attente", { exact: false }),
-    ).toBeVisible();
-
-    // Le membre accepte l'invitation depuis son espace Tricount.
-    const memberApp = await openFreshApp(browser, member.username);
-    await loginAs(memberApp.page, member.password);
-    await memberApp.page.goto("/tricount");
-    await expect(
-      memberApp.page.getByText("Invitations reçues"),
-    ).toBeVisible();
-    await memberApp.page.getByRole("button", { name: "Accepter" }).click();
-    await expect(
-      memberApp.page.getByText("Invitation acceptée"),
-    ).toBeVisible();
-    await expect(
-      memberApp.page.getByRole("heading", { name: groupName }),
-    ).toBeVisible();
-
-    // Le créateur rafraîchit puis ajoute une dépense partagée 50/50.
-    await page.getByRole("button", { name: "Rafraîchir" }).click();
-    await expect(
-      page.getByText("2 membre(s) actif(s)"),
-    ).toBeVisible();
-    await page.getByPlaceholder("Courses, loyer…").fill("Courses E2E");
-    await page.getByPlaceholder("42,50").fill("60");
-    await page.getByRole("button", { name: "Ajouter la dépense" }).click();
-    await expect(page.getByText("Dépense ajoutée")).toBeVisible();
-    await expect(page.getByText("Courses E2E")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Marquer réglé" }),
-    ).toBeVisible();
-
-    await page.getByRole("button", { name: "Marquer réglé" }).click();
-    await expect(page.getByText("Règlement enregistré")).toBeVisible();
-    await expect(
-      page.getByText("Aucun règlement nécessaire", { exact: false }),
-    ).toBeVisible();
-
-    await memberApp.context.close();
-    await ownerApp.context.close();
   });
 });

@@ -5,6 +5,7 @@ test.describe("Navigation et en-tête", () => {
   test("la barre latérale mène à toutes les pages principales", async ({ browser }) => {
     const { context, page } = await openAuthenticatedApp(browser, { prefix: "nav" });
     const nav = page.locator("aside nav");
+    await expect(nav.getByRole("link", { name: "Tricount", exact: true })).toHaveCount(0);
 
     const destinations: Array<{ link: string; url: RegExp; heading?: string; text?: string }> = [
       { link: "Patrimoine", url: /\/patrimoine$/, heading: "Patrimoine" },
@@ -126,6 +127,14 @@ test.describe("Redirections des anciennes routes", () => {
     await page.goto("/household");
     await expect(page).toHaveURL(/\/settings\/[^/]+$/);
     await expect(page.getByRole("heading", { name: /Paramètres de/ })).toBeVisible();
+    await context.close();
+  });
+
+  test("/tricount redirige vers Budget", async ({ browser }) => {
+    const { context, page } = await openAuthenticatedApp(browser, { prefix: "redirtricount" });
+    await page.goto("/tricount");
+    await expect(page).toHaveURL(/\/budget$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Budget" })).toBeVisible();
     await context.close();
   });
 });

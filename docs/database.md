@@ -37,7 +37,7 @@ npm run db:migrate
 DATABASE_PATH=/app/data/mage.db npm run db:migrate
 ```
 
-Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité), `004_accounts_setup` (rôles, statuts et première initialisation), `005_sharing_tricount_groups` (partage en lecture et Tricount multi-membres).
+Le script `scripts/migrate-database.js` refuse une base absente, applique les migrations en attente et renvoie un code non nul en cas d'erreur. Migrations actuelles : `001_auth_security` (tables de sécurité), `002_query_indexes` (index de lecture par profil), `003_auth_lookup_indexes` (index de purge et de recherche de sécurité), `004_accounts_setup` (rôles, statuts et première initialisation), `005_sharing_tricount_groups` (partage en lecture et anciens groupes Tricount), `006_drop_tricount_groups` (suppression des tables et données Tricount multi-membres, le partage de comptes restant intact).
 
 ## Tables
 
