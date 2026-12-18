@@ -123,9 +123,28 @@ describe("Sidebar", () => {
     expect(user.requestUserSwitch).not.toHaveBeenCalled();
   });
 
-  it("n'affiche plus de lien Administration dans la sidebar, même pour un admin", () => {
+  it("n'affiche plus les liens Administration ni Foyer dans la sidebar, même pour un admin", () => {
     renderSidebar("/", { ...defaultUser(), isAdmin: true });
     expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Foyer" })).toBeNull();
+  });
+
+  it("aligne le cadenas des profils verrouillés avec la croix du profil actif", () => {
+    renderSidebar("/");
+    fireEvent.click(screen.getByText("Romain"));
+    const lockBox = screen.getByTitle(
+      "Mot de passe requis pour accéder à ce compte",
+    );
+    const deleteButton = screen.getByTitle("Supprimer mon profil (Romain)");
+    expect(lockBox).toHaveClass(
+      "inline-flex",
+      "h-6",
+      "w-6",
+      "items-center",
+      "justify-center",
+    );
+    expect(lockBox.querySelector("svg")).toHaveClass("h-3.5", "w-3.5");
+    expect(deleteButton.querySelector("svg")).toHaveClass("h-3.5", "w-3.5");
   });
 
   it("ferme la sidebar mobile quand on ouvre les paramètres depuis le menu utilisateur", () => {

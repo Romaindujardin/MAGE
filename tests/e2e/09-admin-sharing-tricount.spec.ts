@@ -117,7 +117,7 @@ test.describe("Étapes 2 à 4 — administration, partage et Tricount", () => {
     };
     await setupProfileViaApi(request, partner);
 
-    const { context, page } = await openAuthenticatedApp(browser, {
+    const { context, page, profile } = await openAuthenticatedApp(browser, {
       prefix: "owner",
     });
     const account = await createAccountViaApi(context, {
@@ -126,40 +126,56 @@ test.describe("Étapes 2 à 4 — administration, partage et Tricount", () => {
     });
     expect(account.name).toBe("Livret Partagé E2E");
 
-    await page.getByRole("link", { name: "Foyer" }).click();
-    await expect(page.getByRole("heading", { name: "Foyer" })).toBeVisible();
-    await expect(page.getByText("Livret Partagé E2E")).toBeVisible();
-
-    const card = page
-      .locator("div")
-      .filter({ hasText: "Livret Partagé E2E" })
-      .filter({ has: page.getByRole("button", { name: "Gérer le partage" }) })
-      .last();
-    await card.getByRole("button", { name: "Gérer le partage" }).click();
-    await page
+    // Le foyer est maintenant dans les paramètres du profil courant.
+    await page.locator("aside").getByRole("button", { name: new RegExp(profile.username) }).click();
+    await page.getByTitle(`Paramètres de mon profil (${profile.username})`).click();
+    await expect(page).toHaveURL(new RegExp(`/settings/${profile.username}$`));
+    await expect(
+      page.getByRole("heading", { name: "Foyer", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Ouvrir le foyer" }).click();
+    const foyerDialog = page.getByRole("dialog", {
+      name: "Tableau de bord du foyer",
+    });
+    await expect(foyerDialog).toBeVisible();
+    await expect(foyerDialog.getByText("Livret Partagé E2E")).toBeVisible();
+    await foyerDialog.getByRole("button", { name: "Gérer le partage" }).click();
+    await foyerDialog
       .locator(`label:has-text("${partner.username}") input[type="checkbox"]`)
       .check();
-    await page.getByRole("button", { name: "Enregistrer le partage" }).click();
+    await foyerDialog
+      .getByRole("button", { name: "Enregistrer le partage" })
+      .click();
     await expect(
-      page.getByText("Partage en lecture enregistré", { exact: false }),
+      foyerDialog.getByText("Partage en lecture enregistré", { exact: false }),
     ).toBeVisible();
+    await foyerDialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(foyerDialog).toHaveCount(0);
     await context.close();
 
     // Le membre invité voit le compte en lecture, sans pouvoir le gérer.
     const partnerApp = await openFreshApp(browser, partner.username);
     await loginAs(partnerApp.page, partner.password);
+    // L'ancienne route /household redirige vers les paramètres.
     await partnerApp.page.goto("/household");
+    await expect(partnerApp.page).toHaveURL(
+      new RegExp(`/settings/${partner.username}$`),
+    );
+    await partnerApp.page
+      .getByRole("button", { name: "Ouvrir le foyer" })
+      .click();
+    const partnerDialog = partnerApp.page.getByRole("dialog", {
+      name: "Tableau de bord du foyer",
+    });
+    await expect(partnerDialog).toBeVisible();
     await expect(
-      partnerApp.page.getByRole("heading", { name: "Foyer" }),
+      partnerDialog.getByText("Livret Partagé E2E"),
     ).toBeVisible();
     await expect(
-      partnerApp.page.getByText("Livret Partagé E2E"),
+      partnerDialog.getByText("Partagé par", { exact: false }),
     ).toBeVisible();
     await expect(
-      partnerApp.page.getByText("Partagé par", { exact: false }),
-    ).toBeVisible();
-    await expect(
-      partnerApp.page.getByRole("button", { name: "Gérer le partage" }),
+      partnerDialog.getByRole("button", { name: "Gérer le partage" }),
     ).toHaveCount(0);
     await partnerApp.context.close();
   });

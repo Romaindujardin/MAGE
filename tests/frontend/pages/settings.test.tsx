@@ -43,6 +43,9 @@ vi.mock("../../../src/components/SecuritySettings", () => ({
 vi.mock("../../../src/components/AdminAccountsSettings", () => ({
   default: () => <div data-testid="admin-accounts-settings" />,
 }));
+vi.mock("../../../src/components/HouseholdSettings", () => ({
+  default: () => <div data-testid="household-settings" />,
+}));
 vi.mock("../../../src/contexts/UserContext", () => ({
   useUser: () => ({
     currentUser: "Romain",
@@ -165,6 +168,22 @@ describe("page Settings", () => {
     expect(screen.queryByTestId("admin-accounts-settings")).toBeNull();
     await waitFor(() =>
       expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("affiche la section Foyer sur les paramètres du profil courant", async () => {
+    renderSettings();
+    expect(screen.getByTestId("household-settings")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("masque la section Foyer sur les paramètres d'un autre profil", async () => {
+    renderSettings("/settings/Sophie");
+    expect(screen.queryByTestId("household-settings")).toBeNull();
+    await waitFor(() =>
+      expect(settingsMocks.getUserSettings).toHaveBeenCalledWith("Sophie"),
     );
   });
 

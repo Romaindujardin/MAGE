@@ -32,6 +32,7 @@ import {
 import { scorePassword } from "../utils/passwordStrength";
 import SecuritySettings from "../components/SecuritySettings";
 import AdminAccountsSettings from "../components/AdminAccountsSettings";
+import HouseholdSettings from "../components/HouseholdSettings";
 
 type StringSettingKeys = {
   [K in keyof UserSettings]-?: UserSettings[K] extends string ? K : never;
@@ -458,6 +459,7 @@ const Settings: React.FC = () => {
       )}
 
       {isAdmin && username === currentUser && <AdminAccountsSettings />}
+      {username === currentUser && <HouseholdSettings />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Colonne de gauche */}

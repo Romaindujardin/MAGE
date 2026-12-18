@@ -120,4 +120,12 @@ test.describe("Redirections des anciennes routes", () => {
     await expect(page.getByRole("heading", { name: /Paramètres de/ })).toBeVisible();
     await context.close();
   });
+
+  test("/household redirige vers les paramètres du compte", async ({ browser }) => {
+    const { context, page } = await openAuthenticatedApp(browser, { prefix: "redirfoyer" });
+    await page.goto("/household");
+    await expect(page).toHaveURL(/\/settings\/[^/]+$/);
+    await expect(page.getByRole("heading", { name: /Paramètres de/ })).toBeVisible();
+    await context.close();
+  });
 });

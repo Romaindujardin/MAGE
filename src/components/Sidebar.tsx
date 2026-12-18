@@ -11,7 +11,6 @@ import {
   Menu,
   TrendingUp,
   Lock,
-  Users,
   HandCoins,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
@@ -58,11 +57,6 @@ const navItems: NavItem[] = [
     name: "Épargne",
     path: "/savings",
     icon: PiggyBank,
-  },
-  {
-    name: "Foyer",
-    path: "/household",
-    icon: Users,
   },
   {
     name: "Tricount",
@@ -343,10 +337,10 @@ const Sidebar: React.FC = () => {
                         <span className="min-w-0 flex-1 truncate">{displayNameFor(user)}</span>
                         {currentUser !== user && (
                           <span
-                            className="flex shrink-0 items-center text-[11px] text-[#666666]"
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#666666]"
                             title="Mot de passe requis pour accéder à ce compte"
                           >
-                            <Lock className="w-3 h-3 text-[#8a8a8a]" />
+                            <Lock className="h-3.5 w-3.5 text-[#8a8a8a]" />
                           </span>
                         )}
                       </button>
