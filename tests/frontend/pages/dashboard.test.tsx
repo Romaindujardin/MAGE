@@ -212,9 +212,11 @@ describe("page Dashboard", () => {
       limit: 2000,
     });
     expect(wealthMocks.getWealthHistory).toHaveBeenCalledWith("Romain");
-    expect(wealthMocks.recordWealthSnapshot).toHaveBeenCalledWith(
-      "Romain",
-      21000,
+    await waitFor(() =>
+      expect(wealthMocks.recordWealthSnapshot).toHaveBeenCalledWith(
+        "Romain",
+        21000,
+      ),
     );
     expect(csvMocks.buildCashflowSeries).toHaveBeenCalled();
   });
