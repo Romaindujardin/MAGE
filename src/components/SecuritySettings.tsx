@@ -5,12 +5,8 @@ import {
   AlertCircle,
   Check,
   Copy,
-  KeyRound,
   Link2,
-  ListChecks,
   Loader2,
-  Monitor,
-  Smartphone,
   Trash2,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
@@ -337,12 +333,9 @@ const SecuritySettings: React.FC = () => {
   return (
     <>
       <SafetyCard>
-        <div className="flex items-center gap-2">
-          <Smartphone className="h-5 w-5 text-[#c8a55e]" />
-          <h2 className="text-lg font-semibold text-[#f5f5f5]">
-            Second facteur (2FA TOTP)
-          </h2>
-        </div>
+        <h2 className="text-lg font-semibold text-[#f5f5f5]">
+          Second facteur (2FA TOTP)
+        </h2>
         <p className="text-xs text-[#8a8a8a]">
           Ajoutez un code à 6 chiffres généré par une application
           d'authentification (Google Authenticator, Aegis, 1Password…).
@@ -474,12 +467,9 @@ const SecuritySettings: React.FC = () => {
       </SafetyCard>
 
       <SafetyCard>
-        <div className="flex items-center gap-2">
-          <Monitor className="h-5 w-5 text-[#c8a55e]" />
-          <h2 className="text-lg font-semibold text-[#f5f5f5]">
-            Sessions connectées
-          </h2>
-        </div>
+        <h2 className="text-lg font-semibold text-[#f5f5f5]">
+          Sessions connectées
+        </h2>
         {sessionsMessage && <Feedback type="error" text={sessionsMessage} />}
         <div className="space-y-2">
           {sessions.map((session) => (
@@ -535,12 +525,9 @@ const SecuritySettings: React.FC = () => {
       </SafetyCard>
 
       <SafetyCard startColumn>
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-5 w-5 text-[#c8a55e]" />
-          <h2 className="text-lg font-semibold text-[#f5f5f5]">
-            Jetons d'API et accès MCP
-          </h2>
-        </div>
+        <h2 className="text-lg font-semibold text-[#f5f5f5]">
+          Jetons d'API et accès MCP
+        </h2>
         <p className="text-xs text-[#8a8a8a]">
           Créez un jeton à portées limitées pour connecter un assistant IA via
           MCP. Point d'accès : <code>{`${typeof window !== "undefined" ? window.location.origin : ""}/api/mcp`}</code>.
@@ -651,12 +638,9 @@ const SecuritySettings: React.FC = () => {
 
       {oidcEnabled && (
         <SafetyCard>
-          <div className="flex items-center gap-2">
-            <Link2 className="h-5 w-5 text-[#c8a55e]" />
-            <h2 className="text-lg font-semibold text-[#f5f5f5]">
-              Compte SSO (OIDC)
-            </h2>
-          </div>
+          <h2 className="text-lg font-semibold text-[#f5f5f5]">
+            Compte SSO (OIDC)
+          </h2>
           <p className="text-xs text-[#8a8a8a]">
             Liez explicitement votre identité SSO à ce profil MAGE. Une connexion
             SSO ne crée plus de liaison automatique : seule une identité liée
@@ -673,12 +657,9 @@ const SecuritySettings: React.FC = () => {
       )}
 
       <SafetyCard>
-        <div className="flex items-center gap-2">
-          <ListChecks className="h-5 w-5 text-[#c8a55e]" />
-          <h2 className="text-lg font-semibold text-[#f5f5f5]">
-            Journal d'audit
-          </h2>
-        </div>
+        <h2 className="text-lg font-semibold text-[#f5f5f5]">
+          Journal d'audit
+        </h2>
         {auditMessage && <Feedback type="error" text={auditMessage} />}
         <div className="max-h-64 overflow-y-auto space-y-1.5">
           {events.map((event) => (

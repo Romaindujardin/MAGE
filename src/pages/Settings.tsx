@@ -646,12 +646,9 @@ const Settings: React.FC = () => {
           {/* Section Sécurité & Mot de passe */}
           <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Lock className="h-5 w-5 text-[#c8a55e]" />
-                <h2 className="text-lg font-semibold text-[#f5f5f5]">
-                  Sécurité & Mot de passe
-                </h2>
-              </div>
+              <h2 className="text-lg font-semibold text-[#f5f5f5]">
+                Sécurité & Mot de passe
+              </h2>
               <span className="text-xs px-2.5 py-1 rounded-full font-medium bg-[#1a1a1a] text-[#c8a55e] border border-[rgba(200,165,94,0.2)]">
                 Chiffré scrypt
               </span>
