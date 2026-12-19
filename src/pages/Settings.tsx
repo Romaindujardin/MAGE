@@ -530,11 +530,9 @@ const Settings: React.FC = () => {
         />
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Colonne de gauche */}
-        <div className="space-y-6">
+      <div className="columns-1 gap-6 lg:columns-2">
           {/* Section Couleur du profil */}
-          <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
+          <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-[#f5f5f5]">
                 Couleur du profil
@@ -587,7 +585,7 @@ const Settings: React.FC = () => {
           </div>
 
           {/* Section Compte CEX */}
-          <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
+          <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <h2 className="text-lg font-semibold text-[#f5f5f5] mb-4">
               Compte Binance (CEX)
             </h2>
@@ -644,12 +642,9 @@ const Settings: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
 
-        {/* Colonne de droite */}
-        <div className="space-y-6">
           {/* Section Sécurité & Mot de passe */}
-          <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
+          <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <Lock className="h-5 w-5 text-[#c8a55e]" />
@@ -821,7 +816,7 @@ const Settings: React.FC = () => {
           <SecuritySettings />
 
           {/* Section IA et API Personnalisée */}
-          <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
+          <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <h2 className="text-lg font-semibold text-[#f5f5f5] mb-4">
               IA & Conseiller Financier
             </h2>
@@ -872,7 +867,7 @@ const Settings: React.FC = () => {
           </div>
 
           {/* Clés API Web3 & Marchés */}
-          <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
+          <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <h2 className="text-lg font-semibold text-[#f5f5f5] mb-4">
               Données Marchés & Web3
             </h2>
@@ -900,7 +895,6 @@ const Settings: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
       </div>
 
       <BudgetBackupsModal

@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Paramètres : sur grand écran, la carte « Jetons d'API » démarre toujours la 2e colonne. */
+@media (min-width: 1024px) {
+  .settings-column-start {
+    break-before: column;
+    -webkit-column-break-before: always;
+  }
+}
+
 /* ============================================================
    FINARY-INSPIRED DESIGN SYSTEM
    Premium dark fintech aesthetic

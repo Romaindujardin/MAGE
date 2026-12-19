@@ -106,6 +106,7 @@ test.describe("Authentification et session", () => {
     const { context, page, profile } = await openAuthenticatedApp(browser, { prefix: "lock" });
     await expect(page.getByText("Patrimoine net", { exact: true })).toBeVisible();
 
+    await page.getByRole("button", { name: "Afficher les icônes" }).click();
     await page.getByRole("button", { name: `Verrouiller la session de ${profile.username}` }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();

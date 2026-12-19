@@ -35,8 +35,15 @@ import {
 } from "../services/mageApi";
 import { API_BASE } from "../utils/apiBase";
 
-const SafetyCard: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)] space-y-4">
+const SafetyCard: React.FC<{ children: React.ReactNode; startColumn?: boolean }> = ({
+  children,
+  startColumn = false,
+}) => (
+  <div
+    className={`mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)] space-y-4${
+      startColumn ? " settings-column-start" : ""
+    }`}
+  >
     {children}
   </div>
 );
@@ -328,7 +335,7 @@ const SecuritySettings: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <>
       <SafetyCard>
         <div className="flex items-center gap-2">
           <Smartphone className="h-5 w-5 text-[#c8a55e]" />
@@ -527,7 +534,7 @@ const SecuritySettings: React.FC = () => {
         </div>
       </SafetyCard>
 
-      <SafetyCard>
+      <SafetyCard startColumn>
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-[#c8a55e]" />
           <h2 className="text-lg font-semibold text-[#f5f5f5]">
@@ -699,7 +706,7 @@ const SecuritySettings: React.FC = () => {
           )}
         </div>
       </SafetyCard>
-    </div>
+    </>
   );
 };
 

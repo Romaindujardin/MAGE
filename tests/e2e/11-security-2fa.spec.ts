@@ -35,6 +35,7 @@ test.describe("Second facteur TOTP", () => {
     expect(codes.length).toBeGreaterThanOrEqual(10);
 
     // Verrouillage puis connexion avec mot de passe + code de secours.
+    await page.getByRole("button", { name: "Afficher les icônes" }).click();
     await page
       .getByRole("button", { name: `Verrouiller la session de ${profile.username}` })
       .click();
