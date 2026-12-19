@@ -66,6 +66,7 @@ vi.mock("recharts", () => ({
 }));
 
 import Dashboard from "../../../src/pages/Dashboard";
+import { DASHBOARD_SECTIONS } from "../../../src/utils/dashboardSections";
 
 const overview = {
   userId: "Romain",
@@ -156,6 +157,7 @@ const renderPage = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   apiMocks.getOverview.mockResolvedValue(overview);
   apiMocks.getAllHoldings.mockResolvedValue(holdings);
   apiMocks.getAllTransactions.mockResolvedValue(transactions);
@@ -344,5 +346,111 @@ describe("page Dashboard", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("3 comptes")).toBeInTheDocument();
     expect(screen.getAllByText("PEA").length).toBeGreaterThan(0);
+  });
+
+  it("masque les blocs désactivés dans les paramètres du profil", async () => {
+    localStorage.setItem(
+      "user_settings_Romain",
+      JSON.stringify({
+        dashboardSections: {
+          marketClock: false,
+          allocation: false,
+          accountBreakdown: false,
+          metricReturn: false,
+          allPositions: false,
+          envelopeDetails: false,
+        },
+      }),
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Patrimoine net")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-clock")).not.toBeInTheDocument();
+    expect(screen.queryByText("Allocation")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Poids et valorisation de chaque compte"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Rendement")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Toutes les Positions Détenues (Patrimoine Consolidé)"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Afficher les détails par enveloppe"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Total des Actifs")).toBeInTheDocument();
+    expect(screen.getByText("Gain / Perte")).toBeInTheDocument();
+  });
+
+  it("affiche un message quand tous les blocs de la page d'accueil sont masqués", async () => {
+    const dashboardSections = Object.fromEntries(
+      DASHBOARD_SECTIONS.map((section) => [section.id, false]),
+    );
+    localStorage.setItem(
+      "user_settings_Romain",
+      JSON.stringify({ dashboardSections }),
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Tous les blocs sont masqués")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-clock")).not.toBeInTheDocument();
+    expect(screen.queryByText("Patrimoine net")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Ouvrir les paramètres" }),
+    ).toHaveAttribute("href", "/settings/Romain");
+  });
+
+  it("élargit les blocs restants quand leurs voisins sont masqués", async () => {
+    localStorage.setItem(
+      "user_settings_Romain",
+      JSON.stringify({
+        dashboardSections: {
+          allocation: false,
+          metricGainLoss: false,
+          metricReturn: false,
+          metricActivePortfolios: false,
+          metricInvestmentRate: false,
+        },
+      }),
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Patrimoine net")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Patrimoine net").closest(".card")).toHaveClass(
+      "lg:col-span-3",
+    );
+    expect(
+      screen
+        .getByText("Poids et valorisation de chaque compte")
+        .closest(".card"),
+    ).toHaveClass("lg:col-span-12");
+    expect(screen.queryByText("Gain / Perte")).not.toBeInTheDocument();
+  });
+
+  it("met à jour les blocs affichés quand les paramètres changent", async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Patrimoine net")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-clock")).toBeInTheDocument();
+
+    act(() => {
+      localStorage.setItem(
+        "user_settings_Romain",
+        JSON.stringify({ dashboardSections: { marketClock: false } }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("userSettingsUpdated", {
+          detail: { username: "Romain" },
+        }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-clock")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
   });
 });

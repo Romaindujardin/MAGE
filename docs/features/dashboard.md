@@ -100,9 +100,23 @@ Les transactions proviennent :
 
 Une transaction sans catégorie apparaît dans « Non classé ». Les montants positifs sont des entrées, les montants négatifs des sorties.
 
+## Personnalisation
+
+Dans les paramètres du profil, la section « Personnalisation de la page d'accueil » permet d'afficher ou de masquer chaque bloc de la synthèse :
+
+- l'horloge des bourses ;
+- le patrimoine net, sa note de suivi et l'allocation ;
+- la répartition par compte et les indicateurs de performance ;
+- la vue globale des actifs, les graphiques et classements ;
+- le conseil de diversification sous le podium ;
+- le tableau comparatif, les positions détaillées et les détails par enveloppe ;
+- les fiches d'information Épargne.
+
+Tous les blocs sont affichés par défaut. Les choix sont enregistrés avec les paramètres du profil après un clic sur « Sauvegarder ». Le bouton « Tout afficher » réactive tous les blocs. Si tous les blocs sont masqués, la page affiche un message avec un lien vers les paramètres.
+
 ## Horloge des marchés
 
-L'horloge indique si les principales places sont ouvertes ou fermées. Elle est indicative et ne tient pas compte de tous les jours fériés.
+L'horloge indique si les principales places sont ouvertes ou fermées. Elle est indicative et ne tient pas compte de tous les jours fériés. Elle peut être masquée dans les paramètres du profil.
 
 ## Devises
 

@@ -6,6 +6,11 @@ import type {
 } from "../types";
 import { API_BASE } from "./apiBase";
 import { requireProfile } from "./profileStorage";
+import {
+  DEFAULT_DASHBOARD_VISIBILITY,
+  normalizeDashboardVisibility,
+  type DashboardSectionVisibility,
+} from "./dashboardSections";
 
 // Les secrets d'intégration ne font plus partie des paramètres : ils vivent
 // dans le coffre chiffré côté serveur (voir server/services/userSecretsService.js).
@@ -42,6 +47,7 @@ export interface UserSettings {
   currency: string;
   language: string;
   accentColor?: string;
+  dashboardSections: DashboardSectionVisibility;
 }
 
 const defaultSettings: UserSettings = {
@@ -58,6 +64,7 @@ const defaultSettings: UserSettings = {
   currency: "EUR",
   language: "fr",
   accentColor: "blue",
+  dashboardSections: { ...DEFAULT_DASHBOARD_VISIBILITY },
 };
 
 export const getUserSettings = (username: string): UserSettings => {
@@ -109,6 +116,9 @@ export const getUserSettings = (username: string): UserSettings => {
       if (!merged.csvColumnMappings) {
         merged.csvColumnMappings = {};
       }
+      merged.dashboardSections = normalizeDashboardVisibility(
+        merged.dashboardSections,
+      );
       return merged;
     }
   } catch (error) {
@@ -116,6 +126,7 @@ export const getUserSettings = (username: string): UserSettings => {
   }
   return {
     ...defaultSettings,
+    dashboardSections: { ...DEFAULT_DASHBOARD_VISIBILITY },
     accentColor: username.toLowerCase().includes("sophie") ? "emerald" : "blue",
   };
 };
@@ -155,9 +166,15 @@ export const fetchUserSettingsFromDatabase = async (
     );
     if (!res.ok) return null;
     const data = await res.json();
-    return data.settings
-      ? ({ ...defaultSettings, ...stripLegacySecrets(data.settings) } as UserSettings)
-      : null;
+    if (!data.settings) return null;
+    const merged = {
+      ...defaultSettings,
+      ...stripLegacySecrets(data.settings),
+    } as UserSettings;
+    merged.dashboardSections = normalizeDashboardVisibility(
+      merged.dashboardSections,
+    );
+    return merged;
   } catch (e) {
     console.warn("Impossible de récupérer les paramètres utilisateur depuis le serveur:", e);
     return null;

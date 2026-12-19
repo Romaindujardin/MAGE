@@ -21,6 +21,12 @@ import {
   saveUserSettings,
   UserSettings,
 } from "../utils/userSettings";
+import {
+  DEFAULT_DASHBOARD_VISIBILITY,
+  normalizeDashboardVisibility,
+  type DashboardSectionId,
+} from "../utils/dashboardSections";
+import DashboardPersonalizationSettings from "../components/DashboardPersonalizationSettings";
 import { getBinanceAccountInfo } from "../utils/binanceService";
 import { addWallet, getStoredWallets } from "../utils/storage";
 import {
@@ -59,6 +65,7 @@ const Settings: React.FC = () => {
     currency: "EUR",
     language: "fr",
     accentColor: "blue",
+    dashboardSections: { ...DEFAULT_DASHBOARD_VISIBILITY },
   });
 
   // Les secrets ne sont jamais préremplis : on ne reçoit que leur état.
@@ -152,7 +159,12 @@ const Settings: React.FC = () => {
   useEffect(() => {
     if (username) {
       const userSettings = getUserSettings(username);
-      setSettings(userSettings);
+      setSettings({
+        ...userSettings,
+        dashboardSections: normalizeDashboardVisibility(
+          userSettings.dashboardSections,
+        ),
+      });
       if (isUnlocked) void refreshSecretStatuses();
     }
   }, [username, isUnlocked]);
@@ -201,6 +213,26 @@ const Settings: React.FC = () => {
     setSettings((prev) => ({
       ...prev,
       [field]: value,
+    }));
+  };
+
+  const handleDashboardSectionChange = (
+    sectionId: DashboardSectionId,
+    visible: boolean,
+  ) => {
+    setSettings((prev) => ({
+      ...prev,
+      dashboardSections: {
+        ...normalizeDashboardVisibility(prev.dashboardSections),
+        [sectionId]: visible,
+      },
+    }));
+  };
+
+  const showAllDashboardSections = () => {
+    setSettings((prev) => ({
+      ...prev,
+      dashboardSections: { ...DEFAULT_DASHBOARD_VISIBILITY },
     }));
   };
 
@@ -414,6 +446,10 @@ const Settings: React.FC = () => {
     return <div>Utilisateur non trouvé</div>;
   }
 
+  const dashboardVisibility = normalizeDashboardVisibility(
+    settings.dashboardSections,
+  );
+
   return (
     <div className="max-w-4xl mx-auto p-6">
       {/* Header */}
@@ -489,6 +525,14 @@ const Settings: React.FC = () => {
             Gérer les sauvegardes
           </button>
         </div>
+      )}
+
+      {username === currentUser && (
+        <DashboardPersonalizationSettings
+          visibility={dashboardVisibility}
+          onChange={handleDashboardSectionChange}
+          onShowAll={showAllDashboardSections}
+        />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

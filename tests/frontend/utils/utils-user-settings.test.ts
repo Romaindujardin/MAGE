@@ -48,6 +48,7 @@ describe("userSettings", () => {
       currency: "EUR",
       language: "fr",
       accentColor: "blue",
+      dashboardSections: expect.objectContaining({ marketClock: true }),
     });
     expect(romain.accountSections.map((s) => s.id)).toEqual([
       "bank",
@@ -56,6 +57,20 @@ describe("userSettings", () => {
       "assurance-vie",
     ]);
     expect(mod.getUserSettings("Sophie").accentColor).toBe("emerald");
+  });
+
+  it("normalise les blocs personnalisables de la page d'accueil", () => {
+    localStorage.setItem(
+      "user_settings_Romain",
+      JSON.stringify({
+        dashboardSections: { marketClock: false, netWorth: "invalide" },
+      }),
+    );
+    const settings = mod.getUserSettings("Romain");
+    expect(settings.dashboardSections.marketClock).toBe(false);
+    expect(settings.dashboardSections.netWorth).toBe(true);
+    expect(settings.dashboardSections.allocation).toBe(true);
+    expect(settings.dashboardSections.envelopeDetails).toBe(true);
   });
 
   it("fusionne les paramètres stockés avec les valeurs par défaut", () => {

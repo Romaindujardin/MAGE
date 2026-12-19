@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { DEFAULT_DASHBOARD_VISIBILITY } from "../../../src/utils/dashboardSections";
 
 const apiMocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
@@ -75,6 +76,7 @@ const baseSettings = {
   currency: "EUR",
   language: "fr",
   accentColor: "blue",
+  dashboardSections: { ...DEFAULT_DASHBOARD_VISIBILITY },
 };
 
 const renderSettings = (entry = "/settings/Romain") =>
@@ -186,9 +188,59 @@ describe("page Settings", () => {
   it("masque la section Foyer sur les paramètres d'un autre profil", async () => {
     renderSettings("/settings/Sophie");
     expect(screen.queryByTestId("household-settings")).toBeNull();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Personnalisation de la page d'accueil",
+      }),
+    ).toBeNull();
     await waitFor(() =>
       expect(settingsMocks.getUserSettings).toHaveBeenCalledWith("Sophie"),
     );
+  });
+
+  it("personnalise les blocs de la page d'accueil et enregistre les choix", async () => {
+    renderSettings();
+    await waitFor(() =>
+      expect(settingsMocks.getUserSettings).toHaveBeenCalledWith("Romain"),
+    );
+    expect(
+      screen.getByRole("heading", {
+        name: "Personnalisation de la page d'accueil",
+      }),
+    ).toBeInTheDocument();
+
+    const clockToggle = screen.getByRole("checkbox", {
+      name: /Horloge des bourses/,
+    });
+    expect(clockToggle).toBeChecked();
+    fireEvent.click(clockToggle);
+    expect(clockToggle).not.toBeChecked();
+    expect(
+      screen.getByText("16 bloc(s) affiché(s) sur 17"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Sauvegarder/ }));
+    await waitFor(() =>
+      expect(settingsMocks.saveUserSettings).toHaveBeenCalledWith(
+        "Romain",
+        expect.objectContaining({
+          dashboardSections: expect.objectContaining({
+            marketClock: false,
+            netWorth: true,
+          }),
+        }),
+      ),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tout afficher" }),
+    );
+    expect(
+      screen.getByRole("checkbox", { name: /Horloge des bourses/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByText("17 bloc(s) affiché(s) sur 17"),
+    ).toBeInTheDocument();
   });
 
   it("ne charge pas les secrets quand la session est verrouillée", async () => {

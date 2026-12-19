@@ -136,4 +136,31 @@ test.describe("Paramètres et sécurité", () => {
     await expect(page.getByText("Paramètres sauvegardés avec succès !")).toBeVisible();
     await context.close();
   });
+
+  test("la personnalisation de la page d'accueil masque les blocs désactivés", async ({ browser }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, { prefix: "settingshome" });
+    const marketClock = page.getByTitle("Cliquer pour changer de bourse");
+    await expect(marketClock).toBeVisible();
+
+    await page.goto(`/settings/${profile.username}`);
+    await expect(
+      page.getByRole("heading", {
+        name: "Personnalisation de la page d'accueil",
+      }),
+    ).toBeVisible();
+    const clockToggle = page.getByRole("checkbox", { name: /Horloge des bourses/ });
+    await expect(clockToggle).toBeChecked();
+    await clockToggle.uncheck();
+    await page.getByRole("button", { name: "Sauvegarder" }).click();
+    await expect(page.getByText("Paramètres sauvegardés avec succès !")).toBeVisible();
+
+    await page.goto("/");
+    await expect(page.getByText("Patrimoine net", { exact: true })).toBeVisible();
+    await expect(marketClock).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText("Patrimoine net", { exact: true })).toBeVisible();
+    await expect(marketClock).toHaveCount(0);
+    await context.close();
+  });
 });

@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import {
   BarChart3,
+  LayoutGrid,
   ArrowUpRight,
   ArrowDownRight,
   Search,
@@ -59,6 +60,12 @@ import {
   getWealthHistory,
   recordWealthSnapshot,
 } from "../utils/wealthHistory";
+import { getUserSettings } from "../utils/userSettings";
+import {
+  DASHBOARD_SECTIONS,
+  normalizeDashboardVisibility,
+  type DashboardSectionVisibility,
+} from "../utils/dashboardSections";
 
 const PIE_COLORS = [
   "#3b82f6",
@@ -176,6 +183,13 @@ const getSavingsDetails = (name: string, _balance: number) => {
 };
 
 const Dashboard: React.FC = () => {
+  const { currentUser } = useUser();
+  const [dashboardVisibility, setDashboardVisibility] =
+    useState<DashboardSectionVisibility>(() =>
+      normalizeDashboardVisibility(
+        getUserSettings(currentUser).dashboardSections,
+      ),
+    );
   const [overview, setOverview] = useState<Overview | null>(null);
   const [allHoldings, setAllHoldings] = useState<Holding[]>([]);
   const [cryptoAccounts, setCryptoAccounts] = useState<MageAccount[]>([]);
@@ -185,6 +199,7 @@ const Dashboard: React.FC = () => {
 
   // Ouvre la section « Détails par enveloppe », sélectionne l'enveloppe et y défile
   const openEnvelopeDetails = (envelopeId: string) => {
+    if (!dashboardVisibility.envelopeDetails) return;
     setSelectedEnvelopeId(envelopeId);
     setShowEnvelopeDetails(true);
     window.setTimeout(() => {
@@ -209,7 +224,6 @@ const Dashboard: React.FC = () => {
   const [selectedAssetTypeFilter, setSelectedAssetTypeFilter] =
     useState<string>("all");
   const [loading, setLoading] = useState(true);
-  const { currentUser } = useUser();
 
   // ===== CSV Comptes (bank/PEA/PEE) =====
   const [accountsLoading, setAccountsLoading] = useState(false);
@@ -242,6 +256,23 @@ const Dashboard: React.FC = () => {
     window.addEventListener("themeChanged", handleTheme);
     return () => window.removeEventListener("themeChanged", handleTheme);
   }, []);
+
+  useEffect(() => {
+    const syncDashboardVisibility = () => {
+      setDashboardVisibility(
+        normalizeDashboardVisibility(
+          getUserSettings(currentUser).dashboardSections,
+        ),
+      );
+    };
+    syncDashboardVisibility();
+    window.addEventListener("userSettingsUpdated", syncDashboardVisibility);
+    return () =>
+      window.removeEventListener(
+        "userSettingsUpdated",
+        syncDashboardVisibility,
+      );
+  }, [currentUser]);
   const [cashSummary, setCashSummary] = useState({
     balance: null as number | null,
     income: 0,
@@ -1187,6 +1218,18 @@ const Dashboard: React.FC = () => {
     );
   }
 
+  const visibleDashboardSectionCount = DASHBOARD_SECTIONS.filter(
+    (section) => dashboardVisibility[section.id],
+  ).length;
+  const visibleMetricsCount = [
+    dashboardVisibility.metricGainLoss,
+    dashboardVisibility.metricReturn,
+    dashboardVisibility.metricActivePortfolios,
+    dashboardVisibility.metricInvestmentRate,
+  ].filter(Boolean).length;
+  const showPerformanceSection =
+    dashboardVisibility.accountBreakdown || visibleMetricsCount > 0;
+
   return (
     <div className="space-y-6">
       {/* Erreur / chargement des comptes CSV */}
@@ -1201,15 +1244,22 @@ const Dashboard: React.FC = () => {
 
       <FxWarning currencies={overview?.fx?.missing} />
 
-      {/* Horloge des bourses */}
-      <div className="flex justify-center">
-        <MarketClock />
-      </div>
+      {dashboardVisibility.marketClock && (
+        <div className="flex justify-center">
+          <MarketClock />
+        </div>
+      )}
 
       {/* ===== FINARY HERO SECTION ===== */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {(dashboardVisibility.netWorth || dashboardVisibility.allocation) && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Patrimoine Net Card (Span 2) */}
-        <div className="lg:col-span-2 card flex flex-col justify-between">
+        {dashboardVisibility.netWorth && (
+        <div
+          className={`${
+            dashboardVisibility.allocation ? "lg:col-span-2" : "lg:col-span-3"
+          } card flex flex-col justify-between`}
+        >
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
               <div className="flex items-center gap-2">
@@ -1292,7 +1342,9 @@ const Dashboard: React.FC = () => {
               </AreaChart>
             </ResponsiveContainer>
           </div>
-          {wealthHistory.length > 0 && wealthHistory.length < 10 && (
+          {dashboardVisibility.wealthTrackingNote &&
+            wealthHistory.length > 0 &&
+            wealthHistory.length < 10 && (
             <p className="text-[10px] text-[#555555] mt-1.5 text-right">
               Suivi depuis le{" "}
               {new Date(wealthHistory[0].t).toLocaleDateString("fr-FR", {
@@ -1305,9 +1357,15 @@ const Dashboard: React.FC = () => {
             </p>
           )}
         </div>
+        )}
 
         {/* Allocation Card (Span 1) */}
-        <div className="card flex flex-col justify-between">
+        {dashboardVisibility.allocation && (
+        <div
+          className={`${
+            dashboardVisibility.netWorth ? "" : "lg:col-span-3"
+          } card flex flex-col justify-between`}
+        >
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-base font-semibold text-[#f5f5f5]">Allocation</h3>
             <Link to="/patrimoine" className="text-xs text-[#c8a55e] hover:underline">
@@ -1447,12 +1505,20 @@ const Dashboard: React.FC = () => {
             ))}
           </div>
         </div>
-      </div>
+        )}
+        </div>
+      )}
 
       {/* Section Répartition (largeur égale aux 2 petites modales réunies) & Métriques de Performance */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      {showPerformanceSection && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Répartition par compte (50% de la largeur totale, équivalent aux 2 petites modales réunies) */}
-        <div className="lg:col-span-6 card flex flex-col justify-between">
+        {dashboardVisibility.accountBreakdown && (
+        <div
+          className={`${
+            visibleMetricsCount > 0 ? "lg:col-span-6" : "lg:col-span-12"
+          } card flex flex-col justify-between`}
+        >
           <div className="flex items-center justify-between mb-3">
             <div>
               <h3 className="text-base font-semibold text-[#f5f5f5]">
@@ -1548,9 +1614,21 @@ const Dashboard: React.FC = () => {
               {accountDistributionItems.map((item) => (
                 <div
                   key={item.id}
-                  onClick={() => openEnvelopeDetails(item.id)}
-                  className="group p-1.5 -mx-1 rounded-lg hover:bg-[rgba(255,255,255,0.03)] cursor-pointer transition-all"
-                  title={`Voir le détail : ${item.name}`}
+                  onClick={() => {
+                    if (dashboardVisibility.envelopeDetails) {
+                      openEnvelopeDetails(item.id);
+                    }
+                  }}
+                  className={`group p-1.5 -mx-1 rounded-lg transition-all ${
+                    dashboardVisibility.envelopeDetails
+                      ? "hover:bg-[rgba(255,255,255,0.03)] cursor-pointer"
+                      : ""
+                  }`}
+                  title={
+                    dashboardVisibility.envelopeDetails
+                      ? `Voir le détail : ${item.name}`
+                      : undefined
+                  }
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="flex items-center gap-1.5 text-[#8a8a8a] group-hover:text-[#f5f5f5] transition-colors font-medium">
@@ -1585,10 +1663,21 @@ const Dashboard: React.FC = () => {
             </div>
           </div>
         </div>
+        )}
 
         {/* Colonne droite : 4 petites cartes (Gain/Perte, Rendement, Portefeuilles Actifs, Taux d'Investissement) */}
-        <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 sm:grid-rows-2 gap-6 items-stretch">
+        {visibleMetricsCount > 0 && (
+        <div
+          className={`${
+            dashboardVisibility.accountBreakdown
+              ? "lg:col-span-6"
+              : "lg:col-span-12"
+          } grid grid-cols-1 ${
+            visibleMetricsCount > 1 ? "sm:grid-cols-2" : ""
+          } ${visibleMetricsCount > 2 ? "sm:grid-rows-2" : ""} gap-6 items-stretch`}
+        >
           {/* Petite carte : Gain/Perte */}
+          {dashboardVisibility.metricGainLoss && (
           <div className="card flex flex-col justify-center text-center">
             <span className="text-xs text-[#8a8a8a] block mb-1">
               Gain / Perte
@@ -1610,8 +1699,10 @@ const Dashboard: React.FC = () => {
               Investi initial {formatCurrency(totalInvestedInitial)}
             </span>
           </div>
+          )}
 
           {/* Petite carte : Rendement */}
+          {dashboardVisibility.metricReturn && (
           <div className="card flex flex-col justify-center text-center">
             <span className="text-xs text-[#8a8a8a] block mb-1">Rendement</span>
             <span
@@ -1629,8 +1720,10 @@ const Dashboard: React.FC = () => {
               Investissements {formatCurrency(totalInvestmentsAll)}
             </span>
           </div>
+          )}
 
           {/* Petite carte : Portefeuilles Actifs */}
+          {dashboardVisibility.metricActivePortfolios && (
           <div className="card flex flex-col justify-center text-center">
             <span className="text-xs text-[#8a8a8a] block mb-1">
               Portefeuilles Actifs
@@ -1642,8 +1735,10 @@ const Dashboard: React.FC = () => {
               PEA, PEE, Banque, Crypto
             </span>
           </div>
+          )}
 
           {/* Petite carte : Taux d'Investissement */}
+          {dashboardVisibility.metricInvestmentRate && (
           <div className="card flex flex-col justify-center text-center">
             <span className="text-xs text-[#8a8a8a] block mb-1">
               Taux d'Investissement
@@ -1660,11 +1755,30 @@ const Dashboard: React.FC = () => {
               du patrimoine net, hors liquidités
             </span>
           </div>
+          )}
         </div>
-      </div>
+        )}
+        </div>
+      )}
 
       {/* ===== CONTENU PRINCIPAL PAR PORTEFEUILLE (BENTO GRID) ===== */}
-      {unifiedHoldings.length === 0 &&
+      {visibleDashboardSectionCount === 0 ? (
+        <div className="card flex flex-col items-center justify-center py-12 text-center">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#c8a55e]/10 text-[#c8a55e]">
+            <LayoutGrid className="h-6 w-6" />
+          </div>
+          <h2 className="text-lg font-semibold text-[#f5f5f5]">
+            Tous les blocs sont masqués
+          </h2>
+          <p className="mt-1 max-w-md text-sm text-[#8a8a8a]">
+            Activez les blocs à afficher sur votre page d'accueil dans les
+            paramètres de votre profil.
+          </p>
+          <Link to={`/settings/${currentUser}`} className="btn-primary mt-5">
+            Ouvrir les paramètres
+          </Link>
+        </div>
+      ) : unifiedHoldings.length === 0 &&
       bankCash === 0 &&
       cryptoTotalValue === 0 ? (
         <EmptyState />
@@ -1674,6 +1788,7 @@ const Dashboard: React.FC = () => {
           {/* 1. VUE GLOBALE (PATRIMOINE CONSOLIDÉ) — toujours affichée */}
           {/* ======================================================== */}
           {/* Bento Row 1: KPI Cards & Répartition par Classe d'Actifs */}
+          {dashboardVisibility.assetOverview && (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="card text-center flex flex-col justify-center">
                   <span className="text-xs text-[#8a8a8a] block mb-1">
@@ -1896,10 +2011,19 @@ const Dashboard: React.FC = () => {
                   )}
                 </div>
               </div>
+          )}
 
               {/* Bento Row 4: BarChart PnL Portefeuilles & Podiums Gagnants/Perdants */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {(dashboardVisibility.portfolioPnl || dashboardVisibility.performancePodium) && (
+              <div
+                className={`grid grid-cols-1 ${
+                  dashboardVisibility.portfolioPnl && dashboardVisibility.performancePodium
+                    ? "lg:grid-cols-2"
+                    : ""
+                } gap-6`}
+              >
                 {/* BarChart Comparatif PnL */}
+                {dashboardVisibility.portfolioPnl && (
                 <div className="card">
                   <div className="flex items-center justify-between mb-4">
                     <div>
@@ -1982,8 +2106,10 @@ const Dashboard: React.FC = () => {
                     })()}
                   </div>
                 </div>
+                )}
 
                 {/* Podiums Top Gagnants & Top Perdants */}
+                {dashboardVisibility.performancePodium && (
                 <div className="card flex flex-col justify-between">
                   <div>
                     <h4 className="text-base font-semibold text-[#f5f5f5] mb-3">
@@ -2061,13 +2187,18 @@ const Dashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-3 mt-3 border-t border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a] text-center">
-                    Surveillez la pondération pour optimiser votre diversification.
-                  </div>
+                  {dashboardVisibility.podiumTip && (
+                    <div className="pt-3 mt-3 border-t border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a] text-center">
+                      Surveillez la pondération pour optimiser votre diversification.
+                    </div>
+                  )}
                 </div>
+                )}
               </div>
+              )}
 
               {/* Bento Row 5: Tableau Comparatif des Performances par Enveloppe */}
+              {dashboardVisibility.envelopeTable && (
               <div className="card">
                 <div className="flex items-center justify-between mb-4">
                   <div>
@@ -2112,8 +2243,16 @@ const Dashboard: React.FC = () => {
                         return (
                           <tr
                             key={env.id}
-                            className="hover:bg-[rgba(255,255,255,0.02)] transition-colors cursor-pointer"
-                            onClick={() => openEnvelopeDetails(env.id)}
+                            className={`hover:bg-[rgba(255,255,255,0.02)] transition-colors ${
+                              dashboardVisibility.envelopeDetails
+                                ? "cursor-pointer"
+                                : ""
+                            }`}
+                            onClick={() => {
+                              if (dashboardVisibility.envelopeDetails) {
+                                openEnvelopeDetails(env.id);
+                              }
+                            }}
                           >
                             <td className="py-3 px-3 whitespace-nowrap">
                               <div className="flex items-center gap-2">
@@ -2204,8 +2343,10 @@ const Dashboard: React.FC = () => {
                   </table>
                 </div>
               </div>
+              )}
 
               {/* Bento Row 6: Tableau Consolidé de Toutes les Positions */}
+              {dashboardVisibility.allPositions && (
               <div className="card">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                   <div>
@@ -2349,10 +2490,12 @@ const Dashboard: React.FC = () => {
                   </table>
                 </div>
               </div>
+              )}
 
           {/* ======================================================== */}
           {/* 2. DÉTAILS PAR ENVELOPPE (repliable) — PEA, PEE, Banque, Crypto… */}
           {/* ======================================================== */}
+          {dashboardVisibility.envelopeDetails && (
           <div id="details-enveloppes" className="scroll-mt-24">
             {/* Simple flèche : déplie les onglets d'enveloppes et leur contenu */}
             <div className="flex justify-center">
@@ -3076,6 +3219,7 @@ const Dashboard: React.FC = () => {
                         )}
 
                         {/* Caractéristiques & Avantages Épargne */}
+                        {dashboardVisibility.savingsInfo && (
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                           <div className="card p-4">
                             <div className="flex items-center gap-2 mb-2 text-[#22c55e]">
@@ -3107,6 +3251,7 @@ const Dashboard: React.FC = () => {
                             </p>
                           </div>
                         </div>
+                        )}
                       </div>
                     );
                   })()}
@@ -3709,6 +3854,7 @@ const Dashboard: React.FC = () => {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
     </div>
