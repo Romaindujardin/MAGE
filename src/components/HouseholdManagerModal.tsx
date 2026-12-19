@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Home, Send, Trash2, UserMinus, Users, X } from "lucide-react";
+import { Check, Send, Trash2, UserMinus, Users } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import {
   cancelBudgetHouseholdInvitation,
@@ -17,6 +17,7 @@ import {
 } from "../utils/budgetHousehold";
 import { syncSavingsWithDatabase } from "../utils/savingsStorage";
 import { syncTricountWithDatabase } from "../utils/tricountStorage";
+import Modal from "./Modal";
 
 interface HouseholdManagerModalProps {
   open: boolean;
@@ -179,31 +180,13 @@ const HouseholdManagerModal: React.FC<HouseholdManagerModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Gérer le foyer Budget et Stratégie"
+    <Modal
+      title={household ? "Gérer le foyer" : "Créer un foyer"}
+      ariaLabel="Gérer le foyer Budget et Stratégie"
+      maxWidth="max-w-xl"
+      onClose={onClose}
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[rgba(255,255,255,0.1)] bg-[#111111] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.08)] px-5 py-4">
-          <div className="flex items-center gap-2">
-            <Home className="h-4 w-4 text-[#c8a55e]" />
-            <h2 className="text-sm font-bold text-[#f5f5f5]">
-              {household ? "Gérer le foyer" : "Créer un foyer"}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fermer"
-            className="rounded-lg p-1 text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.06)] hover:text-[#f5f5f5]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-4 p-5">
+      <div className="space-y-4">
           {!household ? (
             <form onSubmit={handleCreate} className="space-y-4">
               <p className="text-xs leading-relaxed text-[#8a8a8a]">
@@ -527,8 +510,7 @@ const HouseholdManagerModal: React.FC<HouseholdManagerModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

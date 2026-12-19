@@ -8,10 +8,7 @@ import {
   Search,
   CheckCircle2,
   ChevronDown,
-  ArrowRightLeft,
   ChevronUp,
-  DollarSign,
-  X,
   Sliders,
   User,
   Users,
@@ -55,6 +52,7 @@ import { getPersonTheme, getUserAccentColor } from "../utils/theme";
 import { getHouseholdMembersList, getSplitTarget } from "../utils/household";
 import { getReadableTextColor } from "../utils/colorContrast";
 import BudgetBackupsModal from "../components/BudgetBackupsModal";
+import Modal from "../components/Modal";
 import { BUDGET_HOUSEHOLD_UPDATED_EVENT } from "../utils/budgetHousehold";
 
 const formatEur = (val: number | null | undefined): string => {
@@ -2475,27 +2473,20 @@ const BudgetTricount: React.FC = () => {
 
       {/* MODALE : AJOUTER / MODIFIER UNE DÉPENSE */}
       {isExpenseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#111111] dark:bg-[#1a1a1a] rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] space-y-4 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] pb-3">
-              <h3 className="text-lg font-bold text-[#f5f5f5] flex items-center gap-2">
-                {editingExpense
-                  ? formNature === "placement"
-                    ? "Modifier le placement"
-                    : "Modifier la dépense"
-                  : formNature === "placement"
-                    ? "Nouveau placement / virement"
-                    : "Nouvelle dépense"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsExpenseModalOpen(false)}
-                className="text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+        <Modal
+          title={
+            editingExpense
+              ? formNature === "placement"
+                ? "Modifier le placement"
+                : "Modifier la dépense"
+              : formNature === "placement"
+                ? "Nouveau placement / virement"
+                : "Nouvelle dépense"
+          }
+          maxWidth="max-w-lg"
+          onClose={() => setIsExpenseModalOpen(false)}
+        >
+          <div className="space-y-4">
             {/* Toggle Dépense de vie vs Placement / Épargne */}
             <div className="grid grid-cols-2 p-1 rounded-xl bg-[#1a1a1a] bg-[#161616]">
               <button
@@ -2897,27 +2888,17 @@ const BudgetTricount: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* MODALE : RÉGLER L'ÉQUILIBRE EN UNE DÉPENSE */}
       {isSettleModalOpen && canSettle && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#111111] dark:bg-[#1a1a1a] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[rgba(255,255,255,0.06)] space-y-4 animate-scale-up text-xs">
-            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] pb-3">
-              <h3 className="text-base font-bold text-[#f5f5f5] flex items-center gap-2">
-                <ArrowRightLeft className="text-[#c8a55e]" size={17} />
-                Régler l'équilibre du mois
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsSettleModalOpen(false)}
-                className="text-[#555555] hover:text-[#f5f5f5]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+        <Modal
+          title="Régler l'équilibre du mois"
+          maxWidth="max-w-md"
+          onClose={() => setIsSettleModalOpen(false)}
+        >
+          <div className="space-y-4 text-xs">
             <div className="rounded-xl border border-[#c8a55e]/25 bg-[#161616] p-3.5 space-y-1.5">
               <p className="text-sm font-bold text-[#f5f5f5]">
                 <span style={themeForMember(settleDebtor).textStyle}>
@@ -3041,28 +3022,17 @@ const BudgetTricount: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* MODALE : AJOUTER / MODIFIER UN REVENU DÉTAILLÉ */}
       {isIncomeItemModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] dark:bg-[#1a1a1a] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] space-y-4 animate-scale-up text-xs">
-            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] pb-3">
-              <h3 className="text-base font-bold text-[#f5f5f5] flex items-center gap-2">
-                <DollarSign className="text-emerald-500" size={18} />
-                {editingIncome ? "Modifier le revenu" : "Nouveau revenu"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsIncomeItemModalOpen(false)}
-                className="text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveIncomeItem} className="space-y-3.5">
+        <Modal
+          title={editingIncome ? "Modifier le revenu" : "Nouveau revenu"}
+          maxWidth="max-w-md"
+          onClose={() => setIsIncomeItemModalOpen(false)}
+        >
+            <form onSubmit={handleSaveIncomeItem} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-[#8a8a8a] mb-1">
@@ -3181,28 +3151,16 @@ const BudgetTricount: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* MODALE : AJUSTER LES REVENUS RÉELS DU MOIS */}
       {isIncomeModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] dark:bg-[#1a1a1a] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] space-y-4 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] pb-3">
-              <h3 className="text-base font-bold text-[#f5f5f5] flex items-center gap-2">
-                <DollarSign className="text-emerald-500" size={18} />
-                Revenus Réels de {formatMonthLabel(selectedMonth)}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsIncomeModalOpen(false)}
-                className="text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+        <Modal
+          title={`Revenus Réels de ${formatMonthLabel(selectedMonth)}`}
+          maxWidth="max-w-md"
+          onClose={() => setIsIncomeModalOpen(false)}
+        >
             <form onSubmit={handleSaveIncomes} className="space-y-4 text-xs">
               <p className="text-[#555555]">
                 Indiquez les revenus nets réellement perçus pour ce mois
@@ -3257,8 +3215,7 @@ const BudgetTricount: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       <BudgetBackupsModal

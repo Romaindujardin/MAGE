@@ -5,14 +5,13 @@ import {
   Loader2,
   RefreshCw,
   Shield,
-  ShieldCheck,
   ShieldOff,
   Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
-import ModalShell, { ErrorBanner, NoticeBanner } from "./SettingsModal";
+import Modal, { ErrorBanner, NoticeBanner } from "./Modal";
 import {
   createAdminAccount,
   deleteAdminAccount,
@@ -332,19 +331,14 @@ const AdminAccountsSettings: React.FC = () => {
     <>
       <div className="mb-8 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#111111] p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#c8a55e]/10 text-[#c8a55e]">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold text-[#f5f5f5]">
-                Administration des comptes
-              </h2>
-              <p className="mt-1 text-sm text-[#8a8a8a]">
-                Créez des comptes, gérez les rôles, réinitialisez la sécurité et
-                supprimez définitivement un profil.
-              </p>
-            </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold text-[#f5f5f5]">
+              Administration des comptes
+            </h2>
+            <p className="mt-1 text-xs text-[#8a8a8a]">
+              Créez des comptes, gérez les rôles, réinitialisez la sécurité et
+              supprimez définitivement un profil.
+            </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
@@ -366,7 +360,7 @@ const AdminAccountsSettings: React.FC = () => {
       </div>
 
       {modal === "manage" && (
-        <ModalShell
+        <Modal
           title="Comptes & accès"
           subtitle="Gérez les rôles, la sécurité et les statuts des comptes."
           maxWidth="max-w-3xl"
@@ -517,11 +511,11 @@ const AdminAccountsSettings: React.FC = () => {
               ))
             )}
           </div>
-        </ModalShell>
+        </Modal>
       )}
 
       {modal === "create" && (
-        <ModalShell
+        <Modal
           title="Créer un compte"
           subtitle="Le compte invité reçoit un lien d'activation à usage unique (24 h)."
           closeDisabled={isCreating}
@@ -605,11 +599,11 @@ const AdminAccountsSettings: React.FC = () => {
               </button>
             </div>
           </form>
-        </ModalShell>
+        </Modal>
       )}
 
       {modal === "delete" && deleteTarget && (
-        <ModalShell
+        <Modal
           title="Supprimer le compte"
           closeDisabled={isDeleting}
           onClose={closeModal}
@@ -657,11 +651,11 @@ const AdminAccountsSettings: React.FC = () => {
               </button>
             </div>
           </div>
-        </ModalShell>
+        </Modal>
       )}
 
       {modal === "reset" && resetTarget && (
-        <ModalShell
+        <Modal
           title="Réinitialiser la sécurité"
           closeDisabled={isResetting}
           onClose={closeModal}
@@ -702,11 +696,11 @@ const AdminAccountsSettings: React.FC = () => {
               </button>
             </div>
           </div>
-        </ModalShell>
+        </Modal>
       )}
 
       {modal === "resetResult" && resetResult && (
-        <ModalShell
+        <Modal
           title="Lien de réinitialisation"
           subtitle={`Pour ${resetResult.username}`}
           onClose={closeModal}
@@ -731,7 +725,7 @@ const AdminAccountsSettings: React.FC = () => {
               </button>
             </div>
           </div>
-        </ModalShell>
+        </Modal>
       )}
     </>
   );

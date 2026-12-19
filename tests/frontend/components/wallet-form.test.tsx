@@ -191,9 +191,7 @@ describe("WalletForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
 
-    const headerClose = document.querySelector(
-      "button.p-2",
-    ) as HTMLButtonElement;
+    const headerClose = screen.getByRole("button", { name: "Fermer" });
     fireEvent.click(headerClose);
     expect(onCancel).toHaveBeenCalledTimes(2);
   });

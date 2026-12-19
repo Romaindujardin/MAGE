@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { Eye, Loader2, Lock, RefreshCw, Users } from "lucide-react";
-import ModalShell, { ErrorBanner, NoticeBanner } from "./SettingsModal";
+import Modal, { ErrorBanner, NoticeBanner } from "./Modal";
 import { accountTypeLabel } from "./patrimoine/shared";
 import {
   MageApiError,
@@ -131,18 +131,13 @@ const HouseholdSettings: React.FC = () => {
     <>
       <div className="mb-8 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#111111] p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#c8a55e]/10 text-[#c8a55e]">
-              <Users className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold text-[#f5f5f5]">Foyer</h2>
-              <p className="mt-1 text-sm text-[#8a8a8a]">
-                Tableau de bord partagé : retrouvez vos comptes et ceux que
-                d'autres membres vous partagent en lecture. Vous seul gérez le
-                partage de vos comptes.
-              </p>
-            </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold text-[#f5f5f5]">Foyer</h2>
+            <p className="mt-1 text-xs text-[#8a8a8a]">
+              Tableau de bord partagé : retrouvez vos comptes et ceux que
+              d'autres membres vous partagent en lecture. Vous seul gérez le
+              partage de vos comptes.
+            </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
@@ -157,7 +152,7 @@ const HouseholdSettings: React.FC = () => {
       </div>
 
       {isOpen && (
-        <ModalShell
+        <Modal
           title="Tableau de bord du foyer"
           subtitle="Vos comptes restent privés par défaut. Ce tableau de bord agrège uniquement vos comptes et ceux que d'autres membres vous ont explicitement partagés en lecture."
           maxWidth="max-w-3xl"
@@ -353,7 +348,7 @@ const HouseholdSettings: React.FC = () => {
               </>
             ) : null}
           </div>
-        </ModalShell>
+        </Modal>
       )}
     </>
   );

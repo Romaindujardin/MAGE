@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, X } from "lucide-react";
+import BaseModal from "../Modal";
 import type { MageAccountType } from "../../types/mage";
 import {
   formatMoney as formatMoneyUtil,
@@ -266,50 +267,23 @@ export const FxWarning: React.FC<{ currencies?: string[] | null }> = ({
 export const Modal: React.FC<{
   open: boolean;
   title: React.ReactNode;
+  subtitle?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
-}> = ({ open, title, onClose, children, footer, wide }) => {
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 px-4 py-8 backdrop-blur-sm">
-      <div
-        className={cn(
-          "w-full rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#141414] shadow-2xl",
-          wide ? "max-w-3xl" : "max-w-lg",
-        )}
-      >
-        <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.07)] px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-[#f5f5f5]">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-[#8a8a8a] hover:bg-[rgba(255,255,255,0.05)] hover:text-[#f5f5f5]"
-            aria-label="Fermer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
-        {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[rgba(255,255,255,0.07)] px-5 py-3">
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
+}> = ({ open, title, subtitle, onClose, children, footer, wide }) => (
+  <BaseModal
+    open={open}
+    title={title}
+    subtitle={subtitle}
+    onClose={onClose}
+    footer={footer}
+    maxWidth={wide ? "max-w-3xl" : "max-w-lg"}
+  >
+    {children}
+  </BaseModal>
+);
 
 // ─── Ligne de statistique ───────────────────────────────────────────────────
 

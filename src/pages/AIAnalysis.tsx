@@ -23,7 +23,6 @@ import {
   TrendingUp,
   User,
   Wrench,
-  X,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { useCurrency, formatMoney } from "../contexts/CurrencyContext";
@@ -42,6 +41,7 @@ import {
 } from "../utils/geminiAI";
 import type { LucideIcon } from "lucide-react";
 import RichText from "../components/RichText";
+import Modal from "../components/Modal";
 
 const SELECTION_STORAGE_PREFIX = "ai_context_selection_";
 const CONVERSATION_STORAGE_PREFIX = "ai_advisor_conversation_";
@@ -845,39 +845,26 @@ const AIAnalysis: React.FC = () => {
 
       {/* Modal affichage du contexte brut */}
       {showContext && contextText && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="card max-h-[85vh] w-full max-w-2xl overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] pb-3">
-              <div>
-                <h3 className="text-base font-semibold text-[#f5f5f5]">
-                  Données transmises au Conseiller IA
-                </h3>
-                <p className="text-xs text-[#8a8a8a]">
-                  Texte exact inclus dans le prompt système envoyé à Gemini.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowContext(false)}
-                className="rounded p-1 text-[#8a8a8a] hover:bg-white/5 hover:text-[#f5f5f5]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#0d0d0d] p-4 text-xs leading-relaxed text-[#8a8a8a]">
-              {contextText}
-            </pre>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowContext(false)}
-                className="btn-secondary"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
+        <Modal
+          open
+          title="Données transmises au Conseiller IA"
+          subtitle="Texte exact inclus dans le prompt système envoyé à Gemini."
+          maxWidth="max-w-2xl"
+          onClose={() => setShowContext(false)}
+          footer={
+            <button
+              type="button"
+              onClick={() => setShowContext(false)}
+              className="btn-secondary"
+            >
+              Fermer
+            </button>
+          }
+        >
+          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#0d0d0d] p-4 text-xs leading-relaxed text-[#8a8a8a]">
+            {contextText}
+          </pre>
+        </Modal>
       )}
     </div>
   );

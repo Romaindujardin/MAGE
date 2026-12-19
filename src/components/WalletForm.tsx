@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { X, Wallet, AlertCircle, Loader } from "lucide-react";
+import { Wallet, AlertCircle, Loader } from "lucide-react";
+import Modal from "./Modal";
 import { Wallet as WalletType } from "../types";
 import { createWallet, isValidAddress } from "../utils/blockchainService";
 import { WALLET_TYPES } from "../utils/walletTypes";
@@ -122,27 +123,13 @@ const WalletForm: React.FC<WalletFormProps> = ({
   const isBinanceWallet = formData.walletType === "binance";
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-[#111111] rounded-xl shadow-2xl w-full max-w-md">
-        <div className="flex items-center justify-between p-6 border-b border-[rgba(255,255,255,0.06)]">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 bg-[rgba(200,165,94,0.12)] rounded-lg flex items-center justify-center">
-              <Wallet className="text-[#c8a55e]" size={24} />
-            </div>
-            <h2 className="text-xl font-bold text-[#f5f5f5]">
-              {wallet ? "Modifier" : "Ajouter"} un Portefeuille
-            </h2>
-          </div>
-          <button
-            onClick={onCancel}
-            className="p-2 hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)] rounded-lg transition-colors"
-            disabled={loading}
-          >
-            <X size={20} className="text-[#555555]" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+    <Modal
+      title={`${wallet ? "Modifier" : "Ajouter"} un Portefeuille`}
+      maxWidth="max-w-md"
+      closeDisabled={loading}
+      onClose={onCancel}
+    >
+      <form onSubmit={handleSubmit} className="space-y-6">
           {error && (
             <div className="flex items-center space-x-2 p-3 bg-red-50 border border-red-200 rounded-lg">
               <AlertCircle className="text-red-500" size={20} />
@@ -247,9 +234,8 @@ const WalletForm: React.FC<WalletFormProps> = ({
               )}
             </button>
           </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 };
 

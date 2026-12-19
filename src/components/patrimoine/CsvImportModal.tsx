@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from "react";
 import {
-  FileSpreadsheet,
   Upload,
   CheckCircle2,
   AlertCircle,
@@ -256,14 +255,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     <Modal
       open={open}
       wide
-      title={
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[rgba(200,165,94,0.15)] text-[#d4b56e]">
-            <FileSpreadsheet className="h-4 w-4" />
-          </div>
-          <span>Importation CSV — Compte & Portefeuille</span>
-        </div>
-      }
+      title="Importation CSV — Compte & Portefeuille"
       onClose={handleResetAndClose}
       footer={
         step === 1 ? (

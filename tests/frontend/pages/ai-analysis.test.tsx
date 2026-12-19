@@ -374,7 +374,8 @@ describe("page AIAnalysis", () => {
     expect(
       screen.getByText("CONTEXTE PATRIMONIAL COMPLET"),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Fermer" }));
+    const closeButtons = screen.getAllByRole("button", { name: "Fermer" });
+    fireEvent.click(closeButtons[closeButtons.length - 1]);
     expect(
       screen.queryByText("Données transmises au Conseiller IA"),
     ).not.toBeInTheDocument();

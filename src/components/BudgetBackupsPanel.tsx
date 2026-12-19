@@ -9,7 +9,7 @@ import {
   type BudgetBackup,
   type BudgetBackupSummary,
 } from "../services/mageApi";
-import { ErrorBanner, NoticeBanner } from "./SettingsModal";
+import { ErrorBanner, NoticeBanner } from "./Modal";
 import { clearBudgetScopeLocalCache } from "../utils/budgetHousehold";
 import { syncSavingsWithDatabase, flushSavingsWrites } from "../utils/savingsStorage";
 import {

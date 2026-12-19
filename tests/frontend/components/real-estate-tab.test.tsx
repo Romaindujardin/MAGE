@@ -109,7 +109,7 @@ const getCard = (name: string): HTMLElement => {
 
 const openCreateModal = () => {
   fireEvent.click(screen.getAllByRole("button", { name: /Ajouter un bien/i })[0]);
-  return screen.getByRole("heading", { name: "Ajouter un bien", level: 3 });
+  return screen.getByRole("heading", { name: "Ajouter un bien", level: 2 });
 };
 
 const fillRequiredProperty = (name = "Studio Lyon", surface = "32") => {
@@ -223,7 +223,7 @@ describe("RealEstateTab — synthèse et liste", () => {
     expect(buttons.length).toBe(2);
     fireEvent.click(buttons[1]);
     expect(
-      screen.getByRole("heading", { name: "Ajouter un bien", level: 3 }),
+      screen.getByRole("heading", { name: "Ajouter un bien", level: 2 }),
     ).toBeInTheDocument();
   });
 });
@@ -591,7 +591,7 @@ describe("RealEstateTab — modification", () => {
     const card = getCard("Résidence principale");
     fireEvent.click(card.querySelector(".lucide-pencil")!.closest("button")!);
 
-    expect(screen.getByRole("heading", { name: "Modifier le bien", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Modifier le bien", level: 2 })).toBeInTheDocument();
     expect(screen.getByLabelText(/Nom du bien/)).toHaveValue("Résidence principale");
     expect(screen.getByLabelText(/Surface habitable/)).toHaveValue("60");
     expect(screen.getByLabelText(/Prix d'achat/)).toHaveValue("300000");
@@ -620,7 +620,7 @@ describe("RealEstateTab — modification", () => {
     expect(notify).toHaveBeenCalledWith("success", "Bien mis à jour.");
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Modifier le bien", level: 3 }),
+        screen.queryByRole("heading", { name: "Modifier le bien", level: 2 }),
       ).not.toBeInTheDocument(),
     );
   });
@@ -647,7 +647,7 @@ describe("RealEstateTab — modification", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     expect(await screen.findByText("Conflit de version")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Modifier le bien", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Modifier le bien", level: 2 })).toBeInTheDocument();
     expect(notify).not.toHaveBeenCalled();
   });
 });
@@ -745,7 +745,7 @@ describe("RealEstateTab — ajout", () => {
     expect(notify).toHaveBeenCalledWith("success", "Bien ajouté.");
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Ajouter un bien", level: 3 }),
+        screen.queryByRole("heading", { name: "Ajouter un bien", level: 2 }),
       ).not.toBeInTheDocument(),
     );
   });
@@ -801,7 +801,7 @@ describe("RealEstateTab — ajout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
 
     expect(await screen.findByText("Doublon détecté")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Ajouter un bien", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Ajouter un bien", level: 2 })).toBeInTheDocument();
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -811,7 +811,7 @@ describe("RealEstateTab — ajout", () => {
     fireEvent.change(screen.getByLabelText(/Nom du bien/), { target: { value: "Brouillon" } });
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
     expect(
-      screen.queryByRole("heading", { name: "Ajouter un bien", level: 3 }),
+      screen.queryByRole("heading", { name: "Ajouter un bien", level: 2 }),
     ).not.toBeInTheDocument();
 
     openCreateModal();

@@ -1,5 +1,5 @@
 import React from "react";
-import { LayoutGrid, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import {
   DASHBOARD_SECTION_GROUPS,
   DASHBOARD_SECTIONS,
@@ -24,22 +24,17 @@ const DashboardPersonalizationSettings: React.FC<
   return (
     <div className="mb-8 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#111111] p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#c8a55e]/10 text-[#c8a55e]">
-            <LayoutGrid className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-[#f5f5f5]">
-              Personnalisation de la page d'accueil
-            </h2>
-            <p className="mt-0.5 text-xs text-[#8a8a8a]">
-              Choisissez les blocs visibles sur votre page Synthèse. Cliquez
-              sur Sauvegarder pour appliquer vos choix.
-            </p>
-            <p className="mt-1 text-xs text-[#c8a55e]">
-              {visibleCount} bloc(s) affiché(s) sur {DASHBOARD_SECTIONS.length}
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-[#f5f5f5]">
+            Personnalisation de la page d'accueil
+          </h2>
+          <p className="mt-1 text-xs text-[#8a8a8a]">
+            Choisissez les blocs visibles sur votre page Synthèse. Cliquez
+            sur Sauvegarder pour appliquer vos choix.
+          </p>
+          <p className="mt-1 text-xs text-[#c8a55e]">
+            {visibleCount} bloc(s) affiché(s) sur {DASHBOARD_SECTIONS.length}
+          </p>
         </div>
         <button
           type="button"

@@ -1,5 +1,5 @@
 import React from "react";
-import ModalShell from "./SettingsModal";
+import Modal from "./Modal";
 import BudgetBackupsPanel from "./BudgetBackupsPanel";
 
 interface BudgetBackupsModalProps {
@@ -15,14 +15,14 @@ const BudgetBackupsModal: React.FC<BudgetBackupsModalProps> = ({
 }) => {
   if (!open) return null;
   return (
-    <ModalShell
+    <Modal
       title="Sauvegardes du budget"
       subtitle="Enregistrez et restaurez l'état de votre budget (dépenses, revenus et stratégie d'épargne)."
       maxWidth="max-w-2xl"
       onClose={onClose}
     >
       <BudgetBackupsPanel onRestored={onRestored} />
-    </ModalShell>
+    </Modal>
   );
 };
 

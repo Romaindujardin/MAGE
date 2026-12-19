@@ -117,6 +117,7 @@ components/
 │   ├── LoansTab.tsx
 │   ├── CsvImportModal.tsx
 │   └── shared.tsx
+├── Modal.tsx            Modale commune (titre sans logo, forme adaptée, Échap, focus piégé)
 ├── AuthModal.tsx
 ├── Sidebar.tsx
 ├── TopHeader.tsx

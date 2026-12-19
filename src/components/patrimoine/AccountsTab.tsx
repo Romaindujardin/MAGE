@@ -1191,20 +1191,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
       {/* Modal Transactions */}
       <Modal
         open={Boolean(txAccount)}
-        title={
-          txAccount ? (
-            <div className="flex items-center gap-2.5">
-              {txAccount.logo && (
-                <div className="flex h-6 w-6 items-center justify-center rounded-md bg-white p-0.5 overflow-hidden border border-white/10 flex-shrink-0">
-                  <img src={txAccount.logo} alt="" className="h-5 w-5 object-contain" />
-                </div>
-              )}
-              <span>Transactions — {txAccount.name}</span>
-            </div>
-          ) : (
-            "Transactions"
-          )
-        }
+        title={txAccount ? `Transactions — ${txAccount.name}` : "Transactions"}
         onClose={() => setTxAccount(null)}
         footer={
           <div className="flex w-full items-center justify-between">
@@ -1915,16 +1902,7 @@ const HoldingsModal: React.FC<{
     <Modal
       open
       wide
-      title={
-        <div className="flex items-center gap-2.5">
-          {account.logo && (
-            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-white p-0.5 overflow-hidden border border-white/10 flex-shrink-0">
-              <img src={account.logo} alt="" className="h-5 w-5 object-contain" />
-            </div>
-          )}
-          <span>Positions — {account.name}</span>
-        </div>
-      }
+      title={`Positions — ${account.name}`}
       onClose={onClose}
       footer={
         <>
