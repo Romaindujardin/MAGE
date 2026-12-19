@@ -2,23 +2,47 @@ import { test, expect } from "@playwright/test";
 import { openAuthenticatedApp } from "./helpers";
 
 test.describe("Responsive et résilience", () => {
-  test("sur mobile, le menu hamburger ouvre la navigation et permet de changer de page", async ({ browser }) => {
+  test("sur mobile, le dock inférieur permet de changer de page", async ({ browser }) => {
     const { context, page } = await openAuthenticatedApp(browser, {
       prefix: "mobile",
       viewport: { width: 390, height: 844 },
     });
 
     await expect(page.getByRole("heading", { level: 1, name: "Patrimoine" })).toHaveCount(0);
-    const hamburger = page.locator("button.md\\:hidden").first();
-    await expect(hamburger).toBeVisible();
-    await hamburger.click();
+    // La sidebar est masquée sur mobile, seul le dock reste visible.
+    await expect(page.locator("aside.sidebar")).toBeHidden();
+    await expect(page.locator("button.md\\:hidden")).toHaveCount(0);
 
-    const sidebar = page.locator("aside.sidebar");
-    await expect(sidebar).toHaveClass(/\bopen\b/);
-    await sidebar.getByRole("link", { name: "Patrimoine", exact: true }).click();
+    const dock = page.getByRole("navigation", { name: "Navigation mobile" });
+    await expect(dock).toBeVisible();
+    const dockBox = await dock.boundingBox();
+    expect(dockBox).not.toBeNull();
+    // Le dock est détaché du bas de l'écran par un petit espace.
+    const dockGap = 844 - (dockBox!.y + dockBox!.height);
+    expect(dockGap).toBeGreaterThanOrEqual(8);
+    expect(dockGap).toBeLessThanOrEqual(24);
+    // Le dock est légèrement transparent.
+    const dockBackground = await dock.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    const dockAlpha = dockBackground.startsWith("rgba")
+      ? Number(dockBackground.split(",")[3]?.replace(")", ""))
+      : 1;
+    expect(dockAlpha).toBeGreaterThan(0.5);
+    expect(dockAlpha).toBeLessThan(1);
+
+    // Le bouton Profil ouvre le menu du compte au-dessus du dock.
+    const profileButton = dock.getByRole("button", { name: /Profil de/ });
+    await profileButton.click();
+    await expect(page.getByText("Verrouiller la session")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Verrouiller la session")).toHaveCount(0);
+
+    const patrimoineLink = dock.getByRole("link", { name: "Patrimoine", exact: true });
+    await patrimoineLink.click();
     await expect(page).toHaveURL(/\/patrimoine$/);
     await expect(page.getByRole("heading", { level: 1, name: "Patrimoine", exact: true })).toBeVisible();
-    await expect(sidebar).not.toHaveClass(/\bopen\b/);
+    await expect(patrimoineLink).toHaveAttribute("aria-current", "page");
 
     // Le contenu reste lisible sans débordement horizontal du document.
     const overflow = await page.evaluate(

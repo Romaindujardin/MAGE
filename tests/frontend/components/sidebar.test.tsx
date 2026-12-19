@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Sidebar from "../../../src/components/Sidebar";
@@ -36,7 +36,8 @@ describe("Sidebar", () => {
   });
 
   it("affiche tous les liens de navigation et la marque", () => {
-    renderSidebar("/");
+    const { container } = renderSidebar("/");
+    const aside = container.querySelector("aside")!;
     for (const name of [
       "Synthèse",
       "Patrimoine",
@@ -45,21 +46,26 @@ describe("Sidebar", () => {
       "Épargne",
       "Mage",
     ]) {
-      expect(screen.getByRole("link", { name })).toBeInTheDocument();
+      expect(within(aside).getByRole("link", { name })).toBeInTheDocument();
     }
-    expect(screen.getByLabelText("MAGE")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Synthèse" })).toHaveClass("active");
-    expect(screen.getByRole("link", { name: "Patrimoine" })).not.toHaveClass(
+    expect(within(aside).getByLabelText("MAGE")).toBeInTheDocument();
+    expect(within(aside).getByRole("link", { name: "Synthèse" })).toHaveClass(
       "active",
     );
+    expect(
+      within(aside).getByRole("link", { name: "Patrimoine" }),
+    ).not.toHaveClass("active");
   });
 
   it("marque le lien actif selon la route courante", () => {
-    renderSidebar("/savings");
-    expect(screen.getByRole("link", { name: "Épargne" })).toHaveClass("active");
-    expect(screen.getByRole("link", { name: "Synthèse" })).not.toHaveClass(
+    const { container } = renderSidebar("/savings");
+    const aside = container.querySelector("aside")!;
+    expect(within(aside).getByRole("link", { name: "Épargne" })).toHaveClass(
       "active",
     );
+    expect(
+      within(aside).getByRole("link", { name: "Synthèse" }),
+    ).not.toHaveClass("active");
   });
 
   it("déplie et replie le sous-menu Budget", () => {
@@ -92,19 +98,47 @@ describe("Sidebar", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("ouvre et ferme le menu mobile avec l'overlay", () => {
-    const { container } = renderSidebar("/");
-    const aside = container.querySelector("aside")!;
-    expect(aside).not.toHaveClass("open");
+  it("affiche le dock mobile avec les icônes et le lien actif", () => {
+    const { container } = renderSidebar("/strategy");
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    for (const name of [
+      "Synthèse",
+      "Patrimoine",
+      "Marché",
+      "Budget",
+      "Épargne",
+      "Mage",
+    ]) {
+      expect(within(dock).getByRole("link", { name })).toBeInTheDocument();
+    }
+    const budgetLink = within(dock).getByRole("link", { name: "Budget" });
+    expect(budgetLink).toHaveAttribute("aria-current", "page");
+    expect(budgetLink).toHaveClass("text-[#c8a55e]");
+    expect(
+      within(dock).getByRole("link", { name: "Synthèse" }),
+    ).not.toHaveAttribute("aria-current");
+    expect(dock.querySelectorAll("svg").length).toBeGreaterThanOrEqual(5);
+    // L'ancien bouton hamburger et l'overlay ne sont plus rendus.
+    expect(container.querySelector("button.md\\:hidden")).toBeNull();
+    expect(container.querySelector("div.fixed.inset-0")).toBeNull();
+  });
 
-    const hamburger = container.querySelector("button.md\\:hidden")!;
-    fireEvent.click(hamburger);
-    expect(aside).toHaveClass("open");
-    const overlay = container.querySelector("div.fixed.inset-0")!;
-    expect(overlay).toBeInTheDocument();
+  it("ouvre le menu du profil depuis le dock et le ferme avec Échap", () => {
+    renderSidebar("/");
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    const profileButton = within(dock).getByRole("button", {
+      name: "Profil de Romain",
+    });
+    expect(profileButton).toHaveAttribute("aria-expanded", "false");
 
-    fireEvent.click(overlay);
-    expect(aside).not.toHaveClass("open");
+    fireEvent.click(profileButton);
+    expect(profileButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Sophie")).toBeInTheDocument();
+    expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByText("Verrouiller la session")).toBeNull();
+    expect(profileButton).toHaveAttribute("aria-expanded", "false");
   });
 
   it("ouvre le menu utilisateur et affiche les profils disponibles", () => {
@@ -152,14 +186,15 @@ describe("Sidebar", () => {
     expect(deleteButton.querySelector("svg")).toHaveClass("h-3.5", "w-3.5");
   });
 
-  it("ferme la sidebar mobile quand on ouvre les paramètres depuis le menu utilisateur", () => {
-    const { container } = renderSidebar("/");
-    const aside = container.querySelector("aside")!;
-    fireEvent.click(container.querySelector("button.md\\:hidden")!);
-    expect(aside).toHaveClass("open");
-    fireEvent.click(screen.getByText("Romain"));
+  it("ferme le menu du profil du dock quand on ouvre les paramètres", () => {
+    renderSidebar("/");
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    fireEvent.click(
+      within(dock).getByRole("button", { name: "Profil de Romain" }),
+    );
+    expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Paramètres de mon profil (Romain)"));
-    expect(aside).not.toHaveClass("open");
+    expect(screen.queryByText("Verrouiller la session")).toBeNull();
   });
 
   it("change d'utilisateur, verrouille la session et ferme le menu", () => {
@@ -188,15 +223,16 @@ describe("Sidebar", () => {
   });
 
   it("affiche les initiales pour un nom composé", () => {
-    renderSidebar(
-      "/",
-      defaultUser() && {
-        ...defaultUser(),
-        currentUser: "Jean Pierre",
-        availableUsers: ["Jean Pierre", "Sophie"],
-      },
-    );
-    expect(screen.getByText("JP")).toBeInTheDocument();
+    const { container } = renderSidebar("/", {
+      ...defaultUser(),
+      currentUser: "Jean Pierre",
+      availableUsers: ["Jean Pierre", "Sophie"],
+    });
+    expect(
+      within(container.querySelector("aside")!).getByText("JP"),
+    ).toBeInTheDocument();
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    expect(within(dock).getByText("JP")).toBeInTheDocument();
   });
 
   it("supprime le profil courant après confirmation et saisie du mot de passe", async () => {

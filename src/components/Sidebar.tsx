@@ -8,7 +8,6 @@ import {
   Settings,
   Building2,
   Receipt,
-  Menu,
   TrendingUp,
   Lock,
 } from "lucide-react";
@@ -78,30 +77,52 @@ const Sidebar: React.FC = () => {
     requestUserSwitch,
   } = useUser();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isMobileUserMenuOpen, setIsMobileUserMenuOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
   const displayNameFor = (username: string) =>
     typeof getDisplayName === "function"
       ? getDisplayName(username)
       : username;
   const activeDisplayName = currentDisplayName || displayNameFor(currentUser);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const mobileUserMenuRef = useRef<HTMLDivElement>(null);
 
-  // Fermer le menu utilisateur lors d'un clic extérieur, changement d'URL ou touche Échap
+  // Suit la largeur d'écran pour placer les invitations au-dessus du dock mobile.
   useEffect(() => {
-    if (!isUserMenuOpen) return;
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const mediaQuery = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsMobileViewport(mediaQuery.matches);
+    update();
+    mediaQuery.addEventListener?.("change", update);
+    return () => mediaQuery.removeEventListener?.("change", update);
+  }, []);
+
+  // Fermer les menus utilisateur lors d'un clic extérieur, changement d'URL ou touche Échap
+  useEffect(() => {
+    if (!isUserMenuOpen && !isMobileUserMenuOpen) return;
 
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
-      if (
-        userMenuRef.current &&
-        !userMenuRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setIsUserMenuOpen(false);
+      }
+      if (
+        mobileUserMenuRef.current &&
+        !mobileUserMenuRef.current.contains(target)
+      ) {
+        setIsMobileUserMenuOpen(false);
       }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsUserMenuOpen(false);
+        setIsMobileUserMenuOpen(false);
       }
     };
 
@@ -114,10 +135,11 @@ const Sidebar: React.FC = () => {
       document.removeEventListener("touchstart", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isUserMenuOpen]);
+  }, [isUserMenuOpen, isMobileUserMenuOpen]);
 
   useEffect(() => {
     setIsUserMenuOpen(false);
+    setIsMobileUserMenuOpen(false);
   }, [location.pathname]);
 
   // Sous-page(s) dépliée(s) : « Budget › Stratégie » s'ouvre automatiquement sur sa route
@@ -132,6 +154,11 @@ const Sidebar: React.FC = () => {
       );
     }
   }, [location.pathname]);
+
+  const closeUserMenus = () => {
+    setIsUserMenuOpen(false);
+    setIsMobileUserMenuOpen(false);
+  };
 
   const handleDeleteUser = async (userName: string) => {
     if (
@@ -163,6 +190,95 @@ const Sidebar: React.FC = () => {
       .slice(0, 2);
   };
 
+  const isDockItemActive = (item: NavItem) =>
+    location.pathname === item.path ||
+    Boolean(item.children?.some((child) => child.path === location.pathname));
+
+  const userMenuList = (
+    <div className="py-1">
+      {availableUsers.map((user) => (
+        <div
+          key={user}
+          className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
+        >
+          <button
+            onClick={() => {
+              requestUserSwitch(user);
+              closeUserMenus();
+            }}
+            className={`flex min-w-0 flex-1 items-center gap-2 text-left text-sm transition-colors duration-200 ${
+              currentUser === user
+                ? "text-[#c8a55e]"
+                : "text-[#8a8a8a] hover:text-[#f5f5f5]"
+            }`}
+          >
+            <div
+              className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[10px] font-semibold"
+              style={
+                currentUser === user
+                  ? {
+                      background:
+                        "linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)",
+                      color: "#0a0a0a",
+                    }
+                  : { backgroundColor: "#2a2a2a", color: "#8a8a8a" }
+              }
+            >
+              {getInitials(displayNameFor(user))}
+            </div>
+            <span className="min-w-0 flex-1 truncate">
+              {displayNameFor(user)}
+            </span>
+            {currentUser !== user && (
+              <span
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#666666]"
+                title="Mot de passe requis pour accéder à ce compte"
+              >
+                <Lock className="h-3.5 w-3.5 text-[#8a8a8a]" />
+              </span>
+            )}
+          </button>
+          {currentUser === user && (
+            <div className="ml-1 flex shrink-0 items-center gap-0.5">
+              <Link
+                to={`/settings/${user}`}
+                onClick={closeUserMenus}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#555555] hover:bg-[rgba(255,255,255,0.06)] hover:text-[#f5f5f5] transition-colors duration-200"
+                title={`Paramètres de mon profil (${user})`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </Link>
+              {availableUsers.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteUser(user)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#555555] hover:bg-red-500/10 hover:text-[#ef4444] transition-colors duration-200"
+                  title={`Supprimer mon profil (${user})`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {/* Option Verrouiller la session */}
+      <div className="border-t border-[rgba(255,255,255,0.06)] pt-1">
+        <button
+          onClick={() => {
+            lockUser(currentUser);
+            closeUserMenus();
+          }}
+          className="flex items-center w-full px-3 py-2 text-sm text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
+        >
+          <Lock className="h-3.5 w-3.5 mr-2 text-[#c8a55e]" />
+          Verrouiller la session
+        </button>
+      </div>
+    </div>
+  );
+
   const sidebarContent = (
     <>
       {/* Logo */}
@@ -186,7 +302,6 @@ const Sidebar: React.FC = () => {
               <div className="flex items-center gap-0.5">
                 <Link
                   to={item.path}
-                  onClick={() => setIsMobileOpen(false)}
                   className={`sidebar-link flex-1 min-w-0 ${isActive ? "active" : ""}`}
                 >
                   {hasLogo ? (
@@ -257,7 +372,6 @@ const Sidebar: React.FC = () => {
                         />
                         <Link
                           to={child.path}
-                          onClick={() => setIsMobileOpen(false)}
                           className={`flex items-center py-2 pl-[21px] pr-4 rounded-lg text-sm font-medium transition-all duration-200 ${
                             isChildActive
                               ? "text-[#c8a55e]"
@@ -277,7 +391,7 @@ const Sidebar: React.FC = () => {
       </nav>
 
       {/* Notifications d'invitation au foyer Budget & Stratégie */}
-      <BudgetHouseholdInvitations />
+      {!isMobileViewport && <BudgetHouseholdInvitations />}
 
       {/* Bottom section: User selector */}
       <div className="mt-auto border-t border-[rgba(255,255,255,0.06)]">
@@ -285,7 +399,10 @@ const Sidebar: React.FC = () => {
         <div className="px-4 py-4">
           <div className="relative" ref={userMenuRef}>
             <button
-              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              onClick={() => {
+                setIsMobileUserMenuOpen(false);
+                setIsUserMenuOpen(!isUserMenuOpen);
+              }}
               className="flex items-center gap-3 w-full px-2 py-2.5 rounded-lg hover:bg-[rgba(255,255,255,0.04)] transition-all duration-200"
             >
               <div
@@ -305,86 +422,7 @@ const Sidebar: React.FC = () => {
 
             {isUserMenuOpen && (
               <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl shadow-2xl border border-[rgba(255,255,255,0.08)] overflow-hidden bg-[#161616]">
-                <div className="py-1">
-                  {availableUsers.map((user) => (
-                    <div
-                      key={user}
-                      className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
-                    >
-                      <button
-                        onClick={() => {
-                          requestUserSwitch(user);
-                          setIsUserMenuOpen(false);
-                        }}
-                        className={`flex min-w-0 flex-1 items-center gap-2 text-left text-sm transition-colors duration-200 ${
-                          currentUser === user
-                            ? "text-[#c8a55e]"
-                            : "text-[#8a8a8a] hover:text-[#f5f5f5]"
-                        }`}
-                      >
-                        <div
-                          className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[10px] font-semibold"
-                          style={
-                            currentUser === user
-                              ? { background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }
-                              : { backgroundColor: '#2a2a2a', color: '#8a8a8a' }
-                          }
-                        >
-                          {getInitials(displayNameFor(user))}
-                        </div>
-                        <span className="min-w-0 flex-1 truncate">{displayNameFor(user)}</span>
-                        {currentUser !== user && (
-                          <span
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#666666]"
-                            title="Mot de passe requis pour accéder à ce compte"
-                          >
-                            <Lock className="h-3.5 w-3.5 text-[#8a8a8a]" />
-                          </span>
-                        )}
-                      </button>
-                      {currentUser === user && (
-                        <div className="ml-1 flex shrink-0 items-center gap-0.5">
-                          <Link
-                            to={`/settings/${user}`}
-                            onClick={() => {
-                              setIsUserMenuOpen(false);
-                              setIsMobileOpen(false);
-                            }}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#555555] hover:bg-[rgba(255,255,255,0.06)] hover:text-[#f5f5f5] transition-colors duration-200"
-                            title={`Paramètres de mon profil (${user})`}
-                          >
-                            <Settings className="h-3.5 w-3.5" />
-                          </Link>
-                          {availableUsers.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUser(user)}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#555555] hover:bg-red-500/10 hover:text-[#ef4444] transition-colors duration-200"
-                              title={`Supprimer mon profil (${user})`}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                  {/* Option Verrouiller la session */}
-                  <div className="border-t border-[rgba(255,255,255,0.06)] pt-1">
-                    <button
-                      onClick={() => {
-                        lockUser(currentUser);
-                        setIsUserMenuOpen(false);
-                      }}
-                      className="flex items-center w-full px-3 py-2 text-sm text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-[rgba(255,255,255,0.04)] transition-colors duration-200"
-                    >
-                      <Lock className="h-3.5 w-3.5 mr-2 text-[#c8a55e]" />
-                      Verrouiller la session
-                    </button>
-                  </div>
-
-                </div>
+                {userMenuList}
               </div>
             )}
           </div>
@@ -395,26 +433,79 @@ const Sidebar: React.FC = () => {
 
   return (
     <>
-      {/* Mobile hamburger */}
-      <button
-        className="md:hidden fixed top-4 left-4 z-50 p-2 rounded-lg bg-[#111111] border border-[rgba(255,255,255,0.08)]"
-        onClick={() => setIsMobileOpen(!isMobileOpen)}
+      {/* Sidebar (ordinateur) */}
+      <aside className="sidebar">{sidebarContent}</aside>
+
+      {/* Dock de navigation (mobile) */}
+      <div
+        ref={mobileUserMenuRef}
+        className="mobile-dock md:hidden fixed inset-x-0 z-40"
       >
-        <Menu className="w-5 h-5 text-[#f5f5f5]" />
-      </button>
-
-      {/* Mobile overlay */}
-      {isMobileOpen && (
-        <div
-          className="md:hidden fixed inset-0 bg-black/60 z-40 backdrop-blur-sm"
-          onClick={() => setIsMobileOpen(false)}
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside className={`sidebar ${isMobileOpen ? "open" : ""}`}>
-        {sidebarContent}
-      </aside>
+        {isMobileViewport && <BudgetHouseholdInvitations />}
+        {isMobileUserMenuOpen && (
+          <div className="mx-3 mb-2 overflow-hidden rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#161616] shadow-2xl">
+            {userMenuList}
+          </div>
+        )}
+        <nav
+          aria-label="Navigation mobile"
+          className="mobile-dock-nav mx-3 flex items-stretch"
+        >
+          {navItems.map((item) => {
+            const isActive = isDockItemActive(item);
+            const Icon = item.icon;
+            const hasLogo = Boolean(item.logoSrc);
+            return (
+              <Link
+                key={item.name}
+                to={item.path}
+                onClick={closeUserMenus}
+                aria-current={isActive ? "page" : undefined}
+                className={`mobile-dock-link flex flex-auto min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
+                  isActive
+                    ? "text-[#c8a55e]"
+                    : "text-[#8a8a8a] active:text-[#f5f5f5]"
+                }`}
+              >
+                {hasLogo ? (
+                  <img
+                    src={isActive ? item.logoActiveSrc : item.logoSrc}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="h-5 w-5 flex-shrink-0 select-none object-contain"
+                  />
+                ) : Icon ? (
+                  <Icon className="h-5 w-5 flex-shrink-0" />
+                ) : null}
+                <span className="max-w-full truncate">{item.name}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              setIsUserMenuOpen(false);
+              setIsMobileUserMenuOpen((open) => !open);
+            }}
+            aria-label={`Profil de ${activeDisplayName || currentUser}`}
+            aria-expanded={isMobileUserMenuOpen}
+            className={`mobile-dock-link flex flex-auto min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
+              isMobileUserMenuOpen
+                ? "text-[#f5f5f5]"
+                : "text-[#8a8a8a] active:text-[#f5f5f5]"
+            }`}
+          >
+            <span
+              className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold"
+              style={{ background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }}
+            >
+              {getInitials(activeDisplayName || currentUser)}
+            </span>
+            <span className="max-w-full truncate">Profil</span>
+          </button>
+        </nav>
+      </div>
     </>
   );
 };
