@@ -35,6 +35,13 @@ test.describe("Responsive et résilience", () => {
     const profileButton = dock.getByRole("button", { name: /Profil de/ });
     await profileButton.click();
     await expect(page.getByText("Verrouiller la session")).toBeVisible();
+    const profileMenu = page.getByTestId("mobile-profile-menu");
+    const profileMenuBox = await profileMenu.boundingBox();
+    expect(profileMenuBox).not.toBeNull();
+    expect(profileMenuBox!.x).toBeGreaterThan(0);
+    // Le menu du profil prend seulement la largeur nécessaire, pas celle du dock.
+    expect(profileMenuBox!.width).toBeLessThan(dockBox!.width - 20);
+    expect(profileMenuBox!.x + profileMenuBox!.width).toBeLessThanOrEqual(390);
     await page.keyboard.press("Escape");
     await expect(page.getByText("Verrouiller la session")).toHaveCount(0);
 

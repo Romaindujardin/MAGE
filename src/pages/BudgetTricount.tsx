@@ -881,7 +881,11 @@ const BudgetTricount: React.FC = () => {
     <div className="space-y-6">
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#0a0a0a] text-white dark:bg-[#111111] dark:text-[#f5f5f5] px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium animate-fade-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mobile-toast fixed left-4 right-4 z-50 flex items-center justify-center gap-2 rounded-xl bg-[#0a0a0a] px-4 py-2.5 text-center text-sm font-medium text-white shadow-xl animate-fade-in dark:bg-[#111111] dark:text-[#f5f5f5] sm:left-auto sm:right-6 sm:max-w-md sm:justify-start sm:text-left"
+        >
           <CheckCircle2
             size={16}
             className="text-emerald-400 dark:text-emerald-600"

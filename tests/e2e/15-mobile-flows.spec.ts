@@ -53,6 +53,69 @@ const seedRecentExpenses = async (
   }
 };
 
+const mainRoutes = (page: Page, username: string) => [
+  {
+    path: "/",
+    ready: page.getByText("Patrimoine net", { exact: true }).first(),
+  },
+  {
+    path: "/patrimoine",
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: "Patrimoine",
+      exact: true,
+    }),
+  },
+  {
+    path: "/market",
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: "Marché",
+      exact: true,
+    }),
+  },
+  {
+    path: "/budget",
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: "Budget",
+      exact: true,
+    }),
+  },
+  {
+    path: "/savings",
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: "Épargne & Placements Réels",
+      exact: true,
+    }),
+  },
+  {
+    path: "/strategy",
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: "Stratégie d'Épargne",
+      exact: true,
+    }),
+  },
+  {
+    path: "/ai-analysis",
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: "Conseiller IA",
+      exact: true,
+    }),
+  },
+  {
+    path: `/settings/${username}`,
+    ready: page.getByRole("heading", {
+      level: 1,
+      name: `Paramètres de ${username}`,
+      exact: true,
+    }),
+  },
+];
+
 test.describe("Parcours mobile", () => {
   test("ajouter une dépense fixe depuis le budget", async ({ browser }) => {
     const { context, page } = await openAuthenticatedApp(browser, {
@@ -80,6 +143,20 @@ test.describe("Parcours mobile", () => {
     await dialog.getByRole("button", { name: "Ajouter la dépense" }).click();
 
     await expect(dialog).toHaveCount(0);
+    // Le toast reste dans l'écran et au-dessus du dock mobile.
+    const toast = page
+      .getByRole("status")
+      .filter({ hasText: /Dépense ajoutée avec succès/ });
+    await expect(toast).toBeVisible();
+    const toastBox = await toast.boundingBox();
+    const dockBox = await dock.boundingBox();
+    expect(toastBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    expect(toastBox!.x).toBeGreaterThanOrEqual(0);
+    expect(toastBox!.x + toastBox!.width).toBeLessThanOrEqual(
+      MOBILE_VIEWPORT.width,
+    );
+    expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(dockBox!.y);
     await expect(page.getByText("Courses Mobile", { exact: true })).toBeVisible();
     await expect(page.getByText(/45,50\s*€/).first()).toBeVisible();
     await context.close();
@@ -172,8 +249,12 @@ test.describe("Parcours mobile", () => {
         name: "Épargne & Placements Réels",
       }),
     ).toBeVisible();
+    // Le bouton de la page Épargne est remplacé par la flèche du dock.
+    await expect(
+      page.getByRole("button", { name: "Voir la stratégie", exact: true }),
+    ).toHaveCount(0);
     await page
-      .getByRole("button", { name: "Voir la stratégie", exact: true })
+      .getByRole("link", { name: "Ouvrir la Stratégie", exact: true })
       .click();
     await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
     await expect(
@@ -317,23 +398,27 @@ test.describe("Parcours mobile", () => {
     await expect(
       page.getByText(/Détail des Poches d'Épargne \(\d+\)/),
     ).toBeVisible();
-    const strategyButton = page.getByRole("button", {
-      name: "Voir la stratégie",
-      exact: true,
-    });
-    await expect(strategyButton).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Voir la stratégie", exact: true }),
+    ).toHaveCount(0);
     await expect
       .poll(() => horizontalOverflow(page))
       .toBeLessThanOrEqual(1);
-    const strategyButtonBox = await strategyButton.boundingBox();
-    expect(strategyButtonBox).not.toBeNull();
-    expect(strategyButtonBox!.x).toBeGreaterThanOrEqual(0);
-    expect(strategyButtonBox!.x + strategyButtonBox!.width).toBeLessThanOrEqual(
+    const dock = page.getByRole("navigation", { name: "Navigation mobile" });
+    const strategyArrow = dock.getByRole("link", {
+      name: "Ouvrir la Stratégie",
+      exact: true,
+    });
+    await expect(strategyArrow).toBeVisible();
+    const strategyArrowBox = await strategyArrow.boundingBox();
+    expect(strategyArrowBox).not.toBeNull();
+    expect(strategyArrowBox!.x).toBeGreaterThanOrEqual(0);
+    expect(strategyArrowBox!.x + strategyArrowBox!.width).toBeLessThanOrEqual(
       NARROW_VIEWPORT.width,
     );
 
-    // Le bouton ouvre la Stratégie, dont les onglets et le sélecteur sont chargés.
-    await strategyButton.click();
+    // La flèche du dock ouvre la Stratégie, dont les onglets et le sélecteur sont chargés.
+    await strategyArrow.click();
     await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
@@ -378,68 +463,35 @@ test.describe("Parcours mobile", () => {
       balance: 1200.5,
     });
 
-    const routes = [
-      {
-        path: "/",
-        ready: page.getByText("Patrimoine net", { exact: true }).first(),
-      },
-      {
-        path: "/patrimoine",
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: "Patrimoine",
-          exact: true,
-        }),
-      },
-      {
-        path: "/market",
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: "Marché",
-          exact: true,
-        }),
-      },
-      {
-        path: "/budget",
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: "Budget",
-          exact: true,
-        }),
-      },
-      {
-        path: "/savings",
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: "Épargne & Placements Réels",
-          exact: true,
-        }),
-      },
-      {
-        path: "/strategy",
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: "Stratégie d'Épargne",
-          exact: true,
-        }),
-      },
-      {
-        path: "/ai-analysis",
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: "Conseiller IA",
-          exact: true,
-        }),
-      },
-      {
-        path: `/settings/${profile.username}`,
-        ready: page.getByRole("heading", {
-          level: 1,
-          name: `Paramètres de ${profile.username}`,
-          exact: true,
-        }),
-      },
-    ];
+    const routes = mainRoutes(page, profile.username);
+
+    for (const { path, ready } of routes) {
+      await page.goto(path);
+      await expect(ready).toBeVisible();
+      await expect
+        .poll(() => horizontalOverflow(page), {
+          message: `débordement horizontal sur ${path}`,
+        })
+        .toBeLessThanOrEqual(1);
+    }
+    await context.close();
+  });
+
+  test("aucune page mobile principale ne déborde horizontalement à 390 px", async ({
+    browser,
+  }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, {
+      prefix: "mobileall390",
+      viewport: MOBILE_VIEWPORT,
+    });
+    await seedRecentExpenses(context.request, profile.username);
+    await createAccountViaApi(context, {
+      name: "Compte 390",
+      type: "CHECKING",
+      balance: 1200.5,
+    });
+
+    const routes = mainRoutes(page, profile.username);
 
     for (const { path, ready } of routes) {
       await page.goto(path);

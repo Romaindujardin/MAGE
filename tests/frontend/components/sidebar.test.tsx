@@ -112,8 +112,15 @@ describe("Sidebar", () => {
       expect(within(dock).getByRole("link", { name })).toBeInTheDocument();
     }
     const budgetLink = within(dock).getByRole("link", { name: "Budget" });
-    expect(budgetLink).toHaveAttribute("aria-current", "page");
+    expect(budgetLink).not.toHaveAttribute("aria-current");
     expect(budgetLink).toHaveClass("text-[#c8a55e]");
+    const strategyArrow = within(dock).getByRole("link", {
+      name: "Ouvrir la Stratégie",
+    });
+    expect(strategyArrow).toHaveAttribute("href", "/strategy");
+    expect(strategyArrow).toHaveAttribute("aria-current", "page");
+    expect(strategyArrow).toHaveClass("w-7", "items-center", "justify-center");
+    expect(strategyArrow).toHaveClass("text-[#c8a55e]");
     expect(
       within(dock).getByRole("link", { name: "Synthèse" }),
     ).not.toHaveAttribute("aria-current");
@@ -135,6 +142,9 @@ describe("Sidebar", () => {
     expect(profileButton).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Sophie")).toBeInTheDocument();
     expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
+    const mobileProfileMenu = screen.getByTestId("mobile-profile-menu");
+    expect(mobileProfileMenu.parentElement).toHaveClass("justify-end");
+    expect(mobileProfileMenu).toHaveClass("w-fit", "max-w-full");
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByText("Verrouiller la session")).toBeNull();

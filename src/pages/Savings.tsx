@@ -1,12 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  Search,
-  ChevronRight,
-  Clock,
-  Users,
-  Sliders,
-} from "lucide-react";
+import { Search, ChevronRight, Clock, Users } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -88,7 +81,6 @@ interface PocketStats {
 
 export const Savings: React.FC = () => {
   const { currentUser, availableUsers } = useUser();
-  const navigate = useNavigate();
   useCurrency();
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -616,16 +608,6 @@ export const Savings: React.FC = () => {
             </p>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => navigate("/strategy")}
-          title="Ouvrir la stratégie d'épargne"
-          className="md:hidden inline-flex items-center justify-center gap-1.5 self-start px-3 py-1.5 text-xs font-semibold rounded-xl border border-[rgba(255,255,255,0.06)] bg-[#111111] text-[#f5f5f5] hover:bg-[rgba(255,255,255,0.04)] transition shadow-xs"
-        >
-          <Sliders size={13} className="text-[#c8a55e]" />
-          Voir la stratégie
-        </button>
       </div>
 
       {/* 2. Cartes KPIs & Synthèse Globale */}

@@ -15,6 +15,17 @@
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 }
 
+/* Toast mobile : placé au-dessus du dock pour ne pas masquer la navigation */
+.mobile-toast {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .mobile-toast {
+    bottom: 1.5rem;
+  }
+}
+
 .mobile-dock-nav {
   background-color: rgba(14, 14, 14, 0.82);
   backdrop-filter: blur(14px);

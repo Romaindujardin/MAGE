@@ -4,6 +4,7 @@ import {
   LayoutGrid,
   PiggyBank,
   ChevronDown,
+  ChevronRight,
   X,
   Settings,
   Building2,
@@ -443,8 +444,13 @@ const Sidebar: React.FC = () => {
       >
         {isMobileViewport && <BudgetHouseholdInvitations />}
         {isMobileUserMenuOpen && (
-          <div className="mx-3 mb-2 overflow-hidden rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#161616] shadow-2xl">
-            {userMenuList}
+          <div className="mb-2 flex justify-end px-3">
+            <div
+              data-testid="mobile-profile-menu"
+              className="w-fit max-w-full overflow-hidden rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#161616] shadow-2xl"
+            >
+              {userMenuList}
+            </div>
           </div>
         )}
         <nav
@@ -455,31 +461,53 @@ const Sidebar: React.FC = () => {
             const isActive = isDockItemActive(item);
             const Icon = item.icon;
             const hasLogo = Boolean(item.logoSrc);
+            const child = item.children?.[0];
             return (
-              <Link
-                key={item.name}
-                to={item.path}
-                onClick={closeUserMenus}
-                aria-current={isActive ? "page" : undefined}
-                className={`mobile-dock-link flex flex-auto min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
-                  isActive
-                    ? "text-[#c8a55e]"
-                    : "text-[#8a8a8a] active:text-[#f5f5f5]"
-                }`}
-              >
-                {hasLogo ? (
-                  <img
-                    src={isActive ? item.logoActiveSrc : item.logoSrc}
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    className="h-5 w-5 flex-shrink-0 select-none object-contain"
-                  />
-                ) : Icon ? (
-                  <Icon className="h-5 w-5 flex-shrink-0" />
-                ) : null}
-                <span className="max-w-full truncate">{item.name}</span>
-              </Link>
+              <React.Fragment key={item.name}>
+                <Link
+                  to={item.path}
+                  onClick={closeUserMenus}
+                  aria-current={
+                    location.pathname === item.path ? "page" : undefined
+                  }
+                  className={`mobile-dock-link flex flex-1 basis-0 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
+                    isActive
+                      ? "text-[#c8a55e]"
+                      : "text-[#8a8a8a] active:text-[#f5f5f5]"
+                  }`}
+                >
+                  {hasLogo ? (
+                    <img
+                      src={isActive ? item.logoActiveSrc : item.logoSrc}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-5 w-5 flex-shrink-0 select-none object-contain"
+                    />
+                  ) : Icon ? (
+                    <Icon className="h-5 w-5 flex-shrink-0" />
+                  ) : null}
+                  <span className="max-w-full truncate">{item.name}</span>
+                </Link>
+                {child && (
+                  <Link
+                    to={child.path}
+                    onClick={closeUserMenus}
+                    aria-label={`Ouvrir la ${child.name}`}
+                    aria-current={
+                      location.pathname === child.path ? "page" : undefined
+                    }
+                    title={child.name}
+                    className={`mobile-dock-link flex w-7 shrink-0 items-center justify-center border-l border-[rgba(255,255,255,0.08)] transition-colors ${
+                      location.pathname === child.path
+                        ? "text-[#c8a55e]"
+                        : "text-[#8a8a8a] active:text-[#f5f5f5]"
+                    }`}
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Link>
+                )}
+              </React.Fragment>
             );
           })}
           <button
@@ -490,7 +518,7 @@ const Sidebar: React.FC = () => {
             }}
             aria-label={`Profil de ${activeDisplayName || currentUser}`}
             aria-expanded={isMobileUserMenuOpen}
-            className={`mobile-dock-link flex flex-auto min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
+            className={`mobile-dock-link flex flex-1 basis-0 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
               isMobileUserMenuOpen
                 ? "text-[#f5f5f5]"
                 : "text-[#8a8a8a] active:text-[#f5f5f5]"

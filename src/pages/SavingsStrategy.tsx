@@ -1484,7 +1484,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {showSavedToast && (
-            <span className="text-xs flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1.5 rounded-xl animate-fade-in shadow-sm">
+            <span
+              role="status"
+              aria-live="polite"
+              className="text-xs flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1.5 rounded-xl animate-fade-in shadow-sm"
+            >
               <CheckCircle2 size={14} /> Plan sauvegardé !
             </span>
           )}
@@ -1751,7 +1755,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
 
       {/* KPI Cards adaptées au membre sélectionné */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="card p-5 flex flex-col justify-between">
+        <div className="card p-5 flex flex-col items-center justify-center text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1759,7 +1763,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                 : `Revenu Mensuel${kpiMemberLabel}`
               : "Revenus Mensuels"}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 w-full">
             <p className="text-2xl font-bold text-[#f5f5f5]">
               {formatEur(kpiIncome)}
             </p>
@@ -1771,7 +1775,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
         </div>
 
-        <div className="card p-5 flex flex-col justify-between">
+        <div className="card p-5 flex flex-col items-center justify-center text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1779,7 +1783,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                 : `Total Payé${kpiMemberLabel}`
               : "Total Alloué"}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 w-full">
             <p className="text-2xl font-bold text-[#f5f5f5]">
               {formatEur(kpiAllocated)}
             </p>
@@ -1808,7 +1812,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
         </div>
 
-        <div className="card p-5 flex flex-col justify-between">
+        <div className="card p-5 flex flex-col items-center justify-center text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1816,7 +1820,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                 : `Reste à vivre${kpiMemberLabel}`
               : "Reste à vivre"}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 w-full">
             <p
               className={`text-2xl font-bold ${
                 kpiRemaining >= -0.005
@@ -1834,7 +1838,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
         </div>
 
-        <div className="card p-5 flex flex-col justify-between">
+        <div className="card p-5 flex flex-col items-center justify-center text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1842,7 +1846,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                 : `Taux d'Épargne${kpiMemberLabel}`
               : "Taux d'Épargne Personnel"}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 w-full">
             <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">
               {kpiSavingsRate.toFixed(1)}%
             </p>

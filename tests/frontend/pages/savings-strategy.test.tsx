@@ -285,10 +285,15 @@ describe("page SavingsStrategy", () => {
     expect(
       screen.getByText(/Personnalisée pour\s+Décembre 2026/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Revenus Mensuels (Foyer)")).toBeInTheDocument();
-    expect(screen.getByText("Total Alloué (Foyer)")).toBeInTheDocument();
-    expect(screen.getByText("Reste à vivre (Foyer)")).toBeInTheDocument();
-    expect(screen.getByText("Taux d'Épargne Global")).toBeInTheDocument();
+    for (const label of [
+      "Revenus Mensuels (Foyer)",
+      "Total Alloué (Foyer)",
+      "Reste à vivre (Foyer)",
+      "Taux d'Épargne Global",
+    ]) {
+      const card = screen.getByText(label).closest(".card");
+      expect(card).toHaveClass("items-center", "justify-center", "text-center");
+    }
     expect(screen.getByText("Sources de Revenus")).toBeInTheDocument();
     expect(screen.getByText("Salaire Romain")).toBeInTheDocument();
     expect(screen.getByText("Salaire Sophie")).toBeInTheDocument();
