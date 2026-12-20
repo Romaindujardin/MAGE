@@ -69,36 +69,42 @@ describe("Sidebar", () => {
   });
 
   it("déplie et replie le sous-menu Budget", () => {
-    renderSidebar("/");
+    const { container } = renderSidebar("/");
+    const aside = container.querySelector("aside")!;
     const toggle = screen.getByRole("button", {
       name: "Afficher la sous-page Stratégie",
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: "Stratégie" })).toBeNull();
+    expect(within(aside).queryByRole("link", { name: "Stratégie" })).toBeNull();
 
     fireEvent.click(toggle);
     expect(
       screen.getByRole("button", { name: "Masquer la sous-page Stratégie" }),
     ).toHaveAttribute("aria-expanded", "true");
-    const strategyLink = screen.getByRole("link", { name: "Stratégie" });
+    const strategyLink = within(aside).getByRole("link", {
+      name: "Stratégie",
+    });
     expect(strategyLink).toHaveAttribute("href", "/strategy");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Masquer la sous-page Stratégie" }),
     );
-    expect(screen.queryByRole("link", { name: "Stratégie" })).toBeNull();
+    expect(within(aside).queryByRole("link", { name: "Stratégie" })).toBeNull();
   });
 
   it("ouvre automatiquement le sous-menu sur la route Stratégie", () => {
-    renderSidebar("/strategy");
-    const strategyLink = screen.getByRole("link", { name: "Stratégie" });
+    const { container } = renderSidebar("/strategy");
+    const aside = container.querySelector("aside")!;
+    const strategyLink = within(aside).getByRole("link", {
+      name: "Stratégie",
+    });
     expect(strategyLink).toHaveClass("text-[#c8a55e]");
     expect(
       screen.getByRole("button", { name: "Masquer la sous-page Stratégie" }),
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("affiche le dock mobile avec les icônes et le lien actif", () => {
+  it("affiche le dock mobile en icônes seules avec l'entrée Stratégie active", () => {
     const { container } = renderSidebar("/strategy");
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
     for (const name of [
@@ -106,21 +112,34 @@ describe("Sidebar", () => {
       "Patrimoine",
       "Marché",
       "Budget",
+      "Stratégie",
       "Épargne",
       "Mage",
     ]) {
-      expect(within(dock).getByRole("link", { name })).toBeInTheDocument();
+      const link = within(dock).getByRole("link", { name });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute("aria-label", name);
+      expect(link).not.toHaveClass("truncate");
+      expect(within(dock).queryByText(name)).toBeNull();
     }
+    expect(within(dock).getAllByRole("link")).toHaveLength(7);
+    const strategyLink = within(dock).getByRole("link", {
+      name: "Stratégie",
+    });
+    expect(strategyLink).toHaveAttribute("href", "/strategy");
+    expect(strategyLink).toHaveAttribute("title", "Stratégie");
+    expect(strategyLink).toHaveAttribute("aria-current", "page");
+    expect(strategyLink).toHaveClass("text-[#c8a55e]");
+    expect(strategyLink.querySelectorAll("svg")).toHaveLength(1);
+    expect(
+      strategyLink.querySelector(".mobile-dock-indicator"),
+    ).toHaveClass("bg-[#c8a55e]");
     const budgetLink = within(dock).getByRole("link", { name: "Budget" });
     expect(budgetLink).not.toHaveAttribute("aria-current");
-    expect(budgetLink).toHaveClass("text-[#c8a55e]");
-    const strategyArrow = within(dock).getByRole("link", {
-      name: "Ouvrir la Stratégie",
-    });
-    expect(strategyArrow).toHaveAttribute("href", "/strategy");
-    expect(strategyArrow).toHaveAttribute("aria-current", "page");
-    expect(strategyArrow).toHaveClass("w-7", "items-center", "justify-center");
-    expect(strategyArrow).toHaveClass("text-[#c8a55e]");
+    expect(budgetLink).not.toHaveClass("text-[#c8a55e]");
+    expect(
+      budgetLink.querySelector(".mobile-dock-indicator"),
+    ).toHaveClass("bg-transparent");
     expect(
       within(dock).getByRole("link", { name: "Synthèse" }),
     ).not.toHaveAttribute("aria-current");
@@ -130,6 +149,28 @@ describe("Sidebar", () => {
     expect(container.querySelector("div.fixed.inset-0")).toBeNull();
   });
 
+  it("n'affiche l'icône Stratégie que dans le dock mobile", () => {
+    const { container } = renderSidebar("/strategy");
+    const aside = container.querySelector("aside")!;
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    // Le sous-menu desktop reste un lien texte, sans l'icône Target du dock.
+    const desktopStrategyLink = within(aside).getByRole("link", {
+      name: "Stratégie",
+    });
+    expect(desktopStrategyLink.querySelector("svg")).toBeNull();
+    expect(aside.querySelector(".lucide-target")).toBeNull();
+    const strategyLink = within(dock).getByRole("link", {
+      name: "Stratégie",
+    });
+    expect(strategyLink).toHaveAttribute("href", "/strategy");
+    expect(strategyLink.querySelectorAll("svg")).toHaveLength(1);
+    expect(strategyLink.querySelector(".lucide-target")).not.toBeNull();
+    expect(strategyLink).toHaveAttribute("aria-current", "page");
+    expect(
+      strategyLink.querySelector(".mobile-dock-indicator"),
+    ).toHaveClass("bg-[#c8a55e]");
+  });
+
   it("ouvre le menu du profil depuis le dock et le ferme avec Échap", () => {
     renderSidebar("/");
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
@@ -137,9 +178,17 @@ describe("Sidebar", () => {
       name: "Profil de Romain",
     });
     expect(profileButton).toHaveAttribute("aria-expanded", "false");
+    expect(profileButton).not.toHaveTextContent("Profil");
+    expect(
+      profileButton.querySelector(".mobile-dock-indicator"),
+    ).toHaveClass("bg-transparent");
 
     fireEvent.click(profileButton);
     expect(profileButton).toHaveAttribute("aria-expanded", "true");
+    expect(profileButton).toHaveClass("text-[#c8a55e]");
+    expect(
+      profileButton.querySelector(".mobile-dock-indicator"),
+    ).toHaveClass("bg-[#c8a55e]");
     expect(screen.getByText("Sophie")).toBeInTheDocument();
     expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
     const mobileProfileMenu = screen.getByTestId("mobile-profile-menu");

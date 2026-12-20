@@ -31,6 +31,61 @@ test.describe("Responsive et résilience", () => {
     expect(dockAlpha).toBeGreaterThan(0.5);
     expect(dockAlpha).toBeLessThan(1);
 
+    // Le dock n'affiche que des icônes, sans nom sous les icônes.
+    await expect(dock.getByText("Synthèse", { exact: true })).toHaveCount(0);
+    await expect(dock.getByText("Stratégie", { exact: true })).toHaveCount(0);
+    await expect(dock.getByText("Profil", { exact: true })).toHaveCount(0);
+    const dockLinks = dock.getByRole("link");
+    await expect(dockLinks).toHaveCount(7);
+    const syntheseLink = dock.getByRole("link", {
+      name: "Synthèse",
+      exact: true,
+    });
+    const strategyLink = dock.getByRole("link", {
+      name: "Stratégie",
+      exact: true,
+    });
+    await expect(strategyLink).toBeVisible();
+    await expect(strategyLink).toHaveAttribute("href", "/strategy");
+    await expect(
+      syntheseLink.locator(".mobile-dock-indicator"),
+    ).toHaveCSS("background-color", "rgb(200, 165, 94)");
+    await expect(
+      strategyLink.locator(".mobile-dock-indicator"),
+    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const dockEntryBoxes = await dockLinks.evaluateAll((els) =>
+      els.map((el) => {
+        const rect = el.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      }),
+    );
+    for (const entryBox of dockEntryBoxes) {
+      expect(entryBox.width).toBeGreaterThanOrEqual(40);
+      expect(entryBox.height).toBeGreaterThanOrEqual(40);
+    }
+    // L'icône est centrée dans le bouton, sans compter le trait doré.
+    const iconCenterOffsets = await dock
+      .locator("a, button")
+      .evaluateAll((els) =>
+        els.map((el) => {
+          const entry = el.getBoundingClientRect();
+          const icon = el.querySelector(
+            "svg, img, span:not(.mobile-dock-indicator)",
+          );
+          if (!icon) return null;
+          const iconBox = icon.getBoundingClientRect();
+          return Math.abs(
+            iconBox.top +
+              iconBox.height / 2 -
+              (entry.top + entry.height / 2),
+          );
+        }),
+      );
+    for (const offset of iconCenterOffsets) {
+      expect(offset).not.toBeNull();
+      expect(offset!).toBeLessThanOrEqual(1);
+    }
+
     // Le bouton Profil ouvre le menu du compte au-dessus du dock.
     const profileButton = dock.getByRole("button", { name: /Profil de/ });
     await profileButton.click();
@@ -50,6 +105,12 @@ test.describe("Responsive et résilience", () => {
     await expect(page).toHaveURL(/\/patrimoine$/);
     await expect(page.getByRole("heading", { level: 1, name: "Patrimoine", exact: true })).toBeVisible();
     await expect(patrimoineLink).toHaveAttribute("aria-current", "page");
+    await expect(
+      patrimoineLink.locator(".mobile-dock-indicator"),
+    ).toHaveCSS("background-color", "rgb(200, 165, 94)");
+    await expect(
+      syntheseLink.locator(".mobile-dock-indicator"),
+    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
     // Le contenu reste lisible sans débordement horizontal du document.
     const overflow = await page.evaluate(

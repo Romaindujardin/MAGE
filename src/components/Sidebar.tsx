@@ -4,12 +4,12 @@ import {
   LayoutGrid,
   PiggyBank,
   ChevronDown,
-  ChevronRight,
   X,
   Settings,
   Building2,
   Receipt,
   TrendingUp,
+  Target,
   Lock,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
@@ -65,6 +65,22 @@ const navItems: NavItem[] = [
     logoActiveSrc: "/mage-chapeau.svg",
   },
 ];
+
+// Le dock mobile affiche directement la sous-page Stratégie avec sa propre icône.
+const dockNavItems: NavItem[] = navItems.flatMap((item) => {
+  const child = item.children?.[0];
+  if (!child) return [item];
+  return [item, { name: child.name, path: child.path, icon: Target }];
+});
+
+const DockIndicator: React.FC<{ active: boolean }> = ({ active }) => (
+  <span
+    aria-hidden="true"
+    className={`mobile-dock-indicator absolute bottom-1 left-1/2 h-0.5 w-4 -translate-x-1/2 rounded-full transition-colors ${
+      active ? "bg-[#c8a55e]" : "bg-transparent"
+    }`}
+  />
+);
 
 const Sidebar: React.FC = () => {
   const location = useLocation();
@@ -190,10 +206,6 @@ const Sidebar: React.FC = () => {
       .toUpperCase()
       .slice(0, 2);
   };
-
-  const isDockItemActive = (item: NavItem) =>
-    location.pathname === item.path ||
-    Boolean(item.children?.some((child) => child.path === location.pathname));
 
   const userMenuList = (
     <div className="py-1">
@@ -457,57 +469,37 @@ const Sidebar: React.FC = () => {
           aria-label="Navigation mobile"
           className="mobile-dock-nav mx-3 flex items-stretch"
         >
-          {navItems.map((item) => {
-            const isActive = isDockItemActive(item);
+          {dockNavItems.map((item) => {
+            const isActive = location.pathname === item.path;
             const Icon = item.icon;
             const hasLogo = Boolean(item.logoSrc);
-            const child = item.children?.[0];
             return (
-              <React.Fragment key={item.name}>
-                <Link
-                  to={item.path}
-                  onClick={closeUserMenus}
-                  aria-current={
-                    location.pathname === item.path ? "page" : undefined
-                  }
-                  className={`mobile-dock-link flex flex-1 basis-0 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
-                    isActive
-                      ? "text-[#c8a55e]"
-                      : "text-[#8a8a8a] active:text-[#f5f5f5]"
-                  }`}
-                >
-                  {hasLogo ? (
-                    <img
-                      src={isActive ? item.logoActiveSrc : item.logoSrc}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                      className="h-5 w-5 flex-shrink-0 select-none object-contain"
-                    />
-                  ) : Icon ? (
-                    <Icon className="h-5 w-5 flex-shrink-0" />
-                  ) : null}
-                  <span className="max-w-full truncate">{item.name}</span>
-                </Link>
-                {child && (
-                  <Link
-                    to={child.path}
-                    onClick={closeUserMenus}
-                    aria-label={`Ouvrir la ${child.name}`}
-                    aria-current={
-                      location.pathname === child.path ? "page" : undefined
-                    }
-                    title={child.name}
-                    className={`mobile-dock-link flex w-7 shrink-0 items-center justify-center border-l border-[rgba(255,255,255,0.08)] transition-colors ${
-                      location.pathname === child.path
-                        ? "text-[#c8a55e]"
-                        : "text-[#8a8a8a] active:text-[#f5f5f5]"
-                    }`}
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Link>
-                )}
-              </React.Fragment>
+              <Link
+                key={item.name}
+                to={item.path}
+                onClick={closeUserMenus}
+                aria-label={item.name}
+                title={item.name}
+                aria-current={isActive ? "page" : undefined}
+                className={`relative flex h-12 flex-1 basis-0 min-w-0 items-center justify-center px-1 font-medium transition-colors ${
+                  isActive
+                    ? "text-[#c8a55e]"
+                    : "text-[#8a8a8a] active:text-[#f5f5f5]"
+                }`}
+              >
+                {hasLogo ? (
+                  <img
+                    src={isActive ? item.logoActiveSrc : item.logoSrc}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="h-5 w-5 flex-shrink-0 select-none object-contain"
+                  />
+                ) : Icon ? (
+                  <Icon className="h-5 w-5 flex-shrink-0" />
+                ) : null}
+                <DockIndicator active={isActive} />
+              </Link>
             );
           })}
           <button
@@ -517,10 +509,11 @@ const Sidebar: React.FC = () => {
               setIsMobileUserMenuOpen((open) => !open);
             }}
             aria-label={`Profil de ${activeDisplayName || currentUser}`}
+            title="Profil"
             aria-expanded={isMobileUserMenuOpen}
-            className={`mobile-dock-link flex flex-1 basis-0 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 font-medium transition-colors ${
+            className={`relative flex h-12 flex-1 basis-0 min-w-0 items-center justify-center px-1 font-medium transition-colors ${
               isMobileUserMenuOpen
-                ? "text-[#f5f5f5]"
+                ? "text-[#c8a55e]"
                 : "text-[#8a8a8a] active:text-[#f5f5f5]"
             }`}
           >
@@ -530,7 +523,7 @@ const Sidebar: React.FC = () => {
             >
               {getInitials(activeDisplayName || currentUser)}
             </span>
-            <span className="max-w-full truncate">Profil</span>
+            <DockIndicator active={isMobileUserMenuOpen} />
           </button>
         </nav>
       </div>

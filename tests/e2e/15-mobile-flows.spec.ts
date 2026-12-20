@@ -249,17 +249,22 @@ test.describe("Parcours mobile", () => {
         name: "Épargne & Placements Réels",
       }),
     ).toBeVisible();
-    // Le bouton de la page Épargne est remplacé par la flèche du dock.
+    // Le bouton de la page Épargne est remplacé par l'icône Stratégie du dock.
     await expect(
       page.getByRole("button", { name: "Voir la stratégie", exact: true }),
     ).toHaveCount(0);
-    await page
-      .getByRole("link", { name: "Ouvrir la Stratégie", exact: true })
-      .click();
+    const dock = page.getByRole("navigation", { name: "Navigation mobile" });
+    const strategyLink = dock.getByRole("link", {
+      name: "Stratégie",
+      exact: true,
+    });
+    await expect(strategyLink).toBeVisible();
+    await strategyLink.click();
     await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
+    await expect(strategyLink).toHaveAttribute("aria-current", "page");
 
     const tabs = page.getByRole("group", { name: "Onglets des mois" });
     await expect(tabs).toBeVisible();
@@ -405,24 +410,72 @@ test.describe("Parcours mobile", () => {
       .poll(() => horizontalOverflow(page))
       .toBeLessThanOrEqual(1);
     const dock = page.getByRole("navigation", { name: "Navigation mobile" });
-    const strategyArrow = dock.getByRole("link", {
-      name: "Ouvrir la Stratégie",
+    // Icônes seules : aucun texte sous les icônes dans le dock.
+    await expect(dock.getByText("Synthèse", { exact: true })).toHaveCount(0);
+    await expect(dock.getByText("Stratégie", { exact: true })).toHaveCount(0);
+    const strategyIcon = dock.getByRole("link", {
+      name: "Stratégie",
       exact: true,
     });
-    await expect(strategyArrow).toBeVisible();
-    const strategyArrowBox = await strategyArrow.boundingBox();
-    expect(strategyArrowBox).not.toBeNull();
-    expect(strategyArrowBox!.x).toBeGreaterThanOrEqual(0);
-    expect(strategyArrowBox!.x + strategyArrowBox!.width).toBeLessThanOrEqual(
+    await expect(strategyIcon).toBeVisible();
+    const strategyIconBox = await strategyIcon.boundingBox();
+    expect(strategyIconBox).not.toBeNull();
+    expect(strategyIconBox!.x).toBeGreaterThanOrEqual(0);
+    expect(strategyIconBox!.x + strategyIconBox!.width).toBeLessThanOrEqual(
       NARROW_VIEWPORT.width,
     );
+    // Les 8 entrées du dock tiennent dans l'écran à 320 px.
+    const dockEntries = await dock.locator("a, button").evaluateAll((els) =>
+      els.map((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          height: rect.height,
+        };
+      }),
+    );
+    expect(dockEntries).toHaveLength(8);
+    for (const entry of dockEntries) {
+      expect(entry.left).toBeGreaterThanOrEqual(0);
+      expect(entry.right).toBeLessThanOrEqual(NARROW_VIEWPORT.width);
+      expect(entry.width).toBeGreaterThanOrEqual(34);
+      expect(entry.height).toBeGreaterThanOrEqual(40);
+    }
+    // L'icône est centrée dans le bouton, sans compter le trait doré.
+    const iconCenterOffsets = await dock
+      .locator("a, button")
+      .evaluateAll((els) =>
+        els.map((el) => {
+          const entry = el.getBoundingClientRect();
+          const icon = el.querySelector(
+            "svg, img, span:not(.mobile-dock-indicator)",
+          );
+          if (!icon) return null;
+          const iconBox = icon.getBoundingClientRect();
+          return Math.abs(
+            iconBox.top +
+              iconBox.height / 2 -
+              (entry.top + entry.height / 2),
+          );
+        }),
+      );
+    for (const offset of iconCenterOffsets) {
+      expect(offset).not.toBeNull();
+      expect(offset!).toBeLessThanOrEqual(1);
+    }
 
-    // La flèche du dock ouvre la Stratégie, dont les onglets et le sélecteur sont chargés.
-    await strategyArrow.click();
+    // L'icône du dock ouvre la Stratégie, dont les onglets et le sélecteur sont chargés.
+    await strategyIcon.click();
     await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
+    await expect(strategyIcon).toHaveAttribute("aria-current", "page");
+    await expect(
+      strategyIcon.locator(".mobile-dock-indicator"),
+    ).toHaveCSS("background-color", "rgb(200, 165, 94)");
     const tabs = page.getByRole("group", { name: "Onglets des mois" });
     await expect(tabs).toBeVisible();
     await expect(tabs.getByRole("button")).toHaveCount(6);
