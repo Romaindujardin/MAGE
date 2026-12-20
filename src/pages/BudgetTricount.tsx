@@ -131,6 +131,20 @@ const BudgetTricount: React.FC = () => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [isBackupsOpen, setIsBackupsOpen] = useState(false);
+  const addMenuButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Fermer le menu Ajouter avec Échap et rendre le focus au bouton.
+  useEffect(() => {
+    if (!showAddMenu) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowAddMenu(false);
+        addMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [showAddMenu]);
 
   // Modale de règlement de l'équilibre (dépense d'équilibrage)
   const [isSettleModalOpen, setIsSettleModalOpen] = useState(false);
@@ -928,8 +942,8 @@ const BudgetTricount: React.FC = () => {
           })}
         </ScrollableTabs>
 
-        {/* Barre d'action : boutons */}
-        <div className="flex items-center gap-2 pb-2">
+        {/* Barre d'action : boutons (passent à la ligne sur très petit écran) */}
+        <div className="flex flex-wrap items-center justify-end gap-2 pb-2">
           {/* Bouton Sauvegardes */}
           <button
             type="button"
@@ -957,8 +971,11 @@ const BudgetTricount: React.FC = () => {
           {/* Bouton Unique + Regroupant les 3 Actions */}
           <div className="relative">
             <button
+              ref={addMenuButtonRef}
               type="button"
               onClick={() => setShowAddMenu((prev) => !prev)}
+              aria-expanded={showAddMenu}
+              aria-controls="budget-add-menu"
               className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#c8a55e] hover:bg-[#d4b06a] text-[#0a0a0a] transition shadow-xs"
             >
               <Plus size={15} />
@@ -975,7 +992,12 @@ const BudgetTricount: React.FC = () => {
                   className="fixed inset-0 z-40"
                   onClick={() => setShowAddMenu(false)}
                 />
-                <div className="absolute right-0 mt-1.5 w-52 bg-[#111111] dark:bg-[#1a1a1a] border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] rounded-xl shadow-xl z-50 py-1.5 text-xs font-medium animate-fade-in">
+                <div
+                  id="budget-add-menu"
+                  role="group"
+                  aria-label="Options d'ajout"
+                  className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-[#111111] dark:bg-[#1a1a1a] border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] rounded-xl shadow-xl z-50 py-1.5 text-xs font-medium animate-fade-in"
+                >
                   <button
                     type="button"
                     onClick={() => {
@@ -984,8 +1006,10 @@ const BudgetTricount: React.FC = () => {
                     }}
                     className="w-full text-left px-3.5 py-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-between transition-colors"
                   >
-                    <span className="font-semibold">Nouveau revenu</span>
-                    <span className="text-[10px] text-[#555555]">
+                    <span className="shrink-0 font-semibold whitespace-nowrap">
+                      Nouveau revenu
+                    </span>
+                    <span className="hidden min-w-0 truncate text-[10px] text-[#555555] sm:inline-block">
                       Salaire, rente...
                     </span>
                   </button>
@@ -997,8 +1021,10 @@ const BudgetTricount: React.FC = () => {
                     }}
                     className="w-full text-left px-3.5 py-2 hover:bg-[rgba(255,255,255,0.04)] text-[#f5f5f5]  flex items-center justify-between transition-colors border-t border-[rgba(255,255,255,0.06)]"
                   >
-                    <span className="font-semibold">Nouvelle dépense fixe</span>
-                    <span className="text-[10px] text-[#555555]">
+                    <span className="shrink-0 font-semibold whitespace-nowrap">
+                      Nouvelle dépense fixe
+                    </span>
+                    <span className="hidden min-w-0 truncate text-[10px] text-[#555555] sm:inline-block">
                       Loyer, courses...
                     </span>
                   </button>
@@ -1010,8 +1036,10 @@ const BudgetTricount: React.FC = () => {
                     }}
                     className="w-full text-left px-3.5 py-2 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 flex items-center justify-between transition-colors border-t border-[rgba(255,255,255,0.06)]"
                   >
-                    <span className="font-semibold">Nouveau placement</span>
-                    <span className="text-[10px] text-[#555555]">
+                    <span className="shrink-0 font-semibold whitespace-nowrap">
+                      Nouveau placement
+                    </span>
+                    <span className="hidden min-w-0 truncate text-[10px] text-[#555555] sm:inline-block">
                       PEA, livret...
                     </span>
                   </button>

@@ -1,4 +1,9 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 import {
   createAccountViaApi,
   openAuthenticatedApp,
@@ -6,6 +11,9 @@ import {
 } from "./helpers";
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
+
+const horizontalOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
 const recentMonths = (count: number): string[] => {
   const now = new Date();
@@ -216,18 +224,15 @@ test.describe("Parcours mobile", () => {
     });
     await seedRecentExpenses(context.request, profile.username);
 
-    const horizontalOverflow = () =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-
     await page.goto("/budget");
     // Attendre la synchronisation des 6 mois et du montant seedés.
     const budgetTabs = page.getByRole("group", { name: "Onglets des mois" });
     await expect(budgetTabs.getByRole("button")).toHaveCount(6);
     await expect(page.getByText(/50,00\s*€/).first()).toBeVisible();
     await expect(page.getByText(/allouable/).first()).toBeVisible();
-    await expect.poll(horizontalOverflow).toBeLessThanOrEqual(1);
+    await expect
+      .poll(() => horizontalOverflow(page))
+      .toBeLessThanOrEqual(1);
 
     await page.goto("/strategy");
     const applyButton = page.getByRole("button", { name: /^Appliquer à / });
@@ -240,7 +245,52 @@ test.describe("Parcours mobile", () => {
     await expect
       .poll(() => sourceSelect.locator("option").count())
       .toBeGreaterThan(1);
-    await expect.poll(horizontalOverflow).toBeLessThanOrEqual(1);
+    await expect
+      .poll(() => horizontalOverflow(page))
+      .toBeLessThanOrEqual(1);
+    await context.close();
+  });
+
+  test("le menu Ajouter du Budget ne déborde pas à 320 px", async ({
+    browser,
+  }) => {
+    const { context, page } = await openAuthenticatedApp(browser, {
+      prefix: "mobileadd320",
+      viewport: { width: 320, height: 700 },
+    });
+    await page.goto("/budget");
+
+    const addButton = page.getByRole("button", { name: "Ajouter", exact: true });
+    await expect(addButton).toBeVisible();
+    await expect(addButton).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .poll(() => horizontalOverflow(page))
+      .toBeLessThanOrEqual(1);
+
+    await addButton.click();
+    await expect(addButton).toHaveAttribute("aria-expanded", "true");
+    const addMenu = page.getByRole("group", { name: "Options d'ajout" });
+    await expect(addMenu).toBeVisible();
+    for (const name of [
+      /Nouveau revenu/,
+      /Nouvelle dépense fixe/,
+      /Nouveau placement/,
+    ]) {
+      await expect(page.getByRole("button", { name })).toBeVisible();
+    }
+    await expect
+      .poll(() => horizontalOverflow(page))
+      .toBeLessThanOrEqual(1);
+    const menuBox = await addMenu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(320);
+
+    // Échap ferme le menu et rend le focus au bouton Ajouter.
+    await page.keyboard.press("Escape");
+    await expect(addMenu).toHaveCount(0);
+    await expect(addButton).toHaveAttribute("aria-expanded", "false");
+    await expect(addButton).toBeFocused();
     await context.close();
   });
 });
