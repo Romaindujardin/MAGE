@@ -119,6 +119,35 @@ const Sidebar: React.FC = () => {
     return () => mediaQuery.removeEventListener?.("change", update);
   }, []);
 
+  // Mesure la pile dock + notifications pour placer le toast mobile au-dessus.
+  useEffect(() => {
+    const dock = mobileUserMenuRef.current;
+    if (!isMobileViewport || !dock) return;
+    const updateStackHeight = () => {
+      const { top } = dock.getBoundingClientRect();
+      if (top <= 0) return;
+      const stackHeight = Math.max(0, Math.round(window.innerHeight - top));
+      document.documentElement.style.setProperty(
+        "--mobile-dock-stack-height",
+        `${stackHeight}px`,
+      );
+    };
+    updateStackHeight();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(updateStackHeight);
+    observer?.observe(dock);
+    window.addEventListener("resize", updateStackHeight);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateStackHeight);
+      document.documentElement.style.removeProperty(
+        "--mobile-dock-stack-height",
+      );
+    };
+  }, [isMobileViewport]);
+
   // Fermer les menus utilisateur lors d'un clic extérieur, changement d'URL ou touche Échap
   useEffect(() => {
     if (!isUserMenuOpen && !isMobileUserMenuOpen) return;

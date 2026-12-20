@@ -193,6 +193,94 @@ test.describe("Parcours mobile", () => {
     }
   });
 
+  test("le toast du Budget reste au-dessus de la notification d'invitation", async ({
+    browser,
+  }) => {
+    const host = await openAuthenticatedApp(browser, {
+      prefix: "toastinvitehost",
+    });
+    const member = await openAuthenticatedApp(browser, {
+      prefix: "toastinvitemember",
+    });
+    try {
+      await host.page.reload();
+      await host.page.goto("/strategy");
+      await expect(
+        host.page.getByRole("heading", {
+          level: 1,
+          name: "Stratégie d'Épargne",
+        }),
+      ).toBeVisible();
+      await host.page
+        .locator("main")
+        .getByRole("button", { name: /^Mode (Solo|Couple|Famille)/ })
+        .click();
+      await host.page.getByRole("button", { name: /^Mode Couple/ }).click();
+      const createDialog = host.page.getByRole("dialog", {
+        name: "Gérer le foyer Budget et Stratégie",
+      });
+      await createDialog
+        .getByRole("button", {
+          name: member.profile.username,
+          exact: true,
+        })
+        .click();
+      await createDialog
+        .getByRole("button", { name: "Créer le foyer et inviter" })
+        .click();
+      await createDialog.getByRole("button", { name: "Fermer" }).last().click();
+      await expect(createDialog).toHaveCount(0);
+
+      await member.page.setViewportSize(MOBILE_VIEWPORT);
+      await member.page.goto("/budget");
+      await expect(
+        member.page.getByRole("heading", {
+          level: 1,
+          name: "Budget",
+          exact: true,
+        }),
+      ).toBeVisible();
+      const invitation = member.page.getByTestId(
+        "budget-household-invitations",
+      );
+      await expect(invitation).toBeVisible();
+      await addFixedExpenseViaUi(member.page, "Toast avec invitation");
+      await expectBudgetToastAboveDock(member.page, MOBILE_VIEWPORT.width);
+
+      const dock = member.page.getByRole("navigation", {
+        name: "Navigation mobile",
+      });
+      const toast = member.page
+        .getByRole("status")
+        .filter({ hasText: /Dépense ajoutée avec succès/ });
+      const toastBox = await toast.boundingBox();
+      const invitationBox = await invitation.boundingBox();
+      const dockBox = await dock.boundingBox();
+      expect(toastBox).not.toBeNull();
+      expect(invitationBox).not.toBeNull();
+      expect(dockBox).not.toBeNull();
+      expect(invitationBox!.x).toBeGreaterThanOrEqual(0);
+      expect(invitationBox!.x + invitationBox!.width).toBeLessThanOrEqual(
+        MOBILE_VIEWPORT.width,
+      );
+      expect(invitationBox!.y + invitationBox!.height).toBeLessThanOrEqual(
+        dockBox!.y,
+      );
+      expect(
+        invitationBox!.y - (toastBox!.y + toastBox!.height),
+      ).toBeGreaterThan(0);
+
+      // Quand l'invitation disparaît, le toast redescend au-dessus du dock seul.
+      await invitation.getByRole("button", { name: "Refuser" }).click();
+      await expect(invitation).toHaveCount(0);
+      await addFixedExpenseViaUi(member.page, "Toast après refus");
+      await expectBudgetToastAboveDock(member.page, MOBILE_VIEWPORT.width);
+    } finally {
+      await host.context.close();
+      await member.context.close();
+    }
+  });
+
   test("ouvrir les transactions d'un compte", async ({ browser }) => {
     const { context, page } = await openAuthenticatedApp(browser, {
       prefix: "mobiletx",

@@ -10,14 +10,24 @@
   }
 }
 
-/* Dock de navigation mobile : détaché du bas, légèrement transparent */
-.mobile-dock {
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+:root {
+  /* Géométrie du dock mobile, partagée par le dock et le toast. */
+  --mobile-dock-offset: 12px;
+  --mobile-dock-height: 50px;
+  --mobile-dock-stack-height: calc(
+    var(--mobile-dock-offset) + var(--mobile-dock-height) +
+      env(safe-area-inset-bottom, 0px)
+  );
 }
 
-/* Toast mobile : placé au-dessus du dock pour ne pas masquer la navigation */
+/* Dock de navigation mobile : détaché du bas, légèrement transparent */
+.mobile-dock {
+  bottom: calc(var(--mobile-dock-offset) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Toast mobile : placé au-dessus du dock et de ses notifications */
 .mobile-toast {
-  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--mobile-dock-stack-height) + 10px);
 }
 
 @media (min-width: 768px) {
@@ -27,6 +37,7 @@
 }
 
 .mobile-dock-nav {
+  height: var(--mobile-dock-height);
   background-color: rgba(14, 14, 14, 0.82);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
