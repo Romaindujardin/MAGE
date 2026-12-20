@@ -283,12 +283,12 @@ const Market: React.FC = () => {
       </div>
 
       {/* ─── Onglets de navigation principale ───────────────────────────────── */}
-      <div className="flex items-center gap-2 border-b border-white/5 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/5 pb-2">
         <button
           type="button"
           onClick={() => setActiveTab("etf-lookthrough")}
           className={cn(
-            "flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
+            "flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
             activeTab === "etf-lookthrough"
               ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e] border border-[#c8a55e]/30 shadow-sm"
               : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-white/5",
@@ -302,7 +302,7 @@ const Market: React.FC = () => {
           type="button"
           onClick={() => setActiveTab("indices")}
           className={cn(
-            "flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
+            "flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
             activeTab === "indices"
               ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e] border border-[#c8a55e]/30 shadow-sm"
               : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-white/5",
@@ -316,7 +316,7 @@ const Market: React.FC = () => {
           type="button"
           onClick={() => setActiveTab("search")}
           className={cn(
-            "flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
+            "flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
             activeTab === "search"
               ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e] border border-[#c8a55e]/30 shadow-sm"
               : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-white/5",

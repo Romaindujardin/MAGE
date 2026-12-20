@@ -453,16 +453,16 @@ const Settings: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto p-6">
       {/* Header */}
-      <div className="flex items-center justify-between mb-8">
-        <div className="flex items-center space-x-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
+        <div className="flex min-w-0 items-center space-x-4">
           <button
             onClick={() => navigate(-1)}
-            className="p-2 text-[#8a8a8a] hover:text-[#f5f5f5] transition-colors duration-200"
+            className="p-2 shrink-0 text-[#8a8a8a] hover:text-[#f5f5f5] transition-colors duration-200"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div>
-            <h1 className="text-2xl font-bold text-[#f5f5f5]">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold text-[#f5f5f5] break-words">
               Paramètres de {username}
             </h1>
             <p className="text-[#8a8a8a]">
@@ -473,7 +473,7 @@ const Settings: React.FC = () => {
         <button
           onClick={saveSettings}
           disabled={isLoading}
-          className="flex items-center space-x-2 px-4 py-2 bg-[#c8a55e] text-[#0a0a0a] rounded-md hover:bg-[#d4b06a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200 shadow-sm"
+          className="flex shrink-0 items-center space-x-2 self-start whitespace-nowrap px-4 py-2 bg-[#c8a55e] text-[#0a0a0a] rounded-md hover:bg-[#d4b06a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200 shadow-sm sm:self-auto"
         >
           <Save className="h-4 w-4" />
           <span>{isLoading ? "Sauvegarde..." : "Sauvegarder"}</span>

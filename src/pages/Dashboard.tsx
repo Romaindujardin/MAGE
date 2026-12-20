@@ -1269,7 +1269,7 @@ const Dashboard: React.FC = () => {
                   Temps réel
                 </span>
               </div>
-              <div className="pill-tabs self-start sm:self-auto">
+              <div className="pill-tabs scrollbar-none max-w-full self-start overflow-x-auto sm:self-auto">
                 {(["1J", "7J", "1M", "1A", "YTD", "ALL"] as const).map((period) => (
                   <button
                     key={period}

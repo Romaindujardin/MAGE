@@ -11,6 +11,7 @@ import {
 } from "./helpers";
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
+const NARROW_VIEWPORT = { width: 320, height: 700 };
 
 const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -256,7 +257,7 @@ test.describe("Parcours mobile", () => {
   }) => {
     const { context, page } = await openAuthenticatedApp(browser, {
       prefix: "mobileadd320",
-      viewport: { width: 320, height: 700 },
+      viewport: NARROW_VIEWPORT,
     });
     await page.goto("/budget");
 
@@ -291,6 +292,164 @@ test.describe("Parcours mobile", () => {
     await expect(addMenu).toHaveCount(0);
     await expect(addButton).toHaveAttribute("aria-expanded", "false");
     await expect(addButton).toBeFocused();
+    await context.close();
+  });
+
+  test("Stratégie et Épargne ne débordent pas horizontalement à 320 px", async ({
+    browser,
+  }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, {
+      prefix: "mobileoverflow320",
+      viewport: NARROW_VIEWPORT,
+    });
+    await seedRecentExpenses(context.request, profile.username);
+
+    await page.goto("/savings");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Épargne & Placements Réels",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Capital suivi", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Détail des Poches d'Épargne \(\d+\)/),
+    ).toBeVisible();
+    const strategyButton = page.getByRole("button", {
+      name: "Voir la stratégie",
+      exact: true,
+    });
+    await expect(strategyButton).toBeVisible();
+    await expect
+      .poll(() => horizontalOverflow(page))
+      .toBeLessThanOrEqual(1);
+    const strategyButtonBox = await strategyButton.boundingBox();
+    expect(strategyButtonBox).not.toBeNull();
+    expect(strategyButtonBox!.x).toBeGreaterThanOrEqual(0);
+    expect(strategyButtonBox!.x + strategyButtonBox!.width).toBeLessThanOrEqual(
+      NARROW_VIEWPORT.width,
+    );
+
+    // Le bouton ouvre la Stratégie, dont les onglets et le sélecteur sont chargés.
+    await strategyButton.click();
+    await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
+    ).toBeVisible();
+    const tabs = page.getByRole("group", { name: "Onglets des mois" });
+    await expect(tabs).toBeVisible();
+    await expect(tabs.getByRole("button")).toHaveCount(6);
+    const rightArrow = page.getByRole("button", {
+      name: "Faire défiler vers la droite",
+    });
+    await expect(rightArrow).toHaveAttribute("aria-disabled", "false");
+    await rightArrow.click();
+    await expect
+      .poll(() => tabs.evaluate((el) => el.scrollLeft))
+      .toBeGreaterThan(0);
+    const sourceSelect = page
+      .locator("select")
+      .filter({ hasText: "Choisir un mois..." });
+    await expect
+      .poll(() => sourceSelect.locator("option").count())
+      .toBeGreaterThan(1);
+    await expect(
+      page.getByRole("button", { name: /^Appliquer à / }),
+    ).toBeVisible();
+    await expect
+      .poll(() => horizontalOverflow(page))
+      .toBeLessThanOrEqual(1);
+    await context.close();
+  });
+
+  test("aucune page mobile principale ne déborde horizontalement à 320 px", async ({
+    browser,
+  }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, {
+      prefix: "mobileall320",
+      viewport: NARROW_VIEWPORT,
+    });
+    await seedRecentExpenses(context.request, profile.username);
+    await createAccountViaApi(context, {
+      name: "Compte 320",
+      type: "CHECKING",
+      balance: 1200.5,
+    });
+
+    const routes = [
+      {
+        path: "/",
+        ready: page.getByText("Patrimoine net", { exact: true }).first(),
+      },
+      {
+        path: "/patrimoine",
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: "Patrimoine",
+          exact: true,
+        }),
+      },
+      {
+        path: "/market",
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: "Marché",
+          exact: true,
+        }),
+      },
+      {
+        path: "/budget",
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: "Budget",
+          exact: true,
+        }),
+      },
+      {
+        path: "/savings",
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: "Épargne & Placements Réels",
+          exact: true,
+        }),
+      },
+      {
+        path: "/strategy",
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: "Stratégie d'Épargne",
+          exact: true,
+        }),
+      },
+      {
+        path: "/ai-analysis",
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: "Conseiller IA",
+          exact: true,
+        }),
+      },
+      {
+        path: `/settings/${profile.username}`,
+        ready: page.getByRole("heading", {
+          level: 1,
+          name: `Paramètres de ${profile.username}`,
+          exact: true,
+        }),
+      },
+    ];
+
+    for (const { path, ready } of routes) {
+      await page.goto(path);
+      await expect(ready).toBeVisible();
+      await expect
+        .poll(() => horizontalOverflow(page), {
+          message: `débordement horizontal sur ${path}`,
+        })
+        .toBeLessThanOrEqual(1);
+    }
     await context.close();
   });
 });
