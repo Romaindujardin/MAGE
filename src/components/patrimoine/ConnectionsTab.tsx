@@ -1664,6 +1664,7 @@ const ConnectionsTab: React.FC<ConnectionsTabProps> = ({
             <Field label="Historique à extraire (pages)" hint="1 page ≈ 20 transactions">
               <Input
                 type="number"
+                inputMode="numeric"
                 min="1"
                 max="50"
                 value={boursoForm.pages}

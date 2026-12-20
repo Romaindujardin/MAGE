@@ -58,6 +58,8 @@ export const openAuthenticatedApp = async (
     password?: string;
     prefix?: string;
     viewport?: { width: number; height: number };
+    hasTouch?: boolean;
+    isMobile?: boolean;
   } = {},
 ): Promise<{
   context: BrowserContext;
@@ -71,6 +73,8 @@ export const openAuthenticatedApp = async (
   const context = await browser.newContext({
     baseURL: BASE_URL,
     ...(options.viewport ? { viewport: options.viewport } : {}),
+    ...(options.hasTouch ? { hasTouch: true } : {}),
+    ...(options.isMobile ? { isMobile: true } : {}),
   });
   await context.addInitScript(({ username }) => {
     try {

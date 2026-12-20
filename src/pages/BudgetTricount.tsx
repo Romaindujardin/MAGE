@@ -2535,6 +2535,7 @@ const BudgetTricount: React.FC = () => {
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0.01"
                     required
@@ -2808,6 +2809,7 @@ const BudgetTricount: React.FC = () => {
                               </label>
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 step="0.01"
                                 min="0"
                                 value={formSplitAmounts[member.id] ?? ""}
@@ -3053,6 +3055,7 @@ const BudgetTricount: React.FC = () => {
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0.01"
                     required
@@ -3182,6 +3185,7 @@ const BudgetTricount: React.FC = () => {
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     required
                     value={formMemberIncomes[member.id] ?? ""}

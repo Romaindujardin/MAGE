@@ -1422,6 +1422,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
           <Field label="Montant (€)" required>
             <Input
               type="number"
+              inputMode="decimal"
               step="0.01"
               value={tricountForm.amount}
               onChange={(e) => setTricountForm({ ...tricountForm, amount: e.target.value })}

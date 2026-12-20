@@ -788,6 +788,7 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
               <Field label="Quantité">
                 <Input
                   type="number"
+                  inputMode="decimal"
                   step="any"
                   value={manualQuantity}
                   onChange={(e) => setManualQuantity(e.target.value)}

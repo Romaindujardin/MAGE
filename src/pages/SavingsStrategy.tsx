@@ -2039,6 +2039,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       step="any"
                       min="0"
                       required
@@ -2521,6 +2522,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                                   </label>
                                   <input
                                     type="number"
+                                    inputMode="decimal"
                                     step="any"
                                     min="0"
                                     value={
@@ -2709,6 +2711,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                         <div className="relative">
                           <input
                             type="number"
+                            inputMode="decimal"
                             step="any"
                             min="0"
                             required
@@ -3165,6 +3168,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                               </label>
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 step="any"
                                 min="0"
                                 placeholder="Ex: 8000"
@@ -3202,6 +3206,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                               </label>
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 step="any"
                                 min="0"
                                 placeholder="Optionnel (ex: 50000)"
@@ -3244,6 +3249,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       </label>
                       <input
                         type="number"
+                        inputMode="decimal"
                         step="0.1"
                         min="0"
                         placeholder="Optionnel (ex: 7)"
@@ -3261,6 +3267,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       </label>
                       <input
                         type="number"
+                        inputMode="decimal"
                         step="any"
                         min="0"
                         placeholder="0"
@@ -3275,6 +3282,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       </label>
                       <input
                         type="number"
+                        inputMode="decimal"
                         step="any"
                         min="0"
                         placeholder="Optionnel (ex: 15000)"
@@ -3289,6 +3297,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
                       </label>
                       <input
                         type="number"
+                        inputMode="decimal"
                         step="0.1"
                         min="0"
                         placeholder="Optionnel (ex: 7)"

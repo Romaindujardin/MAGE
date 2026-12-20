@@ -35,6 +35,16 @@
   }
 }
 
+/* Mobile : le texte des champs passe à 16 px pour empêcher le zoom automatique d'iOS Safari.
+   Le second cas couvre les téléphones tactiles en paysage (largeur > 767 px). */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* ============================================================
    FINARY-INSPIRED DESIGN SYSTEM
    Premium dark fintech aesthetic

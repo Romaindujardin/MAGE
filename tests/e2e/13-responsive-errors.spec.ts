@@ -49,6 +49,54 @@ test.describe("Responsive et résilience", () => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(2);
+
+    // Sur mobile, les champs sont à 16 px (pas de zoom iOS) et le montant
+    // ouvre un clavier décimal.
+    await dock.getByRole("link", { name: "Budget", exact: true }).click();
+    await expect(page).toHaveURL(/\/budget$/);
+    await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+    await page.getByRole("button", { name: /Nouvelle dépense fixe/ }).click();
+    const expenseDialog = page.getByRole("dialog");
+    await expect(
+      expenseDialog.getByRole("heading", { name: "Nouvelle dépense" }),
+    ).toBeVisible();
+    await expect(expenseDialog.getByPlaceholder("Ex: 45.50")).toHaveAttribute(
+      "inputmode",
+      "decimal",
+    );
+    const fieldSizes = await expenseDialog
+      .locator("input, select, textarea")
+      .evaluateAll((els) => els.map((el) => getComputedStyle(el).fontSize));
+    expect(fieldSizes.length).toBeGreaterThan(0);
+    expect(fieldSizes.every((size) => size === "16px")).toBe(true);
+    await context.close();
+  });
+
+  test("en paysage sur un téléphone tactile, les champs restent à 16 px", async ({
+    browser,
+  }) => {
+    const { context, page } = await openAuthenticatedApp(browser, {
+      prefix: "mobilelandscape",
+      viewport: { width: 844, height: 390 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    await page.goto("/budget");
+    await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+    await page.getByRole("button", { name: /Nouvelle dépense fixe/ }).click();
+    const expenseDialog = page.getByRole("dialog");
+    await expect(
+      expenseDialog.getByRole("heading", { name: "Nouvelle dépense" }),
+    ).toBeVisible();
+    await expect(expenseDialog.getByPlaceholder("Ex: 45.50")).toHaveAttribute(
+      "inputmode",
+      "decimal",
+    );
+    const fieldSizes = await expenseDialog
+      .locator("input, select, textarea")
+      .evaluateAll((els) => els.map((el) => getComputedStyle(el).fontSize));
+    expect(fieldSizes.length).toBeGreaterThan(0);
+    expect(fieldSizes.every((size) => size === "16px")).toBe(true);
     await context.close();
   });
 
