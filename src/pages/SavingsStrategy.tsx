@@ -1675,30 +1675,32 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             suivant — ou copiez la stratégie d'un autre mois :
           </span>
         </p>
-        <div className="flex items-center gap-2 bg-[#0a0a0a] border border-[rgba(255,255,255,0.06)] rounded-lg p-1 shadow-xs flex-shrink-0">
-          <RotateCcw
-            size={14}
-            className="text-[#555555] ml-1.5 flex-shrink-0"
-          />
-          <select
-            value={selectedSourceMonth}
-            onChange={(e) => setSelectedSourceMonth(e.target.value)}
-            className="text-xs font-semibold bg-transparent border-0 text-[#f5f5f5] focus:ring-0 cursor-pointer py-1"
-          >
-            <option value="">Choisir un mois...</option>
-            {availableMonthsList
-              .filter((m) => m !== activeMonth)
-              .map((m) => (
-                <option key={m} value={m}>
-                  Stratégie de {formatMonthLabel(m)}
-                </option>
-              ))}
-          </select>
+        <div className="flex w-full flex-col gap-2 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[#0a0a0a] p-1 shadow-xs sm:w-auto sm:flex-row sm:flex-shrink-0 sm:items-center">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <RotateCcw
+              size={14}
+              className="text-[#555555] ml-1.5 flex-shrink-0"
+            />
+            <select
+              value={selectedSourceMonth}
+              onChange={(e) => setSelectedSourceMonth(e.target.value)}
+              className="min-w-0 flex-1 text-xs font-semibold bg-transparent border-0 text-[#f5f5f5] focus:ring-0 cursor-pointer py-1 sm:flex-none"
+            >
+              <option value="">Choisir un mois...</option>
+              {availableMonthsList
+                .filter((m) => m !== activeMonth)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    Stratégie de {formatMonthLabel(m)}
+                  </option>
+                ))}
+            </select>
+          </div>
           <button
             type="button"
             disabled={!selectedSourceMonth}
             onClick={() => handleApplyStrategyFromOtherMonth(selectedSourceMonth)}
-            className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#c8a55e] text-[#0a0a0a] hover:bg-[#d4b06a] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-xs whitespace-nowrap"
+            className="w-full px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#c8a55e] text-[#0a0a0a] hover:bg-[#d4b06a] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-xs whitespace-nowrap sm:w-auto sm:py-1"
           >
             Appliquer à {formatMonthLabel(activeMonth).split(" ")[0]}
           </button>

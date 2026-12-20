@@ -60,6 +60,12 @@ const formatEur = (val: number | null | undefined): string => {
   return formatMoney(val, { fallback: "0,00 €" });
 };
 
+// En-tête de carte de poche : passe à la ligne sur mobile sans déborder.
+const POCKET_HEADER_CLASS =
+  "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 cursor-pointer select-none";
+const POCKET_AMOUNTS_CLASS =
+  "ml-auto flex min-w-0 max-w-full items-center gap-2.5";
+
 export const getBankBadgeInfo = (
   bankAccount?: string,
   payerOrBeneficiary?: string,
@@ -1682,16 +1688,16 @@ const BudgetTricount: React.FC = () => {
                 >
                   {/* Ligne d'en-tête cliquable */}
                   <div
-                    className="flex items-center justify-between cursor-pointer select-none"
+                    className={POCKET_HEADER_CLASS}
                     onClick={() => togglePocket(comp.pocketId, defaultExpanded)}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span
                         className="w-3 h-3 rounded-full flex-shrink-0"
                         style={{ backgroundColor: comp.color }}
                       />
-                      <h4 className="font-bold text-sm text-[#f5f5f5] flex items-center gap-1.5">
-                        <span>{comp.pocketName}</span>
+                      <h4 className="min-w-0 font-bold text-sm text-[#f5f5f5] flex flex-wrap items-center gap-1.5">
+                        <span className="break-words">{comp.pocketName}</span>
                         <span className="text-xs font-normal text-[#555555]">
                           ({pocketExpenses.length})
                         </span>
@@ -1707,7 +1713,7 @@ const BudgetTricount: React.FC = () => {
                                   }).style
                                 : themeForMember(comp.ownership).badgeStyle
                           }
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-semibold max-w-full break-words ${
                             comp.ownership === "dossier"
                               ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
                               : ""
@@ -1724,12 +1730,12 @@ const BudgetTricount: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-right">
+                    <div className={POCKET_AMOUNTS_CLASS}>
+                      <div className="min-w-0 text-right">
                         <span className="text-sm font-bold text-[#f5f5f5]">
                           {formatEur(comp.realSpent)}
                         </span>
-                        <span className="text-xs text-[#555555]">
+                        <span className="text-xs text-[#555555] break-words">
                           {" "}
                           / {formatEur(comp.plannedAmount)}
                         </span>
@@ -1740,7 +1746,7 @@ const BudgetTricount: React.FC = () => {
                           e.stopPropagation();
                           togglePocket(comp.pocketId, defaultExpanded);
                         }}
-                        className="p-1 rounded-lg text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)] transition"
+                        className="p-1 shrink-0 rounded-lg text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)] transition"
                         aria-label={
                           isExpanded ? "Replier la poche" : "Dérouler la poche"
                         }
@@ -2066,16 +2072,16 @@ const BudgetTricount: React.FC = () => {
                   >
                     {/* Ligne d'en-tête cliquable */}
                     <div
-                      className="flex items-center justify-between cursor-pointer select-none"
+                      className={POCKET_HEADER_CLASS}
                       onClick={() => togglePocket(comp.pocketId, defaultExpanded)}
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span
                           className="w-3 h-3 rounded-full flex-shrink-0"
                           style={{ backgroundColor: comp.color || "#6366f1" }}
                         />
-                        <h4 className="font-bold text-sm text-[#f5f5f5] flex items-center gap-1.5">
-                          <span>{comp.pocketName}</span>
+                        <h4 className="min-w-0 font-bold text-sm text-[#f5f5f5] flex flex-wrap items-center gap-1.5">
+                          <span className="break-words">{comp.pocketName}</span>
                           <span className="text-xs font-normal text-[#555555]">
                             ({placementOps.length})
                           </span>
@@ -2098,12 +2104,12 @@ const BudgetTricount: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2.5">
-                        <div className="text-right">
+                      <div className={POCKET_AMOUNTS_CLASS}>
+                        <div className="min-w-0 text-right">
                           <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
                             {formatEur(comp.realSpent)}
                           </span>
-                          <span className="text-xs text-[#555555]">
+                          <span className="text-xs text-[#555555] break-words">
                             {" "}
                             / {formatEur(comp.allocatedFromReal)} allouable
                           </span>
@@ -2120,7 +2126,7 @@ const BudgetTricount: React.FC = () => {
                             e.stopPropagation();
                             togglePocket(comp.pocketId, defaultExpanded);
                           }}
-                          className="p-1 rounded-lg text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)] transition"
+                          className="p-1 shrink-0 rounded-lg text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5] hover:bg-[#1a1a1a] hover:bg-[rgba(255,255,255,0.04)] transition"
                           aria-label={
                             isExpanded
                               ? "Replier la poche"

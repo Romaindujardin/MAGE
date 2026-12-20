@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type APIRequestContext } from "@playwright/test";
 import {
   createAccountViaApi,
   openAuthenticatedApp,
@@ -13,6 +13,35 @@ const recentMonths = (count: number): string[] => {
     const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
   });
+};
+
+const seedRecentExpenses = async (
+  request: APIRequestContext,
+  username: string,
+  count = 6,
+) => {
+  for (const month of recentMonths(count)) {
+    const response = await request.post("/api/database/tricount/expenses", {
+      data: {
+        userId: username,
+        expense: {
+          id: `exp-mobile-${username}-${month}`,
+          month,
+          date: `${month}-01`,
+          label: `Dépense ${month}`,
+          amount: 50,
+          payerPersonId: "person1",
+          pocketId: "unallocated",
+          pocketName: "Autre / Non classé",
+          splitMethod: "50_50",
+          nature: "expense",
+          source: "manual",
+          createdAt: Date.now(),
+        },
+      },
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  }
 };
 
 test.describe("Parcours mobile", () => {
@@ -125,31 +154,7 @@ test.describe("Parcours mobile", () => {
       prefix: "mobilestrategy",
       viewport: MOBILE_VIEWPORT,
     });
-    for (const month of recentMonths(6)) {
-      const response = await context.request.post(
-        "/api/database/tricount/expenses",
-        {
-          data: {
-            userId: profile.username,
-            expense: {
-              id: `exp-mobile-${month}`,
-              month,
-              date: `${month}-01`,
-              label: `Dépense ${month}`,
-              amount: 50,
-              payerPersonId: "person1",
-              pocketId: "unallocated",
-              pocketName: "Autre / Non classé",
-              splitMethod: "50_50",
-              nature: "expense",
-              source: "manual",
-              createdAt: Date.now(),
-            },
-          },
-        },
-      );
-      expect(response.ok(), await response.text()).toBeTruthy();
-    }
+    await seedRecentExpenses(context.request, profile.username);
 
     await page.goto("/savings");
     await expect(
@@ -199,6 +204,43 @@ test.describe("Parcours mobile", () => {
       .poll(() => budgetTabs.evaluate((el) => el.scrollLeft))
       .toBeGreaterThan(0);
     await expect(budgetLeft).toHaveAttribute("aria-disabled", "false");
+    await context.close();
+  });
+
+  test("Budget et Stratégie ne débordent pas horizontalement à 390 px", async ({
+    browser,
+  }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, {
+      prefix: "mobileoverflow",
+      viewport: MOBILE_VIEWPORT,
+    });
+    await seedRecentExpenses(context.request, profile.username);
+
+    const horizontalOverflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+
+    await page.goto("/budget");
+    // Attendre la synchronisation des 6 mois et du montant seedés.
+    const budgetTabs = page.getByRole("group", { name: "Onglets des mois" });
+    await expect(budgetTabs.getByRole("button")).toHaveCount(6);
+    await expect(page.getByText(/50,00\s*€/).first()).toBeVisible();
+    await expect(page.getByText(/allouable/).first()).toBeVisible();
+    await expect.poll(horizontalOverflow).toBeLessThanOrEqual(1);
+
+    await page.goto("/strategy");
+    const applyButton = page.getByRole("button", { name: /^Appliquer à / });
+    await expect(applyButton).toBeVisible();
+    // Attendre que la liste des mois soit chargée : c'est elle qui élargit
+    // le sélecteur avant la correction.
+    const sourceSelect = page
+      .locator("select")
+      .filter({ hasText: "Choisir un mois..." });
+    await expect
+      .poll(() => sourceSelect.locator("option").count())
+      .toBeGreaterThan(1);
+    await expect.poll(horizontalOverflow).toBeLessThanOrEqual(1);
     await context.close();
   });
 });
