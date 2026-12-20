@@ -50,6 +50,7 @@ import {
   PersonId,
 } from "../types";
 import HouseholdManagerModal from "../components/HouseholdManagerModal";
+import ScrollableTabs from "../components/ScrollableTabs";
 import { getReadableTextColor } from "../utils/colorContrast";
 import {
   applyBudgetHouseholdState,
@@ -1622,7 +1623,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       </div>
 
       {/* Onglets des mois — chaque mois a sa stratégie (reconduite automatiquement) */}
-      <div className="flex items-center gap-2 sm:gap-6 overflow-x-auto scrollbar-none py-0.5 border-b border-[rgba(255,255,255,0.06)]">
+      <ScrollableTabs
+        ariaLabel="Onglets des mois"
+        className="flex items-center gap-2 sm:gap-6 py-0.5"
+        wrapperClassName="border-b border-[rgba(255,255,255,0.06)]"
+      >
         {monthTabs.map((m) => {
           const isActive = m === activeMonth;
           const isCustom = hasCustomStrategyForMonth(m, currentUser);
@@ -1659,7 +1664,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             </button>
           );
         })}
-      </div>
+      </ScrollableTabs>
 
       {/* Règle de reconduction — ligne discrète + copie depuis un autre mois */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,0.06)] bg-[#111111] px-4 py-3">

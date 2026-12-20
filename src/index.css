@@ -35,6 +35,16 @@
   }
 }
 
+/* Barres d'onglets débordables : la barre de défilement est remplacée par des flèches. */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Mobile : le texte des champs passe à 16 px pour empêcher le zoom automatique d'iOS Safari.
    Le second cas couvre les téléphones tactiles en paysage (largeur > 767 px). */
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {

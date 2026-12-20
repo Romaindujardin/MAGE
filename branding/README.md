@@ -38,7 +38,10 @@ Les versions vectorielles utilisées par l'interface sont dans `public/` :
 | `public/mage-chapeau.svg` | Chapeau seul |
 | `public/mage-chapeau-outline.svg` | Chapeau en contour |
 | `public/favicon.svg`, `public/favicon.png` | Favicon |
-| `public/apple-touch-icon.png` | Icône Apple |
+| `public/apple-touch-icon.png` | Icône Apple (écran d'accueil iOS) |
+| `public/icon-192.png`, `public/icon-512.png` | Icônes d'application (manifeste web) |
+| `public/icon-maskable-512.png` | Icône maskable Android (zone de sécurité respectée) |
+| `public/manifest.webmanifest` | Manifeste de l'application web (mode plein écran) |
 
 Les icônes de production sont dérivées du style pixel art du mage. Toute
 retouche doit rester cohérente avec les originaux ci-dessus.

@@ -53,6 +53,7 @@ import { getHouseholdMembersList, getSplitTarget } from "../utils/household";
 import { getReadableTextColor } from "../utils/colorContrast";
 import BudgetBackupsModal from "../components/BudgetBackupsModal";
 import Modal from "../components/Modal";
+import ScrollableTabs from "../components/ScrollableTabs";
 import { BUDGET_HOUSEHOLD_UPDATED_EVENT } from "../utils/budgetHousehold";
 
 const formatEur = (val: number | null | undefined): string => {
@@ -894,7 +895,10 @@ const BudgetTricount: React.FC = () => {
 
       {/* Volets des Mois */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)]">
-        <div className="flex items-center space-x-2 sm:space-x-6 overflow-x-auto scrollbar-none py-0.5">
+        <ScrollableTabs
+          ariaLabel="Onglets des mois"
+          className="flex items-center space-x-2 sm:space-x-6 py-0.5"
+        >
           {availableMonths.map((m) => {
             const isActive = m === selectedMonth;
             return (
@@ -916,7 +920,7 @@ const BudgetTricount: React.FC = () => {
               </button>
             );
           })}
-        </div>
+        </ScrollableTabs>
 
         {/* Barre d'action : boutons */}
         <div className="flex items-center gap-2 pb-2">

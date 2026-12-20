@@ -1,0 +1,204 @@
+import { test, expect } from "@playwright/test";
+import {
+  createAccountViaApi,
+  openAuthenticatedApp,
+  todayIso,
+} from "./helpers";
+
+const MOBILE_VIEWPORT = { width: 390, height: 844 };
+
+const recentMonths = (count: number): string[] => {
+  const now = new Date();
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  });
+};
+
+test.describe("Parcours mobile", () => {
+  test("ajouter une dépense fixe depuis le budget", async ({ browser }) => {
+    const { context, page } = await openAuthenticatedApp(browser, {
+      prefix: "mobileexpense",
+      viewport: MOBILE_VIEWPORT,
+    });
+    const dock = page.getByRole("navigation", { name: "Navigation mobile" });
+    await dock.getByRole("link", { name: "Budget", exact: true }).click();
+    await expect(page).toHaveURL(/\/budget$/);
+
+    await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+    await page.getByRole("button", { name: /Nouvelle dépense fixe/ }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByRole("heading", { name: "Nouvelle dépense" }),
+    ).toBeVisible();
+
+    await dialog.locator('input[type="date"]').fill(todayIso());
+    const amount = dialog.getByPlaceholder("Ex: 45.50");
+    await expect(amount).toHaveAttribute("inputmode", "decimal");
+    await amount.fill("45.50");
+    await dialog
+      .getByPlaceholder("Ex: Courses Carrefour, Loyer, Restaurant...")
+      .fill("Courses Mobile");
+    await dialog.getByRole("button", { name: "Ajouter la dépense" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("Courses Mobile", { exact: true })).toBeVisible();
+    await expect(page.getByText(/45,50\s*€/).first()).toBeVisible();
+    await context.close();
+  });
+
+  test("ouvrir les transactions d'un compte", async ({ browser }) => {
+    const { context, page } = await openAuthenticatedApp(browser, {
+      prefix: "mobiletx",
+      viewport: MOBILE_VIEWPORT,
+    });
+    const account = await createAccountViaApi(context, {
+      name: "Compte Mobile E2E",
+      type: "CHECKING",
+      balance: 1200.5,
+    });
+    const transactionResponse = await context.request.post(
+      `/api/mage/accounts/${account.id}/transactions`,
+      {
+        data: {
+          date: todayIso(),
+          amount: -42.5,
+          label: "Boulangerie Mobile",
+          category: "Alimentation",
+        },
+      },
+    );
+    expect(
+      transactionResponse.status(),
+      await transactionResponse.text(),
+    ).toBe(201);
+    await page.goto("/patrimoine");
+    await expect(page.getByText("Compte Mobile E2E", { exact: true })).toBeVisible();
+    await page.getByText("Compte Mobile E2E", { exact: true }).click();
+    await page.getByRole("button", { name: "Transactions", exact: true }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByRole("heading", { name: "Transactions — Compte Mobile E2E" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByPlaceholder("Rechercher par libellé ou montant..."),
+    ).toBeVisible();
+    await expect(dialog.getByText("Boulangerie Mobile")).toBeVisible();
+    // La modale reste dans l'écran mobile.
+    const box = await dialog.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(MOBILE_VIEWPORT.width);
+    await context.close();
+  });
+
+  test("ajouter un compte manuel via une modale", async ({ browser }) => {
+    const { context, page } = await openAuthenticatedApp(browser, {
+      prefix: "mobileaccount",
+      viewport: MOBILE_VIEWPORT,
+    });
+    await page.goto("/patrimoine");
+    await page.getByRole("button", { name: "Compte", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByRole("heading", { name: "Ajouter un compte manuel" }),
+    ).toBeVisible();
+
+    await dialog.getByLabel(/^Nom/).fill("Livret Mobile");
+    await dialog.getByLabel(/^Type/).selectOption("SAVINGS");
+    const balance = dialog.getByLabel(/^Solde total/);
+    await expect(balance).toHaveAttribute("inputmode", "decimal");
+    await balance.fill("1500.50");
+    await dialog.getByRole("button", { name: "Ajouter", exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("Compte ajouté.")).toBeVisible();
+    await expect(page.getByText("Livret Mobile", { exact: true })).toBeVisible();
+    await context.close();
+  });
+
+  test("ouvrir la Stratégie depuis Épargne et faire défiler les mois", async ({
+    browser,
+  }) => {
+    const { context, page, profile } = await openAuthenticatedApp(browser, {
+      prefix: "mobilestrategy",
+      viewport: MOBILE_VIEWPORT,
+    });
+    for (const month of recentMonths(6)) {
+      const response = await context.request.post(
+        "/api/database/tricount/expenses",
+        {
+          data: {
+            userId: profile.username,
+            expense: {
+              id: `exp-mobile-${month}`,
+              month,
+              date: `${month}-01`,
+              label: `Dépense ${month}`,
+              amount: 50,
+              payerPersonId: "person1",
+              pocketId: "unallocated",
+              pocketName: "Autre / Non classé",
+              splitMethod: "50_50",
+              nature: "expense",
+              source: "manual",
+              createdAt: Date.now(),
+            },
+          },
+        },
+      );
+      expect(response.ok(), await response.text()).toBeTruthy();
+    }
+
+    await page.goto("/savings");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Épargne & Placements Réels",
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Voir la stratégie", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
+    ).toBeVisible();
+
+    const tabs = page.getByRole("group", { name: "Onglets des mois" });
+    await expect(tabs).toBeVisible();
+    const leftArrow = page.getByRole("button", {
+      name: "Faire défiler vers la gauche",
+    });
+    const rightArrow = page.getByRole("button", {
+      name: "Faire défiler vers la droite",
+    });
+    await expect(leftArrow).toHaveAttribute("aria-disabled", "true");
+    await expect(rightArrow).toHaveAttribute("aria-disabled", "false");
+    await rightArrow.click();
+    await expect
+      .poll(() => tabs.evaluate((el) => el.scrollLeft))
+      .toBeGreaterThan(0);
+    await expect(leftArrow).toHaveAttribute("aria-disabled", "false");
+
+    // Le même repère fonctionne sur les onglets des mois du Budget.
+    await page.goto("/budget");
+    const budgetTabs = page.getByRole("group", { name: "Onglets des mois" });
+    await expect(budgetTabs).toBeVisible();
+    const budgetLeft = page.getByRole("button", {
+      name: "Faire défiler vers la gauche",
+    });
+    const budgetRight = page.getByRole("button", {
+      name: "Faire défiler vers la droite",
+    });
+    await expect(budgetLeft).toHaveAttribute("aria-disabled", "true");
+    await expect(budgetRight).toHaveAttribute("aria-disabled", "false");
+    await budgetRight.click();
+    await expect
+      .poll(() => budgetTabs.evaluate((el) => el.scrollLeft))
+      .toBeGreaterThan(0);
+    await expect(budgetLeft).toHaveAttribute("aria-disabled", "false");
+    await context.close();
+  });
+});

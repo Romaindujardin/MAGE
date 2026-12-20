@@ -45,6 +45,7 @@ import {
 import { ownerShareRatio } from "../utils/ownershipShare";
 import MarketClock from "../components/MarketClock";
 import CashflowSpaghetti from "../components/CashflowSpaghetti";
+import ScrollableTabs from "../components/ScrollableTabs";
 import { FxWarning } from "../components/patrimoine/shared";
 import { useUser } from "../contexts/UserContext";
 import { useCurrency } from "../contexts/CurrencyContext";
@@ -2523,7 +2524,10 @@ const Dashboard: React.FC = () => {
               <div className="mt-6">
                 {/* Onglets par enveloppe (PEA, PEE, Banque, Crypto…) */}
                 <div className="border-b border-[rgba(255,255,255,0.06)]">
-                  <nav className="-mb-px flex space-x-4 sm:space-x-8 overflow-x-auto scrollbar-none">
+                  <ScrollableTabs
+                    ariaLabel="Onglets des enveloppes"
+                    className="-mb-px flex space-x-4 sm:space-x-8"
+                  >
                     {navigationTabs.map((tab) => {
                       const isActive = selectedEnvelopeId === tab.id;
                       return (
@@ -2559,7 +2563,7 @@ const Dashboard: React.FC = () => {
                         </button>
                       );
                     })}
-                  </nav>
+                  </ScrollableTabs>
                 </div>
 
                 <div className="space-y-6 mt-6">
