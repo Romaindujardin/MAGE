@@ -16,6 +16,47 @@ const NARROW_VIEWPORT = { width: 320, height: 700 };
 const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
+const expectBudgetToastAboveDock = async (page: Page, viewportWidth: number) => {
+  const dock = page.getByRole("navigation", { name: "Navigation mobile" });
+  await expect(dock).toBeVisible();
+  const toast = page
+    .getByRole("status")
+    .filter({ hasText: /Dépense ajoutée avec succès/ });
+  await expect(toast).toBeVisible();
+  const toastBox = await toast.boundingBox();
+  const dockBox = await dock.boundingBox();
+  expect(toastBox).not.toBeNull();
+  expect(dockBox).not.toBeNull();
+  expect(toastBox!.y).toBeGreaterThanOrEqual(0);
+  expect(toastBox!.x).toBeGreaterThanOrEqual(0);
+  expect(toastBox!.x + toastBox!.width).toBeLessThanOrEqual(viewportWidth);
+  expect(dockBox!.y - (toastBox!.y + toastBox!.height)).toBeGreaterThan(0);
+};
+
+const addFixedExpenseViaUi = async (page: Page, label: string) => {
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await page.getByRole("button", { name: /Nouvelle dépense fixe/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: "Nouvelle dépense" }),
+  ).toBeVisible();
+  await dialog.locator('input[type="date"]').fill(todayIso());
+  const amount = dialog.getByPlaceholder("Ex: 45.50");
+  await expect(amount).toHaveAttribute("inputmode", "decimal");
+  await amount.fill("45.50");
+  await dialog
+    .getByPlaceholder("Ex: Courses Carrefour, Loyer, Restaurant...")
+    .fill(label);
+  await dialog.getByRole("button", { name: "Ajouter la dépense" }).click();
+  await expect(dialog).toHaveCount(0);
+};
+
+const TOAST_DOCK_VIEWPORTS = [
+  { width: 767, height: 800 },
+  { width: 700, height: 800 },
+  NARROW_VIEWPORT,
+];
+
 const recentMonths = (count: number): string[] => {
   const now = new Date();
   return Array.from({ length: count }, (_, index) => {
@@ -126,40 +167,30 @@ test.describe("Parcours mobile", () => {
     await dock.getByRole("link", { name: "Budget", exact: true }).click();
     await expect(page).toHaveURL(/\/budget$/);
 
-    await page.getByRole("button", { name: "Ajouter", exact: true }).click();
-    await page.getByRole("button", { name: /Nouvelle dépense fixe/ }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(
-      dialog.getByRole("heading", { name: "Nouvelle dépense" }),
-    ).toBeVisible();
-
-    await dialog.locator('input[type="date"]').fill(todayIso());
-    const amount = dialog.getByPlaceholder("Ex: 45.50");
-    await expect(amount).toHaveAttribute("inputmode", "decimal");
-    await amount.fill("45.50");
-    await dialog
-      .getByPlaceholder("Ex: Courses Carrefour, Loyer, Restaurant...")
-      .fill("Courses Mobile");
-    await dialog.getByRole("button", { name: "Ajouter la dépense" }).click();
-
-    await expect(dialog).toHaveCount(0);
+    await addFixedExpenseViaUi(page, "Courses Mobile");
     // Le toast reste dans l'écran et au-dessus du dock mobile.
-    const toast = page
-      .getByRole("status")
-      .filter({ hasText: /Dépense ajoutée avec succès/ });
-    await expect(toast).toBeVisible();
-    const toastBox = await toast.boundingBox();
-    const dockBox = await dock.boundingBox();
-    expect(toastBox).not.toBeNull();
-    expect(dockBox).not.toBeNull();
-    expect(toastBox!.x).toBeGreaterThanOrEqual(0);
-    expect(toastBox!.x + toastBox!.width).toBeLessThanOrEqual(
-      MOBILE_VIEWPORT.width,
-    );
-    expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(dockBox!.y);
+    await expectBudgetToastAboveDock(page, MOBILE_VIEWPORT.width);
     await expect(page.getByText("Courses Mobile", { exact: true })).toBeVisible();
     await expect(page.getByText(/45,50\s*€/).first()).toBeVisible();
     await context.close();
+  });
+
+  test("le toast du Budget reste au-dessus du dock mobile à 767, 700 et 320 px", async ({
+    browser,
+  }) => {
+    for (const viewport of TOAST_DOCK_VIEWPORTS) {
+      const { context, page } = await openAuthenticatedApp(browser, {
+        prefix: `mobiletoast${viewport.width}`,
+        viewport,
+      });
+      await page.goto("/budget");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Budget", exact: true }),
+      ).toBeVisible();
+      await addFixedExpenseViaUi(page, `Toast ${viewport.width}`);
+      await expectBudgetToastAboveDock(page, viewport.width);
+      await context.close();
+    }
   });
 
   test("ouvrir les transactions d'un compte", async ({ browser }) => {
