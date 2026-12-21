@@ -442,7 +442,10 @@ const Sidebar: React.FC = () => {
             </button>
 
             {isUserMenuOpen && (
-              <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl shadow-2xl border border-[rgba(255,255,255,0.08)] overflow-hidden bg-[#161616]">
+              <div
+                data-testid="desktop-profile-menu"
+                className="absolute bottom-full left-0 right-0 mb-2 max-h-[calc(100dvh-6rem)] max-w-full overflow-x-hidden overflow-y-auto rounded-xl shadow-2xl border border-[rgba(255,255,255,0.08)] bg-[#161616]"
+              >
                 {userMenuList}
               </div>
             )}

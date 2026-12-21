@@ -353,6 +353,11 @@ describe("Sidebar", () => {
     expect(settingsLink).toHaveAttribute("href", "/settings/Romain");
     expect(settingsLink).toHaveClass("h-6", "w-6", "items-center", "justify-center");
     expect(deleteButton).toHaveClass("h-6", "w-6", "items-center", "justify-center");
+    expect(screen.getByTestId("desktop-profile-menu")).toHaveClass(
+      "max-h-[calc(100dvh-6rem)]",
+      "overflow-x-hidden",
+      "overflow-y-auto",
+    );
     expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
     // Deux profils existent déjà : l'ajout est masqué (limite de 2 profils).
     expect(screen.queryByText("Ajouter un utilisateur")).toBeNull();
