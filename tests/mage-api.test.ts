@@ -5,7 +5,7 @@
 import { ensureTestSession } from "./shims";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
-import { apiJson } from "./helpers";
+import { apiAs, apiJson } from "./helpers";
 
 let sequence = 0;
 const testUser = (label: string) =>
@@ -736,5 +736,114 @@ describe("API patrimoine — connexions et marché", () => {
     const overviewBody = overviewRes.body as { totals: { assets: number; netWorth: number }; byType: Record<string, number> };
     expect(overviewBody.totals.assets).toBe(overviewBody.byType["CRYPTO"]);
     expect(overviewBody.byType["CRYPTO"]).toBeGreaterThan(0);
+  });
+});
+
+describe("API patrimoine — parts et comptes partagés (DATA-06)", () => {
+  it("attribue le reliquat et les comptes partagés sans parts au propriétaire", async () => {
+    const owner = testUser("proprio");
+    const reader = testUser("lecteur");
+    // Le profil lecteur doit exister avec un mot de passe pour recevoir une part.
+    await ensureTestSession(reader);
+    const jsonHeaders = { "Content-Type": "application/json" };
+
+    const createAccount = async (name: string, type: string, balance: number) => {
+      const res = await apiAs(owner, "/mage/accounts", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name, type, balance, currency: "EUR" }),
+      });
+      expect(res.status).toBe(201);
+      const data = (await res.json()) as { account: { id: string } };
+      return data.account;
+    };
+
+    // Compte avec parts partielles : 30 % propriétaire, 20 % lecteur.
+    const partial = await createAccount("Compte partiel", "CHECKING", 4000);
+    const ownership = await apiAs(
+      owner,
+      `/mage/accounts/${partial.id}/ownership`,
+      {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          shares: [
+            { owner_name: owner, share_percent: 30 },
+            { owner_name: reader, share_percent: 20 },
+          ],
+        }),
+      },
+    );
+    expect(ownership.status).toBe(200);
+
+    // Compte partagé en lecture seule, sans aucune quote-part.
+    const readOnly = await createAccount("Compte partagé", "SAVINGS", 1000);
+    const sharing = await apiAs(owner, `/mage/accounts/${readOnly.id}/shares`, {
+      method: "PUT",
+      headers: jsonHeaders,
+      body: JSON.stringify({ members: [reader] }),
+    });
+    expect(sharing.status).toBe(200);
+
+    // Compte crypto partagé 60/40 : l'API crypto doit exposer les parts.
+    const cryptoAccount = await createAccount("Crypto partagée", "CRYPTO", 2000);
+    const cryptoOwnership = await apiAs(
+      owner,
+      `/mage/accounts/${cryptoAccount.id}/ownership`,
+      {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          shares: [
+            { owner_name: owner, share_percent: 60 },
+            { owner_name: reader, share_percent: 40 },
+          ],
+        }),
+      },
+    );
+    expect(cryptoOwnership.status).toBe(200);
+
+    const cryptoList = await apiAs(reader, "/mage/crypto/accounts");
+    expect(cryptoList.status).toBe(200);
+    const cryptoAccounts = (
+      (await cryptoList.json()) as {
+        accounts: Array<{
+          id: string;
+          ownerships: Array<{ ownerName: string; sharePercent: number }>;
+        }>;
+      }
+    ).accounts;
+    const sharedCrypto = cryptoAccounts.find((a) => a.id === cryptoAccount.id);
+    expect(sharedCrypto).toBeTruthy();
+    expect(sharedCrypto?.ownerships).toHaveLength(2);
+    expect(
+      sharedCrypto?.ownerships.find((o) => o.ownerName === reader)?.sharePercent,
+    ).toBe(40);
+
+    const listed = await apiAs(reader, "/mage/accounts");
+    expect(listed.status).toBe(200);
+    const listedAccounts = (
+      (await listed.json()) as {
+        accounts: Array<{ id: string; ownerships: unknown[] }>;
+      }
+    ).accounts;
+    expect(
+      listedAccounts.find((a) => a.id === cryptoAccount.id)?.ownerships,
+    ).toHaveLength(2);
+
+    const readOverview = async (username: string) => {
+      const res = await apiAs(username, "/mage/overview");
+      expect(res.status).toBe(200);
+      return (await res.json()) as { perOwner: Record<string, number> };
+    };
+
+    // 4 000 × 30 % + 50 % de reliquat = 3 200 pour le propriétaire, 800 pour le lecteur.
+    // Le compte partagé sans parts (1 000) revient intégralement au propriétaire.
+    // Le compte crypto (2 000, 60/40) ajoute 1 200 au propriétaire et 800 au lecteur.
+    for (const username of [owner, reader]) {
+      const view = await readOverview(username);
+      expect(view.perOwner[owner]).toBeCloseTo(5400, 2);
+      expect(view.perOwner[reader]).toBeCloseTo(1600, 2);
+    }
   });
 });

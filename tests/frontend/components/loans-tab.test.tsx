@@ -235,6 +235,23 @@ describe("LoansTab — affichage et synthèse", () => {
     );
   });
 
+  it("pondère les totaux par la part de propriété du compte (FE-01)", async () => {
+    renderTab({ accountShares: { "acc-loan-1": 0.5 } });
+    expect(
+      await screen.findByText("Prêt résidence principale"),
+    ).toBeInTheDocument();
+    const remaining = screen.getByText("Capital restant dû").parentElement;
+    await waitFor(() =>
+      expect(remaining).toHaveTextContent(/119\s?000,00\s?€/),
+    );
+    expect(
+      screen.getByText("Mensualités (assurance incluse)").parentElement,
+    ).toHaveTextContent(/622,50\s?€/);
+    expect(
+      screen.getAllByText("Intérêts totaux")[0].parentElement,
+    ).toHaveTextContent(/49\s?380,00\s?€/);
+  });
+
   it("affiche le prêteur par défaut et le bien associé", async () => {
     const loans = [
       makeLoan({ id: "loan-1", name: "Prêt avec bien", propertyId: "prop-1" }),

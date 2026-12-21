@@ -11,6 +11,7 @@ import {
   Loader2,
 } from "lucide-react";
 import type { MageAccount, Holding } from "../../types/mage";
+import { ownerShareRatio } from "../../utils/ownershipShare";
 import {
   getCryptoAccounts,
   createCryptoAccount,
@@ -209,8 +210,24 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
 
   // Statistiques globales
   const totalBalance = useMemo(
-    () => accounts.reduce((sum, a) => sum + (a.balance || 0), 0),
-    [accounts],
+    () =>
+      accounts.reduce(
+        (sum, a) =>
+          sum +
+          (a.balance || 0) * ownerShareRatio(a.ownerships, userId, a.userId),
+        0,
+      ),
+    [accounts, userId],
+  );
+
+  const hasOwnershipSplit = useMemo(
+    () =>
+      accounts.some(
+        (a) =>
+          (a.ownerships || []).length > 0 ||
+          Boolean(a.userId && a.userId !== userId),
+      ),
+    [accounts, userId],
   );
 
   const allHoldings = useMemo(() => {
@@ -293,7 +310,9 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
             {formatEur(totalBalance)}
           </span>
           <span className="text-[11px] text-[#8a8a8a] block mt-1">
-            Converti en direct en EUR
+            {hasOwnershipSplit
+              ? "Converti en EUR · part de propriété appliquée"
+              : "Converti en direct en EUR"}
           </span>
         </Card>
 

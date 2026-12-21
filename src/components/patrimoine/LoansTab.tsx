@@ -41,14 +41,19 @@ interface LoansTabProps {
   userId: string;
   loans: Loan[];
   properties: Property[];
+  // Part du profil dans chaque compte (0 à 1) : pondère les totaux des prêts.
+  accountShares?: Record<string, number>;
   onReload: () => Promise<void>;
   notify: Notify;
 }
+
+const EMPTY_ACCOUNT_SHARES: Record<string, number> = {};
 
 const LoansTab: React.FC<LoansTabProps> = ({
   userId,
   loans,
   properties,
+  accountShares = EMPTY_ACCOUNT_SHARES,
   onReload,
   notify,
 }) => {
@@ -84,20 +89,19 @@ const LoansTab: React.FC<LoansTabProps> = ({
   }, [loans, userId]);
 
   const totals = useMemo(() => {
-    const remaining = Object.values(schedules).reduce(
-      (sum, item) => sum + item.summary.remainingBalance,
-      0,
-    );
-    const monthly = Object.values(schedules).reduce(
-      (sum, item) => sum + item.summary.monthlyPayment,
-      0,
-    );
-    const interest = Object.values(schedules).reduce(
-      (sum, item) => sum + item.summary.totalInterest,
-      0,
-    );
+    const loanById = new Map(loans.map((loan) => [loan.id, loan]));
+    let remaining = 0;
+    let monthly = 0;
+    let interest = 0;
+    for (const [loanId, item] of Object.entries(schedules)) {
+      const accountId = loanById.get(loanId)?.accountId;
+      const share = accountId != null ? accountShares[accountId] ?? 1 : 1;
+      remaining += item.summary.remainingBalance * share;
+      monthly += item.summary.monthlyPayment * share;
+      interest += item.summary.totalInterest * share;
+    }
     return { remaining, monthly, interest };
-  }, [schedules]);
+  }, [schedules, loans, accountShares]);
 
   const openSchedule = async (loan: Loan) => {
     setScheduleLoan(loan);

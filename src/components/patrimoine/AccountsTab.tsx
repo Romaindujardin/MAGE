@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import { CsvImportModal } from "./CsvImportModal";
+import { ownerShareRatio } from "../../utils/ownershipShare";
 import type {
   Holding,
   Ownership,
@@ -666,9 +667,24 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
           account.type === "LOAN"
             ? -Math.abs(account.balance)
             : account.balance;
-        return sum + amount * fxRateToEur(fxRates, account.currency);
+        const share = ownerShareRatio(
+          account.ownerships,
+          effectiveUserId,
+          account.userId,
+        );
+        return sum + amount * share * fxRateToEur(fxRates, account.currency);
       }, 0),
-    [visibleAccounts, fxRates],
+    [visibleAccounts, fxRates, effectiveUserId],
+  );
+
+  const hasOwnershipSplit = useMemo(
+    () =>
+      visibleAccounts.some(
+        (account) =>
+          (account.ownerships || []).length > 0 ||
+          Boolean(account.userId && account.userId !== effectiveUserId),
+      ),
+    [visibleAccounts, effectiveUserId],
   );
 
   const handleCreate = async () => {
@@ -802,10 +818,17 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
 
       <Card className="px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-[#8a8a8a]">
-            {visibleAccounts.length} compte{visibleAccounts.length > 1 ? "s" : ""} affiché
-            {visibleAccounts.length > 1 ? "s" : ""}
-          </span>
+          <div className="flex flex-col">
+            <span className="text-xs text-[#8a8a8a]">
+              {visibleAccounts.length} compte{visibleAccounts.length > 1 ? "s" : ""} affiché
+              {visibleAccounts.length > 1 ? "s" : ""}
+            </span>
+            {hasOwnershipSplit && (
+              <span className="text-[11px] text-[#6a6a6a]">
+                Total de ma part (comptes affichés)
+              </span>
+            )}
+          </div>
           <span className="text-sm font-semibold tabular-nums text-[#f5f5f5]">
             {formatEur(total)}
           </span>

@@ -455,4 +455,51 @@ describe("page Dashboard", () => {
     );
     expect(screen.getByText("Patrimoine net")).toBeInTheDocument();
   });
+
+  it("applique la part de propriété aux agrégats, enveloppes et positions (FE-01)", async () => {
+    apiMocks.getOverview.mockResolvedValue({
+      ...overview,
+      perOwner: { Romain: 14000, Sophie: 6000 },
+      accounts: [
+        overview.accounts[0],
+        {
+          ...overview.accounts[1],
+          ownerships: [
+            { ownerName: "Romain", sharePercent: 60 },
+            { ownerName: "Sophie", sharePercent: 40 },
+          ],
+        },
+        // Compte crypto de Sophie partagé en lecture, sans quote-part.
+        { ...overview.accounts[2], userId: "Sophie", ownerships: [] },
+      ],
+    });
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Patrimoine net")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Part nette (Romain)")).toBeInTheDocument();
+    // PEA détenu à 60 % : 15 000 € × 60 % = 9 000 €, soit 64,3 % de 14 000 €.
+    expect(screen.getAllByText(/9\s?000,00\s?€/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/64,3\s?%/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/15\s?000,00\s?€/)).toBeNull();
+    // Le compte crypto de Sophie, sans quote-part, ne compte pas pour Romain.
+    expect(screen.queryByText(/1\s?000,00\s?€/)).toBeNull();
+    expect(screen.getAllByText(/ma part ·/i).length).toBeGreaterThan(0);
+  });
+
+  it("affiche l'état vide quand le profil n'a aucune part (DATA-06)", async () => {
+    apiMocks.getOverview.mockResolvedValue({
+      ...overview,
+      perOwner: { Romain: 0, Sophie: 21000 },
+      accounts: overview.accounts.map((a) => ({
+        ...a,
+        userId: "Sophie",
+        ownerships: [{ ownerName: "Sophie", sharePercent: 100 }],
+      })),
+    });
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText("Aucun actif trouvé")).toBeInTheDocument(),
+    );
+  });
 });

@@ -37,12 +37,23 @@ import AccountsTab from "../components/patrimoine/AccountsTab";
 import CryptoTab from "../components/patrimoine/CryptoTab";
 import ConnectionsTab from "../components/patrimoine/ConnectionsTab";
 import RealEstateTab from "../components/patrimoine/RealEstateTab";
+import { ownerShareRatio } from "../utils/ownershipShare";
 import LoansTab from "../components/patrimoine/LoansTab";
 import { Coins } from "lucide-react";
 
 type TabKey = "accounts" | "crypto" | "connections" | "realestate" | "loans";
 
 type Notice = { kind: "success" | "error"; message: string } | null;
+
+const fxRateToEur = (
+  fxRates: Record<string, number> | undefined,
+  currency?: string | null,
+): number => {
+  const code = String(currency || "EUR").toUpperCase();
+  if (code === "EUR") return 1;
+  const rate = Number(fxRates?.[code]);
+  return Number.isFinite(rate) && rate > 0 ? rate : 1;
+};
 
 const TABS: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
   { key: "accounts", label: "Comptes", icon: <Wallet2 className="h-3.5 w-3.5" /> },
@@ -131,14 +142,90 @@ const Patrimoine: React.FC = () => {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const totals = overview?.totals || { assets: 0, debts: 0, netWorth: 0 };
-  const myShare = overview?.perOwner?.[currentUser] ?? null;
+  const myShare = overview?.perOwner
+    ? overview.perOwner[currentUser] ?? 0
+    : null;
   const hasOwnershipSplit = useMemo(() => {
     if (!overview) return false;
     return overview.accounts.some(
-      (account) => (account.ownerships || []).length > 0,
+      (account) =>
+        (account.ownerships || []).length > 0 ||
+        Boolean(account.userId && account.userId !== currentUser),
     );
-  }, [overview]);
+  }, [overview, currentUser]);
+  // Part du profil dans chaque compte : sert à pondérer les biens et prêts liés.
+  const accountShares = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const account of overview?.accounts || []) {
+      map[account.id] = ownerShareRatio(
+        account.ownerships,
+        currentUser,
+        account.userId,
+      );
+    }
+    return map;
+  }, [overview, currentUser]);
+  // Totaux du profil : dès qu'une part de propriété ou un compte d'un autre
+  // profil existe, les cartes et la répartition par enveloppe sont pondérées
+  // comme les onglets et le Dashboard (FE-01).
+  const summary = useMemo(() => {
+    if (!overview) {
+      return {
+        totals: { assets: 0, debts: 0, netWorth: 0 },
+        byType: {} as Overview["byType"],
+      };
+    }
+    if (!hasOwnershipSplit) {
+      return { totals: overview.totals, byType: overview.byType };
+    }
+    const fxRates = overview.fx?.rates;
+    let assets = 0;
+    let debts = 0;
+    const byType: Overview["byType"] = {};
+    for (const account of overview.accounts) {
+      const rate = fxRateToEur(fxRates, account.currency);
+      const holdingsValue = (account.holdings || []).reduce(
+        (sum, holding) =>
+          sum +
+          (holding.quantity || 0) *
+            (holding.price || 0) *
+            fxRateToEur(fxRates, holding.currency || account.currency),
+        0,
+      );
+      const isInvestment = [
+        "PEA",
+        "SECURITIES",
+        "CRYPTO",
+        "EMPLOYEE_SAVINGS",
+      ].includes(account.type);
+      const value =
+        isInvestment && account.cashBalance != null
+          ? (account.cashBalance || 0) * rate + holdingsValue
+          : (account.balance || 0) * rate;
+      // Même arrondi que distributeValue côté serveur : chaque part est
+      // arrondie au centime par compte.
+      const weighted =
+        Math.round(value * (accountShares[account.id] ?? 1) * 100) / 100;
+      if (account.type === "LOAN" || weighted < 0) {
+        debts += Math.abs(weighted);
+      } else {
+        assets += weighted;
+      }
+      byType[account.type] = (byType[account.type] || 0) + weighted;
+    }
+    return {
+      totals: {
+        assets: Math.round(assets * 100) / 100,
+        debts: Math.round(debts * 100) / 100,
+        netWorth: Math.round((assets - debts) * 100) / 100,
+      },
+      byType,
+    };
+  }, [overview, hasOwnershipSplit, accountShares]);
+  const totals = summary.totals;
+  // Avec des parts, la part affichée vient du même calcul que les cartes
+  // au-dessus (arrondi par compte identique à perOwner côté serveur).
+  const maPart = hasOwnershipSplit ? totals.netWorth : myShare ?? totals.netWorth;
 
   const notify = (kind: "success" | "error", message: string) => {
     setNotice({ kind, message });
@@ -250,7 +337,7 @@ const Patrimoine: React.FC = () => {
             <ShieldCheck className="h-4 w-4 text-[#60a5fa]" />
           </div>
           <p className="mt-1 text-xl font-semibold tabular-nums text-[#d4b56e]">
-            {formatEur(myShare ?? totals.netWorth)}
+            {formatEur(maPart)}
           </p>
           <p className="mt-0.5 text-[10px] text-[#6a6a6a]">
             {hasOwnershipSplit
@@ -261,7 +348,7 @@ const Patrimoine: React.FC = () => {
       </div>
 
       {/* Répartition par type */}
-      {overview && Object.keys(overview.byType).length > 0 && (
+      {overview && Object.keys(summary.byType).length > 0 && (
         <Card className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-[#d4d4d4]">Répartition par enveloppe</p>
@@ -270,7 +357,7 @@ const Patrimoine: React.FC = () => {
             </p>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            {Object.entries(overview.byType)
+            {Object.entries(summary.byType)
               .filter(([, value]) => Math.abs(value) > 0.5)
               .sort(([, a], [, b]) => Math.abs(b) - Math.abs(a))
               .map(([type, value]) => (
@@ -393,6 +480,7 @@ const Patrimoine: React.FC = () => {
           <RealEstateTab
             userId={currentUser}
             properties={overview.properties}
+            accountShares={accountShares}
             onReload={loadAll}
             notify={notify}
           />
@@ -402,6 +490,7 @@ const Patrimoine: React.FC = () => {
             userId={currentUser}
             loans={overview.loans}
             properties={overview.properties}
+            accountShares={accountShares}
             onReload={loadAll}
             notify={notify}
           />

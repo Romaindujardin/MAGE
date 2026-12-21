@@ -201,6 +201,200 @@ describe("page Patrimoine", () => {
     ).toBeInTheDocument();
   });
 
+  it("affiche 0 € pour un compte partagé sans quote-part (DATA-06)", async () => {
+    apiMocks.getOverview.mockResolvedValueOnce(
+      makeOverview({
+        totals: { assets: 5000, debts: 0, netWorth: 5000 },
+        byType: { SAVINGS: 5000 },
+        perOwner: { Romain: 0, Sophie: 5000 },
+        accounts: [
+          {
+            id: "s1",
+            userId: "Sophie",
+            name: "Livret Sophie",
+            type: "SAVINGS",
+            balance: 5000,
+            currency: "EUR",
+            ownerships: [],
+          },
+        ],
+        counts: { accounts: 1, properties: 0, loans: 0, holdings: 0 },
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "Patrimoine" });
+    expect(screen.getByText("Ma part (Romain)")).toBeInTheDocument();
+    expect(
+      screen.getByText("Après répartition des parts de propriété").parentElement,
+    ).toHaveTextContent("0 €");
+  });
+
+  it("pondère les totaux et la répartition par la part de propriété (FE-01)", async () => {
+    apiMocks.getOverview.mockResolvedValueOnce(
+      makeOverview({
+        totals: { assets: 22000, debts: 0, netWorth: 22000 },
+        byType: { CHECKING: 6000, SAVINGS: 10000, PEA: 6000 },
+        perOwner: { Romain: 11000, Sophie: 11000 },
+        accounts: [
+          {
+            id: "own",
+            userId: "Romain",
+            name: "Compte Romain",
+            type: "CHECKING",
+            balance: 1000,
+            currency: "EUR",
+            ownerships: [],
+          },
+          {
+            id: "joint",
+            userId: "Romain",
+            name: "Livret Joint",
+            type: "SAVINGS",
+            balance: 10000,
+            currency: "EUR",
+            ownerships: [
+              { ownerName: "Romain", sharePercent: 40 },
+              { ownerName: "Sophie", sharePercent: 60 },
+            ],
+          },
+          // Compte partagé en lecture seule sans quote-part : 0 pour Romain.
+          {
+            id: "read",
+            userId: "Sophie",
+            name: "Compte Lecture",
+            type: "CHECKING",
+            balance: 5000,
+            currency: "EUR",
+            ownerships: [],
+          },
+          {
+            id: "pea",
+            userId: "Romain",
+            name: "PEA",
+            type: "PEA",
+            balance: 6000,
+            currency: "EUR",
+            ownerships: [],
+          },
+        ],
+        counts: { accounts: 4, properties: 0, loans: 0, holdings: 0 },
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "Patrimoine" });
+    // 1 000 + 10 000 × 40 % + 0 (lecture seule) + 6 000 = 11 000 €.
+    expect(
+      screen.getByText("Patrimoine net").parentElement?.parentElement,
+    ).toHaveTextContent(/11[\s\u202f]*000,00[\s\u202f]*€/);
+    expect(
+      screen.getByText("Ma part (Romain)").parentElement?.parentElement,
+    ).toHaveTextContent(/11[\s\u202f]*000,00[\s\u202f]*€/);
+    expect(screen.queryByText(/22[\s\u202f]*000,00[\s\u202f]*€/)).toBeNull();
+    // Répartition pondérée : épargne 4 000 / 11 000 = 36 %, PEA 6 000 = 55 %,
+    // comptes courants (1 000 + 0 en lecture seule) = 9 %.
+    expect(screen.getByText("Épargne").parentElement).toHaveTextContent(/36\s?%/);
+    expect(screen.getByText("PEA", { selector: "span" }).parentElement).toHaveTextContent(/55\s?%/);
+    expect(screen.getByText("Comptes courants").parentElement).toHaveTextContent(/9\s?%/);
+  });
+
+  it("valorise titres, liquidités, devises, reliquat et prêt avec la part de propriété (FE-01)", async () => {
+    apiMocks.getOverview.mockResolvedValueOnce(
+      makeOverview({
+        totals: { assets: 0, debts: 0, netWorth: 0 },
+        byType: { CHECKING: 1000, SAVINGS: 10000, PEA: 9999, LOAN: -4000 },
+        perOwner: { Romain: 3510, Sophie: 5000 },
+        fx: { base: "EUR", rates: { USD: 0.9 }, missing: [] },
+        accounts: [
+          {
+            id: "own",
+            userId: "Romain",
+            name: "Compte Romain",
+            type: "CHECKING",
+            balance: 1000,
+            currency: "EUR",
+            ownerships: [],
+          },
+          {
+            id: "joint",
+            userId: "Romain",
+            name: "Livret Joint",
+            type: "SAVINGS",
+            balance: 10000,
+            currency: "EUR",
+            ownerships: [
+              { ownerName: "Romain", sharePercent: 40 },
+              { ownerName: "Sophie", sharePercent: 60 },
+            ],
+          },
+          // PEA : liquidités 500 € + 2 × 100 USD × 0,9 = 680 €.
+          // Parts 25 % Romain, 25 % Sophie : le reliquat de 50 % va au
+          // propriétaire Romain, soit 75 % de 680 € = 510 €.
+          {
+            id: "pea",
+            userId: "Romain",
+            name: "PEA Partagé",
+            type: "PEA",
+            balance: 9999,
+            cashBalance: 500,
+            currency: "EUR",
+            holdings: [
+              {
+                id: "h1",
+                accountId: "pea",
+                ticker: "TEST",
+                name: "Test",
+                quantity: 2,
+                price: 100,
+                currency: "USD",
+                costBasis: 150,
+              },
+            ],
+            ownerships: [
+              { ownerName: "Romain", sharePercent: 25 },
+              { ownerName: "Sophie", sharePercent: 25 },
+            ],
+          },
+          {
+            id: "loan",
+            userId: "Romain",
+            name: "Prêt Partagé",
+            type: "LOAN",
+            balance: -4000,
+            currency: "EUR",
+            ownerships: [
+              { ownerName: "Romain", sharePercent: 50 },
+              { ownerName: "Sophie", sharePercent: 50 },
+            ],
+          },
+        ],
+        counts: { accounts: 4, properties: 0, loans: 1, holdings: 1 },
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "Patrimoine" });
+    // Actifs : 1 000 + 4 000 + 510 = 5 510 € ; dettes : 2 000 € ; net : 3 510 €.
+    expect(
+      screen.getByText("Patrimoine net").parentElement?.parentElement,
+    ).toHaveTextContent(/3[\s\u202f]*510,00[\s\u202f]*€/);
+    expect(screen.getByText("Actifs").parentElement?.parentElement).toHaveTextContent(
+      /5[\s\u202f]*510,00[\s\u202f]*€/,
+    );
+    expect(screen.getByText("Dettes").parentElement?.parentElement).toHaveTextContent(
+      /2[\s\u202f]*000,00[\s\u202f]*€/,
+    );
+    expect(
+      screen.getByText("Ma part (Romain)").parentElement?.parentElement,
+    ).toHaveTextContent(/3[\s\u202f]*510,00[\s\u202f]*€/);
+    // PEA pondéré : 510 / 5 510 = 9 %.
+    expect(
+      screen.getByText("PEA", { selector: "span" }).parentElement,
+    ).toHaveTextContent(/9\s?%/);
+    // Prêt pondéré : -2 000 / 5 510 → affiché en dette, sans pourcentage.
+    expect(
+      screen.getByText("Prêts", { selector: "span" }).parentElement,
+    ).toHaveTextContent(/2[\s\u202f]*k[\s\u202f]*€/);
+  });
+
   it("change d'onglet au clic", async () => {
     renderPage();
     await screen.findByRole("heading", { name: "Patrimoine" });

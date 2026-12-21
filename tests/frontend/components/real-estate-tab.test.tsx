@@ -200,6 +200,17 @@ describe("RealEstateTab — synthèse et liste", () => {
     expect(within(otherCard).getByText("Plus-value").parentElement).toHaveTextContent("—");
   });
 
+  it("pondère les totaux par la part de propriété du compte (FE-01)", () => {
+    renderTab([makeProperty()], { accountShares: { "acc-1": 0.4 } });
+    const estimated = screen.getByText("Valeur estimée").parentElement!;
+    const purchase = screen.getByText("Prix d'achat cumulé").parentElement!;
+    const gain = screen.getByText("Plus-value latente").parentElement!;
+    // 350 000 × 40 % = 140 000 ; 300 000 × 40 % = 120 000 ; +20 000.
+    expect(estimated).toHaveTextContent(/140\s?000,00\s?€/);
+    expect(purchase).toHaveTextContent(/120\s?000,00\s?€/);
+    expect(gain).toHaveTextContent(/\+.*20\s?000,00\s?€/);
+  });
+
   it("affiche une moins-value en rouge et la valeur absente sans planter", () => {
     renderTab([
       makeProperty({

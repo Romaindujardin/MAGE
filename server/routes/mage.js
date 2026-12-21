@@ -1571,6 +1571,7 @@ export function createMageRouter({
       const accounts = rawAccounts.map((account) => ({
         ...publicAccount(account),
         logo: resolveAccountLogo(account, connectors),
+        ownerships: repository.listOwnerships(account.id, userId),
       }));
       res.json({ accounts });
     }),
@@ -3061,6 +3062,7 @@ export function createMageRouter({
         return {
           ...publicAccount(account),
           holdings,
+          ownerships: repository.listOwnerships(account.id, userId),
         };
       });
       res.json({ accounts: populated });

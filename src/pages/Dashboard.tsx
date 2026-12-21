@@ -329,11 +329,22 @@ const Dashboard: React.FC = () => {
         holdingsByAcc.get(h.accountId)!.push(h);
       }
 
-      // Convertir les transactions réelles en flux bancaires, en EUR.
+      // Part de propriété du profil dans chaque compte. Les soldes, les flux et
+      // les agrégats du Dashboard sont toujours ramenés à cette part.
+      const accountShare = (account: MageAccount) =>
+        ownerShareRatio(account.ownerships, currentUser, account.userId);
+      const shareByAccountId = new Map(
+        accounts.map((account: MageAccount) => [account.id, accountShare(account)]),
+      );
+
+      // Convertir les transactions réelles en flux bancaires, en EUR, pondérés
+      // par la part de propriété du compte.
       const bankTxsFormatted = (txsData || []).map((t) => ({
         date: new Date(t.date),
         amount:
-          (Number(t.amount) || 0) * fxRateToEur(fxRates, t.currency),
+          (Number(t.amount) || 0) *
+          fxRateToEur(fxRates, t.currency) *
+          (shareByAccountId.get(t.accountId) ?? 1),
         label: t.label || "",
         category: t.category || "Autre",
         subCategory: t.category || "",
@@ -369,16 +380,25 @@ const Dashboard: React.FC = () => {
           (a.type === "SAVINGS" && (holdingsByAcc.get(a.id)?.length || 0) === 0),
       );
       const totalCash = checkingAccounts.reduce(
-        (sum, a) => sum + (a.balance || 0) * fxRateToEur(fxRates, a.currency),
+        (sum, a) =>
+          sum +
+          (a.balance || 0) *
+            fxRateToEur(fxRates, a.currency) *
+            accountShare(a),
         0,
       );
 
       checkingAccounts.forEach((acc) => {
+        const share = accountShare(acc);
+        if (share <= 0) return;
         summaries.push({
           id: acc.id,
           label: acc.name,
           kind: "bank",
-          balance: (acc.balance || 0) * fxRateToEur(fxRates, acc.currency),
+          balance:
+            (acc.balance || 0) *
+            fxRateToEur(fxRates, acc.currency) *
+            share,
           income: 0,
           expenses: 0,
           net: 0,
@@ -414,8 +434,10 @@ const Dashboard: React.FC = () => {
               fxRateToEur(fxRates, h.currency || acc.currency),
           0,
         );
-        const bal = Math.max((acc.balance || 0) * accRate, hVal);
-        const pnl = hVal > 0 ? hVal - hCost : 0;
+        const share = accountShare(acc);
+        if (share <= 0) return;
+        const bal = Math.max((acc.balance || 0) * accRate, hVal) * share;
+        const pnl = (hVal > 0 ? hVal - hCost : 0) * share;
 
         totalInvBalance += bal;
         totalInvPnl += pnl;
@@ -655,7 +677,10 @@ const Dashboard: React.FC = () => {
   // ===== Crypto total (comptes patrimoine crypto) =====
   const cryptoTotalValue = cryptoAccounts.reduce(
     (sum, acc) =>
-      sum + (acc.balance || 0) * fxRateToEur(overview?.fx?.rates, acc.currency),
+      sum +
+      (acc.balance || 0) *
+        fxRateToEur(overview?.fx?.rates, acc.currency) *
+        ownerShareRatio(acc.ownerships, currentUser, acc.userId),
     0,
   );
 
@@ -746,9 +771,13 @@ const Dashboard: React.FC = () => {
       return sum + value * allocationShare(account);
     }, 0) + cryptoForOwner;
   const hasOwnershipSplit = (overview?.accounts || []).some(
-    (a) => (a.ownerships || []).length > 0,
+    (a) =>
+      (a.ownerships || []).length > 0 ||
+      Boolean(a.userId && a.userId !== currentUser),
   );
-  const userNetWorth = overview?.perOwner?.[currentUser] ?? overview?.totals?.netWorth ?? null;
+  const userNetWorth = overview?.perOwner
+    ? overview.perOwner[currentUser] ?? 0
+    : overview?.totals?.netWorth ?? null;
   const totalWealthAll =
     userNetWorth != null && (overview?.accounts || []).length > 0
       ? userNetWorth
@@ -830,15 +859,18 @@ const Dashboard: React.FC = () => {
       const envelopeLabel =
         account?.name || (isCrypto ? "Crypto & Web3" : "Investissement");
       const envelopeId = isCrypto ? "crypto" : h.accountId;
+      // Les montants des lignes sont ramenés à la part du profil, comme les
+      // agrégats et les enveloppes du Dashboard.
+      const share = account
+        ? ownerShareRatio(account.ownerships, currentUser, account.userId)
+        : 1;
 
       return {
         id: h.id || `${h.accountId}-${h.ticker || h.name}-${idx}`,
         name: h.name || h.ticker || "Position",
         symbol: h.ticker || h.isin || h.name || "",
         accountId: h.accountId,
-        ownerShare: account
-          ? ownerShareRatio(account.ownerships, currentUser, account.userId)
-          : 1,
+        ownerShare: share,
         envelopeId,
         envelopeLabel,
         type,
@@ -848,23 +880,26 @@ const Dashboard: React.FC = () => {
             ? (h.costBasis * holdingRate) / qty
             : lastPrice,
         lastPrice,
-        totalValue: totalVal,
-        investedValue: investedVal,
-        pnl,
+        totalValue: totalVal * share,
+        investedValue: investedVal * share,
+        pnl: pnl * share,
         pnlPercent,
         allocationPercent: 0,
         source: account?.name || "Patrimoine",
       };
     });
 
-    const total = list.reduce((s, h) => s + h.totalValue, 0);
+    // Un compte partagé en lecture seule sans quote-part (part 0) n'entre pas
+    // dans le patrimoine du profil : on retire ses lignes.
+    const visible = list.filter((h) => h.ownerShare > 0);
+    const total = visible.reduce((s, h) => s + h.totalValue, 0);
     if (total > 0) {
-      list.forEach((h) => {
+      visible.forEach((h) => {
         h.allocationPercent = (h.totalValue / total) * 100;
       });
     }
 
-    return list;
+    return visible;
   }, [allHoldings, overview, currentUser]);
 
   // Répartition par classe d'actifs. Les pourcentages se calculent sur la
@@ -874,8 +909,7 @@ const Dashboard: React.FC = () => {
     const totals: Record<string, number> = {};
     unifiedHoldings.forEach((holding) => {
       const type = holding.type || "other";
-      totals[type] =
-        (totals[type] || 0) + holding.totalValue * holding.ownerShare;
+      totals[type] = (totals[type] || 0) + holding.totalValue;
     });
     const crypto = cryptoForOwner || totals.crypto || 0;
     const liquidites = checkingCash + investmentCash;
@@ -948,6 +982,8 @@ const Dashboard: React.FC = () => {
       const accHoldings = holdingsByAcc.get(acc.id) || [];
       const hasHoldings = accHoldings.length > 0;
       const accRate = fxRateToEur(fxRates, acc.currency);
+      const share = ownerShareRatio(acc.ownerships, currentUser, acc.userId);
+      if (share <= 0) return;
       const balanceEur = (acc.balance || 0) * accRate;
       const cashEur =
         acc.cashBalance != null ? (acc.cashBalance || 0) * accRate : null;
@@ -976,15 +1012,16 @@ const Dashboard: React.FC = () => {
       // Même règle que getOverview : un cash connu compte toujours, même
       // sans position. Sinon on retombe sur le solde total du compte.
       const totalVal =
-        cashEur != null ? cashEur + holdingsTotal : balanceEur;
+        (cashEur != null ? cashEur + holdingsTotal : balanceEur) * share;
 
-      const pnl = hasHoldings ? holdingsTotal - holdingsCost : 0;
-      const holdingsVal = hasHoldings ? holdingsTotal : 0;
-      const investedVal = hasHoldings
-        ? holdingsCost > 0
-          ? holdingsCost
-          : holdingsVal
-        : balanceEur;
+      const pnl = hasHoldings ? (holdingsTotal - holdingsCost) * share : 0;
+      const holdingsVal = hasHoldings ? holdingsTotal * share : 0;
+      const investedVal =
+        (hasHoldings
+          ? holdingsCost > 0
+            ? holdingsCost
+            : holdingsTotal
+          : balanceEur) * share;
       const pnlPct = investedVal > 0 ? (pnl / investedVal) * 100 : 0;
 
       const upper = acc.name.toUpperCase();
@@ -1041,7 +1078,7 @@ const Dashboard: React.FC = () => {
         totalValue: totalVal,
         holdingsValue: holdingsVal,
         investedValue: investedVal,
-        cashBalance: cash,
+        cashBalance: cash * share,
         pnl,
         pnlPercent: pnlPct,
         positionsCount: accHoldings.length,
@@ -1050,25 +1087,36 @@ const Dashboard: React.FC = () => {
       });
     });
 
-    // 2. Crypto & Web3 (agrégation de tous les wallets crypto)
+    // 2. Crypto & Web3 (agrégation de tous les wallets crypto détenus)
     const cryptoAccs = accounts.filter((a) => a.type === "CRYPTO");
-    if (cryptoAccs.length > 0) {
-      const cryptoHoldings = allHoldings.filter((h) => {
-        const a = accounts.find((acc) => acc.id === h.accountId);
-        return a?.type === "CRYPTO";
-      });
-      const cryptoTotal = cryptoAccs.reduce(
+    const ownedCryptoAccs = cryptoAccs.filter(
+      (a) => ownerShareRatio(a.ownerships, currentUser, a.userId) > 0,
+    );
+    if (ownedCryptoAccs.length > 0) {
+      const ownedCryptoIds = new Set(ownedCryptoAccs.map((a) => a.id));
+      const cryptoHoldings = allHoldings.filter((h) =>
+        ownedCryptoIds.has(h.accountId),
+      );
+      const cryptoTotal = ownedCryptoAccs.reduce(
         (sum, a) =>
-          sum + (a.balance || 0) * fxRateToEur(fxRates, a.currency),
+          sum +
+          (a.balance || 0) *
+            fxRateToEur(fxRates, a.currency) *
+            ownerShareRatio(a.ownerships, currentUser, a.userId),
         0,
       );
-      const cryptoCost = cryptoHoldings.reduce(
-        (s, h) =>
+      const cryptoCost = cryptoHoldings.reduce((s, h) => {
+        const a = accounts.find((acc) => acc.id === h.accountId);
+        const share = a
+          ? ownerShareRatio(a.ownerships, currentUser, a.userId)
+          : 1;
+        return (
           s +
           (h.costBasis ?? (h.quantity || 0) * (h.price || 0)) *
-            fxRateToEur(fxRates, h.currency),
-        0,
-      );
+            fxRateToEur(fxRates, h.currency) *
+            share
+        );
+      }, 0);
       const cryptoPnl = cryptoTotal > 0 && cryptoCost > 0 ? cryptoTotal - cryptoCost : 0;
       const cryptoPnlPct = cryptoCost > 0 ? (cryptoPnl / cryptoCost) * 100 : 0;
       list.push({
@@ -1102,7 +1150,7 @@ const Dashboard: React.FC = () => {
     list.sort((a, b) => orderScore(a.id, a.label) - orderScore(b.id, b.label));
 
     return list;
-  }, [overview, allHoldings]);
+  }, [overview, allHoldings, currentUser]);
 
   // Onglets des enveloppes (hors « Vue Globale », désormais toujours affichée)
   const navigationTabs = useMemo(() => {
@@ -2460,6 +2508,11 @@ const Dashboard: React.FC = () => {
                             </td>
                             <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
                               {formatCurrency(h.totalValue)}
+                              {h.ownerShare < 1 && (
+                                <div className="text-[11px] font-normal text-[#8a8a8a]">
+                                  ma part · {formatPercent(h.ownerShare * 100, 0)}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                               {formatPercent(weight, 1)}
@@ -3052,6 +3105,11 @@ const Dashboard: React.FC = () => {
                               </td>
                               <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
                                 {formatCurrency(h.totalValue)}
+                                {h.ownerShare < 1 && (
+                                  <div className="text-[11px] font-normal text-[#8a8a8a]">
+                                    ma part · {formatPercent(h.ownerShare * 100, 0)}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                                 {formatPercent(weight, 1)}

@@ -182,6 +182,38 @@ describe("CryptoTab", () => {
     apiMocks.saveSecret.mockResolvedValue({ saved: true });
   });
 
+  it("applique la part de propriété au total crypto (FE-01)", async () => {
+    apiMocks.getCryptoAccounts.mockResolvedValue([
+      makeAccount({
+        id: "acc-joint",
+        userId: "Romain",
+        name: "Crypto Joint",
+        balance: 2000,
+        ownerships: [
+          { id: "o1", accountId: "acc-joint", ownerName: "Romain", sharePercent: 60 },
+          { id: "o2", accountId: "acc-joint", ownerName: "Sophie", sharePercent: 40 },
+        ],
+      }),
+      makeAccount({
+        id: "acc-sophie",
+        userId: "Sophie",
+        name: "Binance Sophie",
+        balance: 9000,
+        ownerships: [],
+        holdings: [],
+      }),
+    ]);
+    renderTab();
+    expect(await screen.findByText("Crypto Joint")).toBeInTheDocument();
+    // 2 000 × 60 % + 0 (compte de Sophie sans quote-part) = 1 200 €.
+    expect(
+      screen.getByText("Valeur Totale Crypto").nextElementSibling,
+    ).toHaveTextContent(/1\s*200,00\s*€/);
+    expect(
+      screen.getByText(/part de propriété appliquée/),
+    ).toBeInTheDocument();
+  });
+
   it("affiche le chargement, les KPI, les filtres et les comptes chargés", async () => {
     let resolveLoad!: (accounts: MageAccount[]) => void;
     apiMocks.getCryptoAccounts.mockReturnValue(

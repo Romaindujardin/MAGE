@@ -725,5 +725,64 @@ describe("Patrimoine — comptes et quotes-parts joints", () => {
     expect(repo.listAccounts("Inconnu")).toHaveLength(0);
     expect(repo.getAccount(account.id, "Inconnu")).toBeNull();
   });
+
+  it("crédite le propriétaire pour un compte partagé sans parts (DATA-06)", () => {
+    const db = new Database(":memory:");
+    initializeMageSchema(db);
+    const repo = new MageRepository(db);
+    try {
+      const account = repo.createAccount("Sophie", {
+        name: "Livret Sophie",
+        type: "SAVINGS",
+        balance: 3000,
+      });
+      // Partage en lecture seule avec Romain, sans aucune quote-part.
+      db.prepare(
+        `INSERT INTO account_shares
+           (account_id, member_username, permission, created_at, created_by)
+         VALUES (?, ?, 'read', ?, ?)`,
+      ).run(account.id, "Romain", new Date().toISOString(), "Sophie");
+
+      const romainOverview = repo.getOverview("Romain");
+      expect(romainOverview.accounts.some((a) => a.id === account.id)).toBe(true);
+      expect(romainOverview.perOwner["Romain"]).toBe(0);
+      expect(romainOverview.perOwner["Sophie"]).toBe(3000);
+
+      const sophieOverview = repo.getOverview("Sophie");
+      expect(sophieOverview.perOwner["Sophie"]).toBe(3000);
+      expect(sophieOverview.perOwner["Romain"]).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("attribue le reliquat des parts au propriétaire du compte (DATA-06)", () => {
+    const db = new Database(":memory:");
+    initializeMageSchema(db);
+    const repo = new MageRepository(db);
+    try {
+      const account = repo.createAccount("Romain", {
+        name: "Compte partiel",
+        type: "CHECKING",
+        balance: 4000,
+      });
+      repo.replaceOwnerships(account.id, "Romain", [
+        { ownerName: "Romain", sharePercent: 30 },
+        { ownerName: "Sophie", sharePercent: 20 },
+      ]);
+
+      // 30 % pour Romain + 50 % de reliquat pour le propriétaire, 20 % pour Sophie.
+      const romainOverview = repo.getOverview("Romain");
+      expect(romainOverview.perOwner["Romain"]).toBe(3200);
+      expect(romainOverview.perOwner["Sophie"]).toBe(800);
+
+      // Même résultat vu par Sophie : le lecteur ne reçoit pas le reliquat.
+      const sophieOverview = repo.getOverview("Sophie");
+      expect(sophieOverview.perOwner["Romain"]).toBe(3200);
+      expect(sophieOverview.perOwner["Sophie"]).toBe(800);
+    } finally {
+      db.close();
+    }
+  });
 });
 

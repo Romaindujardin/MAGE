@@ -42,6 +42,8 @@ type Notify = (kind: "success" | "error", message: string) => void;
 interface RealEstateTabProps {
   userId: string;
   properties: Property[];
+  // Part du profil dans chaque compte (0 à 1) : pondère les totaux des biens.
+  accountShares?: Record<string, number>;
   onReload: () => Promise<void>;
   notify: Notify;
 }
@@ -49,6 +51,7 @@ interface RealEstateTabProps {
 const RealEstateTab: React.FC<RealEstateTabProps> = ({
   userId,
   properties,
+  accountShares = {},
   onReload,
   notify,
 }) => {
@@ -65,12 +68,24 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
   const [geocodingId, setGeocodingId] = useState<string | null>(null);
 
   const totalValue = useMemo(
-    () => properties.reduce((sum, property) => sum + (property.currentValue || 0), 0),
-    [properties],
+    () =>
+      properties.reduce((sum, property) => {
+        const share = property.accountId != null
+          ? accountShares[property.accountId] ?? 1
+          : 1;
+        return sum + (property.currentValue || 0) * share;
+      }, 0),
+    [properties, accountShares],
   );
   const totalPurchase = useMemo(
-    () => properties.reduce((sum, property) => sum + (property.purchasePrice || 0), 0),
-    [properties],
+    () =>
+      properties.reduce((sum, property) => {
+        const share = property.accountId != null
+          ? accountShares[property.accountId] ?? 1
+          : 1;
+        return sum + (property.purchasePrice || 0) * share;
+      }, 0),
+    [properties, accountShares],
   );
 
   const openDetail = async (property: Property) => {

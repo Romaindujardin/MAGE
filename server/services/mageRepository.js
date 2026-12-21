@@ -7,6 +7,7 @@ import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import { nowIso, round2 } from "../lib/validate.js";
 import { normalizeCurrencyCode } from "./marketData.js";
+import { distributeValue } from "./ownership.js";
 
 const parseJson = (value, fallback = null) => {
   if (!value) return fallback;
@@ -1672,7 +1673,9 @@ export class MageRepository {
     let assets = 0;
     let debts = 0;
     const byType = {};
-    const perOwner = {};
+    // Le profil demandeur figure toujours, même à 0 (compte partagé en lecture
+    // seule sans quote-part), pour que sa part ne retombe pas sur le total.
+    const perOwner = { [userId]: 0 };
 
     for (const account of accounts) {
       const accountRate = getRate(account.currency);
@@ -1701,19 +1704,13 @@ export class MageRepository {
 
       byType[account.type] = (byType[account.type] || 0) + value;
 
+      // Sans quote-part, ou pour le reliquat, la valeur revient au titulaire
+      // du compte (account.userId), jamais au lecteur qui consulte l'overview.
       const shares = ownershipByAccount.get(account.id) || [];
-      if (shares.length === 0) {
-        perOwner[userId] = (perOwner[userId] || 0) + value;
-      } else {
-        for (const share of shares) {
-          perOwner[share.ownerName] =
-            (perOwner[share.ownerName] || 0) + (value * share.sharePercent) / 100;
-        }
-        const allocated = shares.reduce((sum, s) => sum + s.sharePercent, 0);
-        if (allocated < 100) {
-          perOwner[userId] =
-            (perOwner[userId] || 0) + (value * (100 - allocated)) / 100;
-        }
+      const accountOwner = account.userId || userId;
+      const distribution = distributeValue(value, shares, accountOwner);
+      for (const [ownerName, ownerValue] of Object.entries(distribution)) {
+        perOwner[ownerName] = (perOwner[ownerName] || 0) + ownerValue;
       }
     }
 

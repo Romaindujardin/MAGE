@@ -169,13 +169,43 @@ describe("AccountsTab", () => {
       screen.getByRole("heading", { name: "Comptes normalisés" }),
     ).toBeInTheDocument();
     expect(screen.getByText("4 comptes affichés")).toBeInTheDocument();
-    expect(screen.getByText(/182\s?910,00\s?€/)).toBeInTheDocument();
+    // 5 000 + 12 000 × 60 % (PEA partagé) − 200 000 + 100 × 0,9 = −187 710 €.
+    expect(screen.getByText(/187\s?710,00\s?€/)).toBeInTheDocument();
     expect(screen.getAllByText("Manuel").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Connecté").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Sidecar BoursoBank")).toBeInTheDocument();
     expect(screen.getByText("Dette")).toBeInTheDocument();
     expect(screen.getByText("Archivé")).toBeInTheDocument();
     expect(screen.getByText(/FR76…0123/)).toBeInTheDocument();
+  });
+
+  it("calcule le total sur la part de propriété du profil (FE-01)", () => {
+    renderTab({
+      accounts: [
+        makeAccount({ id: "acc-own", userId: "Romain", balance: 1000 }),
+        makeAccount({
+          id: "acc-joint",
+          userId: "Romain",
+          balance: 2000,
+          ownerships: [
+            { id: "o1", accountId: "acc-joint", ownerName: "Romain", sharePercent: 40 },
+            { id: "o2", accountId: "acc-joint", ownerName: "Sophie", sharePercent: 60 },
+          ],
+        }),
+        makeAccount({
+          id: "acc-sophie",
+          userId: "Sophie",
+          name: "Compte de Sophie",
+          balance: 5000,
+        }),
+      ],
+    });
+    // 1 000 + 2 000 × 40 % + 0 (compte de Sophie sans quote-part) = 1 800 €.
+    expect(screen.getByText(/1\s?800,00\s?€/)).toBeInTheDocument();
+    expect(screen.getByText("3 comptes affichés")).toBeInTheDocument();
+    expect(
+      screen.getByText("Total de ma part (comptes affichés)"),
+    ).toBeInTheDocument();
   });
 
   it("filtre les comptes manuels, connectés et tous", () => {
