@@ -19,121 +19,193 @@ import { syncTricountWithDatabase } from "../utils/tricountStorage";
 const modeLabel = (mode?: string) =>
   mode === "family" ? "Famille" : "Couple";
 
-const BudgetHouseholdInvitations: React.FC = () => {
-  const { currentUser } = useUser();
-  const [state, setState] = useState<BudgetHouseholdState | null>(() =>
-    currentUser ? getCachedBudgetHouseholdState(currentUser) : null,
-  );
-  const [index, setIndex] = useState(0);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export interface BudgetHouseholdInvitationsController {
+  invitations: BudgetHouseholdInvitation[];
+  current: BudgetHouseholdInvitation | null;
+  index: number;
+  busyId: string | null;
+  error: string | null;
+  goPrev: () => void;
+  goNext: () => void;
+  handleAccept: () => Promise<void>;
+  handleDecline: () => Promise<void>;
+}
 
-  const refresh = useCallback(async () => {
-    if (!currentUser) return;
-    const previousId =
-      getCachedBudgetHouseholdState(currentUser)?.household?.id || null;
-    const next = await syncBudgetHousehold(currentUser);
-    const nextId = next?.household?.id || null;
-    if (previousId !== nextId) {
-      await Promise.all([
-        syncSavingsWithDatabase(currentUser),
-        syncTricountWithDatabase(currentUser),
-      ]);
-      window.dispatchEvent(new Event("savings_strategy_updated"));
-      window.dispatchEvent(new Event("tricount_data_updated"));
-    }
-    setState(next);
-  }, [currentUser]);
+/**
+ * Charge et met à jour les invitations au foyer. Le contrôleur est partagé
+ * entre la sidebar (bureau) et le menu Profil du dock (mobile), qui affiche
+ * aussi le compteur dans une pastille.
+ */
+export const useBudgetHouseholdInvitations =
+  (): BudgetHouseholdInvitationsController => {
+    const { currentUser } = useUser();
+    const [state, setState] = useState<BudgetHouseholdState | null>(() =>
+      currentUser ? getCachedBudgetHouseholdState(currentUser) : null,
+    );
+    const [index, setIndex] = useState(0);
+    const [busyId, setBusyId] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!currentUser) {
-      setState(null);
-      return;
-    }
-    setState(getCachedBudgetHouseholdState(currentUser));
-    setIndex(0);
-    setError(null);
-    void refresh();
-    const interval = window.setInterval(() => {
-      void refresh();
-    }, 30000);
-    const handleUpdated = (event: Event) => {
-      const detail = (event as CustomEvent).detail;
-      if (detail?.username && detail.username !== currentUser) return;
-      setState(
-        detail?.state ?? getCachedBudgetHouseholdState(currentUser),
-      );
-    };
-    window.addEventListener(BUDGET_HOUSEHOLD_UPDATED_EVENT, handleUpdated);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener(BUDGET_HOUSEHOLD_UPDATED_EVENT, handleUpdated);
-    };
-  }, [currentUser, refresh]);
+    const refresh = useCallback(async () => {
+      if (!currentUser) return;
+      const previousId =
+        getCachedBudgetHouseholdState(currentUser)?.household?.id || null;
+      const next = await syncBudgetHousehold(currentUser);
+      const nextId = next?.household?.id || null;
+      if (previousId !== nextId) {
+        await Promise.all([
+          syncSavingsWithDatabase(currentUser),
+          syncTricountWithDatabase(currentUser),
+        ]);
+        window.dispatchEvent(new Event("savings_strategy_updated"));
+        window.dispatchEvent(new Event("tricount_data_updated"));
+      }
+      setState(next);
+    }, [currentUser]);
 
-  const invitations = useMemo<BudgetHouseholdInvitation[]>(() => {
-    const list = Array.isArray(state?.invitations) ? state.invitations : [];
-    return list.filter((invitation) => invitation?.id);
-  }, [state]);
-
-  useEffect(() => {
-    if (invitations.length === 0) {
+    useEffect(() => {
+      if (!currentUser) {
+        setState(null);
+        return;
+      }
+      setState(getCachedBudgetHouseholdState(currentUser));
       setIndex(0);
-    } else if (index >= invitations.length) {
-      setIndex(invitations.length - 1);
-    }
-  }, [invitations.length, index]);
+      setError(null);
+      void refresh();
+      const interval = window.setInterval(() => {
+        void refresh();
+      }, 30000);
+      const handleUpdated = (event: Event) => {
+        const detail = (event as CustomEvent).detail;
+        if (detail?.username && detail.username !== currentUser) return;
+        setState(
+          detail?.state ?? getCachedBudgetHouseholdState(currentUser),
+        );
+      };
+      window.addEventListener(BUDGET_HOUSEHOLD_UPDATED_EVENT, handleUpdated);
+      return () => {
+        window.clearInterval(interval);
+        window.removeEventListener(
+          BUDGET_HOUSEHOLD_UPDATED_EVENT,
+          handleUpdated,
+        );
+      };
+    }, [currentUser, refresh]);
 
-  if (!currentUser || invitations.length === 0) return null;
+    const invitations = useMemo<BudgetHouseholdInvitation[]>(() => {
+      const list = Array.isArray(state?.invitations) ? state.invitations : [];
+      return list.filter((invitation) => invitation?.id);
+    }, [state]);
 
-  const current = invitations[Math.min(index, invitations.length - 1)];
+    useEffect(() => {
+      if (invitations.length === 0) {
+        setIndex(0);
+      } else if (index >= invitations.length) {
+        setIndex(invitations.length - 1);
+      }
+    }, [invitations.length, index]);
+
+    const current =
+      invitations.length > 0
+        ? (invitations[Math.min(index, invitations.length - 1)] ?? null)
+        : null;
+
+    const handleAccept = async () => {
+      if (!currentUser || !current || busyId) return;
+      setBusyId(current.id);
+      setError(null);
+      try {
+        const next = await acceptBudgetHouseholdInvitation(current.id);
+        applyBudgetHouseholdState(currentUser, next);
+        setState(next);
+        await Promise.all([
+          syncSavingsWithDatabase(currentUser),
+          syncTricountWithDatabase(currentUser),
+        ]);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Impossible d'accepter l'invitation.",
+        );
+      } finally {
+        setBusyId(null);
+      }
+    };
+
+    const handleDecline = async () => {
+      if (!current || busyId) return;
+      setBusyId(current.id);
+      setError(null);
+      try {
+        const next = await declineBudgetHouseholdInvitation(current.id);
+        if (currentUser) applyBudgetHouseholdState(currentUser, next);
+        setState(next);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Impossible de refuser l'invitation.",
+        );
+      } finally {
+        setBusyId(null);
+      }
+    };
+
+    const goPrev = () => {
+      if (invitations.length === 0) return;
+      setIndex(
+        (prev) => (prev - 1 + invitations.length) % invitations.length,
+      );
+    };
+    const goNext = () => {
+      if (invitations.length === 0) return;
+      setIndex((prev) => (prev + 1) % invitations.length);
+    };
+
+    return {
+      invitations,
+      current,
+      index,
+      busyId,
+      error,
+      goPrev,
+      goNext,
+      handleAccept,
+      handleDecline,
+    };
+  };
+
+interface InvitationsViewProps {
+  controller: BudgetHouseholdInvitationsController;
+  embedded?: boolean;
+}
+
+const BudgetHouseholdInvitationsView: React.FC<InvitationsViewProps> = ({
+  controller,
+  embedded = false,
+}) => {
+  const {
+    invitations,
+    current,
+    index,
+    busyId,
+    error,
+    goPrev,
+    goNext,
+    handleAccept,
+    handleDecline,
+  } = controller;
+
   if (!current) return null;
-
-  const handleAccept = async () => {
-    if (busyId) return;
-    setBusyId(current.id);
-    setError(null);
-    try {
-      const next = await acceptBudgetHouseholdInvitation(current.id);
-      applyBudgetHouseholdState(currentUser, next);
-      setState(next);
-      await Promise.all([
-        syncSavingsWithDatabase(currentUser),
-        syncTricountWithDatabase(currentUser),
-      ]);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Impossible d'accepter l'invitation.",
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDecline = async () => {
-    if (busyId) return;
-    setBusyId(current.id);
-    setError(null);
-    try {
-      const next = await declineBudgetHouseholdInvitation(current.id);
-      applyBudgetHouseholdState(currentUser, next);
-      setState(next);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Impossible de refuser l'invitation.",
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const goPrev = () =>
-    setIndex((prev) => (prev - 1 + invitations.length) % invitations.length);
-  const goNext = () => setIndex((prev) => (prev + 1) % invitations.length);
 
   return (
     <div
-      className="mx-3 mb-2 rounded-xl border border-[rgba(200,165,94,0.35)] bg-[#161616] px-3 py-2.5 shadow-lg"
+      className={
+        embedded
+          ? "border-b border-[rgba(255,255,255,0.08)] bg-[rgba(200,165,94,0.06)] px-3 py-3"
+          : "mx-3 mb-2 rounded-xl border border-[rgba(200,165,94,0.35)] bg-[#161616] px-3 py-2.5 shadow-lg"
+      }
       data-testid="budget-household-invitations"
       role="status"
       aria-live="polite"
@@ -211,6 +283,37 @@ const BudgetHouseholdInvitations: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const StandaloneBudgetHouseholdInvitations: React.FC<{
+  embedded?: boolean;
+}> = ({ embedded }) => {
+  const controller = useBudgetHouseholdInvitations();
+  return (
+    <BudgetHouseholdInvitationsView
+      controller={controller}
+      embedded={embedded}
+    />
+  );
+};
+
+interface BudgetHouseholdInvitationsProps {
+  controller?: BudgetHouseholdInvitationsController;
+  embedded?: boolean;
+}
+
+const BudgetHouseholdInvitations: React.FC<
+  BudgetHouseholdInvitationsProps
+> = ({ controller, embedded }) => {
+  if (controller) {
+    return (
+      <BudgetHouseholdInvitationsView
+        controller={controller}
+        embedded={embedded}
+      />
+    );
+  }
+  return <StandaloneBudgetHouseholdInvitations embedded={embedded} />;
 };
 
 export default BudgetHouseholdInvitations;

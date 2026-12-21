@@ -445,7 +445,9 @@ describe("page SavingsStrategy", () => {
       "Romain",
     );
     expect(onStrategySaved).toHaveBeenCalledWith(baseStrategy);
-    expect(await screen.findByText("Plan sauvegardé !")).toBeInTheDocument();
+    const savedToast = await screen.findByText("Plan sauvegardé !");
+    expect(savedToast).toBeInTheDocument();
+    expect(savedToast.closest("[role=status]")).toHaveClass("app-toast");
   });
 
   it("réinitialise avec le modèle par défaut après confirmation", () => {

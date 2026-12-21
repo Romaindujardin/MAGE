@@ -11,13 +11,9 @@
 }
 
 :root {
-  /* Géométrie du dock mobile, partagée par le dock et le toast. */
+  /* Géométrie du dock mobile. */
   --mobile-dock-offset: 12px;
   --mobile-dock-height: 50px;
-  --mobile-dock-stack-height: calc(
-    var(--mobile-dock-offset) + var(--mobile-dock-height) +
-      env(safe-area-inset-bottom, 0px)
-  );
 }
 
 /* Dock de navigation mobile : détaché du bas, légèrement transparent */
@@ -25,15 +21,16 @@
   bottom: calc(var(--mobile-dock-offset) + env(safe-area-inset-bottom, 0px));
 }
 
-/* Toast mobile : placé au-dessus du dock et de ses notifications */
-.mobile-toast {
-  bottom: calc(var(--mobile-dock-stack-height) + 10px);
-}
-
-@media (min-width: 768px) {
-  .mobile-toast {
-    bottom: 1.5rem;
-  }
+/* Notifications éphémères : en haut, au centre de l'écran. */
+.app-toast {
+  position: fixed;
+  top: calc(1rem + env(safe-area-inset-top, 0px));
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  z-index: 50;
+  width: fit-content;
+  max-width: min(28rem, calc(100vw - 2rem));
 }
 
 .mobile-dock-nav {

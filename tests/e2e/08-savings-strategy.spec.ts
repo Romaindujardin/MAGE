@@ -68,7 +68,21 @@ test.describe("Épargne et stratégie", () => {
     await expect(page.getByText("Espace Solo")).toBeVisible();
 
     await page.getByRole("button", { name: "Sauvegarder le plan" }).click();
-    await expect(page.getByText("Plan sauvegardé !")).toBeVisible();
+    const savedToast = page
+      .getByRole("status")
+      .filter({ hasText: "Plan sauvegardé !" });
+    await expect(savedToast).toBeVisible();
+    // Le toast éphémère est fixé en haut au centre de l'écran.
+    const savedToastBox = await savedToast.boundingBox();
+    const viewportSize = page.viewportSize();
+    expect(savedToastBox).not.toBeNull();
+    expect(viewportSize).not.toBeNull();
+    expect(savedToastBox!.y).toBeGreaterThanOrEqual(8);
+    expect(savedToastBox!.y).toBeLessThanOrEqual(40);
+    const savedToastCenterX = savedToastBox!.x + savedToastBox!.width / 2;
+    expect(
+      Math.abs(savedToastCenterX - viewportSize!.width / 2),
+    ).toBeLessThanOrEqual(2);
 
     // Ouvrir le menu des 3 modes puis la modale de création de foyer.
     await page.locator("main").getByRole("button", { name: "Mode Solo" }).click();

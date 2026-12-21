@@ -394,11 +394,11 @@ describe("page BudgetTricount", () => {
         "Romain",
       ),
     );
-    expect(
-      await screen.findByText(
-        "Dépense ajoutée avec succès (Décembre 2026) !",
-      ),
-    ).toBeInTheDocument();
+    const toastMessage = await screen.findByText(
+      "Dépense ajoutée avec succès (Décembre 2026) !",
+    );
+    expect(toastMessage).toBeInTheDocument();
+    expect(toastMessage.closest("[role=status]")).toHaveClass("app-toast");
     expect(
       screen.queryByRole("heading", { name: "Nouvelle dépense" }),
     ).not.toBeInTheDocument();

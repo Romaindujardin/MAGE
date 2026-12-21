@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { MageLogo, MageWordmark } from "./MageBrand";
-import BudgetHouseholdInvitations from "./BudgetHouseholdInvitations";
+import BudgetHouseholdInvitations, {
+  useBudgetHouseholdInvitations,
+} from "./BudgetHouseholdInvitations";
 import type { LucideIcon } from "lucide-react";
 
 interface NavChild {
@@ -103,8 +105,12 @@ const Sidebar: React.FC = () => {
   const activeDisplayName = currentDisplayName || displayNameFor(currentUser);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const mobileUserMenuRef = useRef<HTMLDivElement>(null);
+  const householdInvitations = useBudgetHouseholdInvitations();
+  const mobileInvitationCount = isMobileViewport
+    ? householdInvitations.invitations.length
+    : 0;
 
-  // Suit la largeur d'écran pour placer les invitations au-dessus du dock mobile.
+  // Suit la largeur d'écran pour placer les invitations dans le menu Profil mobile.
   useEffect(() => {
     if (
       typeof window === "undefined" ||
@@ -118,35 +124,6 @@ const Sidebar: React.FC = () => {
     mediaQuery.addEventListener?.("change", update);
     return () => mediaQuery.removeEventListener?.("change", update);
   }, []);
-
-  // Mesure la pile dock + notifications pour placer le toast mobile au-dessus.
-  useEffect(() => {
-    const dock = mobileUserMenuRef.current;
-    if (!isMobileViewport || !dock) return;
-    const updateStackHeight = () => {
-      const { top } = dock.getBoundingClientRect();
-      if (top <= 0) return;
-      const stackHeight = Math.max(0, Math.round(window.innerHeight - top));
-      document.documentElement.style.setProperty(
-        "--mobile-dock-stack-height",
-        `${stackHeight}px`,
-      );
-    };
-    updateStackHeight();
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(updateStackHeight);
-    observer?.observe(dock);
-    window.addEventListener("resize", updateStackHeight);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", updateStackHeight);
-      document.documentElement.style.removeProperty(
-        "--mobile-dock-stack-height",
-      );
-    };
-  }, [isMobileViewport]);
 
   // Fermer les menus utilisateur lors d'un clic extérieur, changement d'URL ou touche Échap
   useEffect(() => {
@@ -432,8 +409,10 @@ const Sidebar: React.FC = () => {
         })}
       </nav>
 
-      {/* Notifications d'invitation au foyer Budget & Stratégie */}
-      {!isMobileViewport && <BudgetHouseholdInvitations />}
+      {/* Notifications d'invitation au foyer Budget & Stratégie (sidebar bureau) */}
+      {!isMobileViewport && (
+        <BudgetHouseholdInvitations controller={householdInvitations} />
+      )}
 
       {/* Bottom section: User selector */}
       <div className="mt-auto border-t border-[rgba(255,255,255,0.06)]">
@@ -483,13 +462,22 @@ const Sidebar: React.FC = () => {
         ref={mobileUserMenuRef}
         className="mobile-dock md:hidden fixed inset-x-0 z-40"
       >
-        {isMobileViewport && <BudgetHouseholdInvitations />}
         {isMobileUserMenuOpen && (
           <div className="mb-2 flex justify-end px-3">
             <div
               data-testid="mobile-profile-menu"
-              className="w-fit max-w-full overflow-hidden rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#161616] shadow-2xl"
+              className={`${
+                mobileInvitationCount > 0
+                  ? "w-[min(21rem,calc(100vw-1.5rem))]"
+                  : "w-fit"
+              } max-h-[calc(100dvh-5.5rem)] max-w-full overflow-x-hidden overflow-y-auto rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#161616] shadow-2xl`}
             >
+              {mobileInvitationCount > 0 && (
+                <BudgetHouseholdInvitations
+                  controller={householdInvitations}
+                  embedded
+                />
+              )}
               {userMenuList}
             </div>
           </div>
@@ -537,7 +525,13 @@ const Sidebar: React.FC = () => {
               setIsUserMenuOpen(false);
               setIsMobileUserMenuOpen((open) => !open);
             }}
-            aria-label={`Profil de ${activeDisplayName || currentUser}`}
+            aria-label={`Profil de ${activeDisplayName || currentUser}${
+              mobileInvitationCount > 0
+                ? ` (${mobileInvitationCount} notification${
+                    mobileInvitationCount > 1 ? "s" : ""
+                  })`
+                : ""
+            }`}
             title="Profil"
             aria-expanded={isMobileUserMenuOpen}
             className={`relative flex h-12 flex-1 basis-0 min-w-0 items-center justify-center px-1 font-medium transition-colors ${
@@ -546,11 +540,24 @@ const Sidebar: React.FC = () => {
                 : "text-[#8a8a8a] active:text-[#f5f5f5]"
             }`}
           >
-            <span
-              className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold"
-              style={{ background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }}
-            >
-              {getInitials(activeDisplayName || currentUser)}
+            <span className="relative flex h-5 w-5 items-center justify-center">
+              <span
+                className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold"
+                style={{ background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }}
+              >
+                {getInitials(activeDisplayName || currentUser)}
+              </span>
+              {mobileInvitationCount > 0 && (
+                <span
+                  data-testid="mobile-profile-badge"
+                  aria-hidden="true"
+                  className="absolute -right-1 -top-1 flex h-[11px] min-w-[11px] items-center justify-center rounded-full bg-red-500 px-0.5 text-[8px] font-bold leading-none text-white ring-2 ring-[#0e0e0e]"
+                >
+                  {mobileInvitationCount > 9
+                    ? "9+"
+                    : mobileInvitationCount}
+                </span>
+              )}
             </span>
             <DockIndicator active={isMobileUserMenuOpen} />
           </button>

@@ -16,21 +16,31 @@ const NARROW_VIEWPORT = { width: 320, height: 700 };
 const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
-const expectBudgetToastAboveDock = async (page: Page, viewportWidth: number) => {
-  const dock = page.getByRole("navigation", { name: "Navigation mobile" });
-  await expect(dock).toBeVisible();
+const expectBudgetToastAtTopCenter = async (
+  page: Page,
+  viewportWidth: number,
+  withDock = true,
+) => {
   const toast = page
     .getByRole("status")
     .filter({ hasText: /Dépense ajoutée avec succès/ });
   await expect(toast).toBeVisible();
   const toastBox = await toast.boundingBox();
-  const dockBox = await dock.boundingBox();
   expect(toastBox).not.toBeNull();
-  expect(dockBox).not.toBeNull();
-  expect(toastBox!.y).toBeGreaterThanOrEqual(0);
+  // Le toast est en haut de l'écran, centré horizontalement.
+  expect(toastBox!.y).toBeGreaterThanOrEqual(8);
+  expect(toastBox!.y).toBeLessThanOrEqual(40);
   expect(toastBox!.x).toBeGreaterThanOrEqual(0);
   expect(toastBox!.x + toastBox!.width).toBeLessThanOrEqual(viewportWidth);
-  expect(dockBox!.y - (toastBox!.y + toastBox!.height)).toBeGreaterThan(0);
+  const toastCenterX = toastBox!.x + toastBox!.width / 2;
+  expect(Math.abs(toastCenterX - viewportWidth / 2)).toBeLessThanOrEqual(2);
+  if (withDock) {
+    const dock = page.getByRole("navigation", { name: "Navigation mobile" });
+    await expect(dock).toBeVisible();
+    const dockBox = await dock.boundingBox();
+    expect(dockBox).not.toBeNull();
+    expect(toastBox!.y + toastBox!.height).toBeLessThan(dockBox!.y);
+  }
 };
 
 const addFixedExpenseViaUi = async (page: Page, label: string) => {
@@ -51,7 +61,8 @@ const addFixedExpenseViaUi = async (page: Page, label: string) => {
   await expect(dialog).toHaveCount(0);
 };
 
-const TOAST_DOCK_VIEWPORTS = [
+const TOAST_VIEWPORTS = [
+  { width: 1280, height: 800 },
   { width: 767, height: 800 },
   { width: 700, height: 800 },
   NARROW_VIEWPORT,
@@ -168,17 +179,17 @@ test.describe("Parcours mobile", () => {
     await expect(page).toHaveURL(/\/budget$/);
 
     await addFixedExpenseViaUi(page, "Courses Mobile");
-    // Le toast reste dans l'écran et au-dessus du dock mobile.
-    await expectBudgetToastAboveDock(page, MOBILE_VIEWPORT.width);
+    // Le toast éphémère s'affiche en haut au centre de l'écran.
+    await expectBudgetToastAtTopCenter(page, MOBILE_VIEWPORT.width);
     await expect(page.getByText("Courses Mobile", { exact: true })).toBeVisible();
     await expect(page.getByText(/45,50\s*€/).first()).toBeVisible();
     await context.close();
   });
 
-  test("le toast du Budget reste au-dessus du dock mobile à 767, 700 et 320 px", async ({
+  test("le toast du Budget s'affiche en haut au centre à 1280, 767, 700 et 320 px", async ({
     browser,
   }) => {
-    for (const viewport of TOAST_DOCK_VIEWPORTS) {
+    for (const viewport of TOAST_VIEWPORTS) {
       const { context, page } = await openAuthenticatedApp(browser, {
         prefix: `mobiletoast${viewport.width}`,
         viewport,
@@ -188,12 +199,16 @@ test.describe("Parcours mobile", () => {
         page.getByRole("heading", { level: 1, name: "Budget", exact: true }),
       ).toBeVisible();
       await addFixedExpenseViaUi(page, `Toast ${viewport.width}`);
-      await expectBudgetToastAboveDock(page, viewport.width);
+      await expectBudgetToastAtTopCenter(
+        page,
+        viewport.width,
+        viewport.width < 768,
+      );
       await context.close();
     }
   });
 
-  test("le toast du Budget reste au-dessus de la notification d'invitation", async ({
+  test("en dock, l'invitation est dans le menu Profil avec un badge rouge", async ({
     browser,
   }) => {
     const host = await openAuthenticatedApp(browser, {
@@ -240,41 +255,93 @@ test.describe("Parcours mobile", () => {
           exact: true,
         }),
       ).toBeVisible();
-      const invitation = member.page.getByTestId(
-        "budget-household-invitations",
-      );
-      await expect(invitation).toBeVisible();
-      await addFixedExpenseViaUi(member.page, "Toast avec invitation");
-      await expectBudgetToastAboveDock(member.page, MOBILE_VIEWPORT.width);
 
       const dock = member.page.getByRole("navigation", {
         name: "Navigation mobile",
       });
-      const toast = member.page
-        .getByRole("status")
-        .filter({ hasText: /Dépense ajoutée avec succès/ });
-      const toastBox = await toast.boundingBox();
-      const invitationBox = await invitation.boundingBox();
+      const profileButton = dock.getByRole("button", { name: /^Profil de/ });
+      const badge = profileButton.getByTestId("mobile-profile-badge");
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText("1");
+      await expect(badge).toHaveClass(/rounded-full/);
+      await expect(badge).toHaveClass(/bg-red-500/);
+      await expect(badge).toHaveCSS("background-color", "rgb(239, 68, 68)");
+      const badgeBox = await badge.boundingBox();
+      expect(badgeBox).not.toBeNull();
+      expect(badgeBox!.width).toBeLessThanOrEqual(12);
+      expect(badgeBox!.width).toBeGreaterThanOrEqual(10);
+      expect(badgeBox!.height).toBeLessThanOrEqual(12);
+      expect(badgeBox!.height).toBeGreaterThanOrEqual(10);
+      // L'invitation n'apparaît plus en bas de page.
+      await expect(member.page.getByTestId("budget-household-invitations")).toHaveCount(0);
+
+      // Le toast éphémère reste en haut au centre, même avec une invitation.
+      await addFixedExpenseViaUi(member.page, "Toast avec invitation");
+      await expectBudgetToastAtTopCenter(member.page, MOBILE_VIEWPORT.width);
+      await expect(badge).toBeVisible();
+
+      // L'invitation s'affiche dans le menu Profil, au-dessus des comptes.
+      await profileButton.click();
+      const profileMenu = member.page.getByTestId("mobile-profile-menu");
+      await expect(profileMenu).toBeVisible();
+      const invitation = profileMenu.getByTestId("budget-household-invitations");
+      await expect(invitation).toBeVisible();
+      await expect(invitation).toContainText(host.profile.username);
+      await expect(
+        invitation.getByRole("button", { name: "Accepter" }),
+      ).toBeVisible();
+      await expect(
+        invitation.getByRole("button", { name: "Refuser" }),
+      ).toBeVisible();
+      const menuBox = await profileMenu.boundingBox();
       const dockBox = await dock.boundingBox();
-      expect(toastBox).not.toBeNull();
-      expect(invitationBox).not.toBeNull();
+      expect(menuBox).not.toBeNull();
       expect(dockBox).not.toBeNull();
-      expect(invitationBox!.x).toBeGreaterThanOrEqual(0);
-      expect(invitationBox!.x + invitationBox!.width).toBeLessThanOrEqual(
+      expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(
         MOBILE_VIEWPORT.width,
       );
-      expect(invitationBox!.y + invitationBox!.height).toBeLessThanOrEqual(
-        dockBox!.y,
-      );
-      expect(
-        invitationBox!.y - (toastBox!.y + toastBox!.height),
-      ).toBeGreaterThan(0);
+      expect(menuBox!.y).toBeGreaterThanOrEqual(0);
+      expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(dockBox!.y);
 
-      // Quand l'invitation disparaît, le toast redescend au-dessus du dock seul.
+      // À 320 px, le menu et l'invitation restent lisibles et dans l'écran.
+      await member.page.setViewportSize(NARROW_VIEWPORT);
+      await expect(profileMenu).toBeVisible();
+      await expect(invitation).toBeVisible();
+      const narrowMenuBox = await profileMenu.boundingBox();
+      const narrowInvitationBox = await invitation.boundingBox();
+      const narrowDockBox = await dock.boundingBox();
+      expect(narrowMenuBox).not.toBeNull();
+      expect(narrowInvitationBox).not.toBeNull();
+      expect(narrowDockBox).not.toBeNull();
+      expect(narrowMenuBox!.x).toBeGreaterThanOrEqual(0);
+      expect(narrowMenuBox!.x + narrowMenuBox!.width).toBeLessThanOrEqual(
+        NARROW_VIEWPORT.width,
+      );
+      expect(narrowMenuBox!.y).toBeGreaterThanOrEqual(0);
+      expect(
+        narrowMenuBox!.y + narrowMenuBox!.height,
+      ).toBeLessThanOrEqual(narrowDockBox!.y);
+      expect(narrowInvitationBox!.x).toBeGreaterThanOrEqual(0);
+      expect(
+        narrowInvitationBox!.x + narrowInvitationBox!.width,
+      ).toBeLessThanOrEqual(NARROW_VIEWPORT.width);
+      await expect(
+        invitation.getByRole("button", { name: "Refuser" }),
+      ).toBeVisible();
+
+      // Refuser retire l'invitation et le badge rouge.
       await invitation.getByRole("button", { name: "Refuser" }).click();
-      await expect(invitation).toHaveCount(0);
+      await expect(
+        profileMenu.getByTestId("budget-household-invitations"),
+      ).toHaveCount(0);
+      await expect(badge).toHaveCount(0);
+      await expect(profileButton).not.toHaveAccessibleName(/notification/);
+      await member.page.keyboard.press("Escape");
+      await expect(profileMenu).toHaveCount(0);
+
       await addFixedExpenseViaUi(member.page, "Toast après refus");
-      await expectBudgetToastAboveDock(member.page, MOBILE_VIEWPORT.width);
+      await expectBudgetToastAtTopCenter(member.page, NARROW_VIEWPORT.width);
     } finally {
       await host.context.close();
       await member.context.close();

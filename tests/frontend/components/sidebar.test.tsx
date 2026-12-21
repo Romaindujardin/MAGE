@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Sidebar from "../../../src/components/Sidebar";
 
 const { useUserMock } = vi.hoisted(() => ({ useUserMock: vi.fn() }));
@@ -169,6 +169,149 @@ describe("Sidebar", () => {
     expect(
       strategyLink.querySelector(".mobile-dock-indicator"),
     ).toHaveClass("bg-[#c8a55e]");
+  });
+
+  const invitationState = {
+    household: null,
+    invitations: [
+      {
+        id: "inv-1",
+        householdId: "hh-1",
+        householdName: "Foyer Martin",
+        username: "Romain",
+        invitedBy: "Sophie",
+        inviterName: "Sophie",
+        mode: "couple",
+        status: "pending",
+        createdAt: "2026-12-01T00:00:00.000Z",
+      },
+    ],
+    accounts: [],
+  };
+
+  const twoInvitationState = {
+    ...invitationState,
+    invitations: [
+      ...invitationState.invitations,
+      {
+        ...invitationState.invitations[0],
+        id: "inv-2",
+        householdId: "hh-2",
+        householdName: "Famille Durand",
+        invitedBy: "Camille",
+        inviterName: "Camille",
+        mode: "family",
+      },
+    ],
+  };
+
+  const mockInvitationFetch = (
+    state: typeof invitationState = invitationState,
+  ) => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => state,
+      text: async () => JSON.stringify(state),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  const stubMobileViewport = (isMobile: boolean) => {
+    window.matchMedia = ((query: string) => ({
+      matches: isMobile && query.includes("max-width: 767px"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    stubMobileViewport(false);
+  });
+
+  it("en mode dock, affiche un badge rouge et les invitations dans le menu Profil", async () => {
+    localStorage.setItem(
+      "mage_budget_household_state_Romain",
+      JSON.stringify(twoInvitationState),
+    );
+    mockInvitationFetch(twoInvitationState);
+    stubMobileViewport(true);
+    renderSidebar("/");
+
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    const profileButton = within(dock).getByRole("button", {
+      name: /Profil de Romain/,
+    });
+    await waitFor(() =>
+      expect(within(dock).getByTestId("mobile-profile-badge")).toHaveTextContent(
+        "2",
+      ),
+    );
+    const badge = within(dock).getByTestId("mobile-profile-badge");
+    expect(badge).toHaveClass(
+      "rounded-full",
+      "bg-red-500",
+      "text-white",
+      "h-[11px]",
+      "min-w-[11px]",
+    );
+    expect(profileButton).toHaveAccessibleName(
+      "Profil de Romain (2 notifications)",
+    );
+    // Aucune bulle persistante dans le dock ou sur la page avant ouverture.
+    expect(
+      screen.queryByTestId("budget-household-invitations"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(profileButton);
+    const profileMenu = screen.getByTestId("mobile-profile-menu");
+    const invitation = within(profileMenu).getByTestId(
+      "budget-household-invitations",
+    );
+    expect(invitation).toHaveTextContent(/Sophie/);
+    expect(invitation).toHaveTextContent(/Foyer Martin/);
+    expect(invitation).toHaveTextContent("1/2");
+    expect(
+      within(invitation).getByRole("button", { name: "Accepter" }),
+    ).toBeInTheDocument();
+    expect(
+      within(invitation).getByRole("button", { name: "Refuser" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(invitation).getByRole("button", { name: "Invitation suivante" }),
+    );
+    expect(invitation).toHaveTextContent(/Camille/);
+    expect(invitation).toHaveTextContent("2/2");
+    expect(profileMenu).toHaveClass(
+      "w-[min(21rem,calc(100vw-1.5rem))]",
+      "max-h-[calc(100dvh-5.5rem)]",
+      "overflow-y-auto",
+    );
+  });
+
+  it("en mode sidebar, la notification d'invitation reste persistante dans la sidebar", async () => {
+    localStorage.setItem(
+      "mage_budget_household_state_Romain",
+      JSON.stringify(invitationState),
+    );
+    mockInvitationFetch();
+    stubMobileViewport(false);
+    renderSidebar("/");
+
+    const aside = document.querySelector("aside")!;
+    await waitFor(() =>
+      expect(
+        within(aside).getByTestId("budget-household-invitations"),
+      ).toHaveTextContent(/Sophie/),
+    );
+    expect(screen.queryByTestId("mobile-profile-badge")).toBeNull();
   });
 
   it("ouvre le menu du profil depuis le dock et le ferme avec Échap", () => {

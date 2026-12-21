@@ -1487,9 +1487,9 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
             <span
               role="status"
               aria-live="polite"
-              className="text-xs flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1.5 rounded-xl animate-fade-in shadow-sm"
+              className="app-toast flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-600 shadow-lg animate-fade-in dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400"
             >
-              <CheckCircle2 size={14} /> Plan sauvegardé !
+              <CheckCircle2 size={14} className="shrink-0" /> Plan sauvegardé !
             </span>
           )}
 
