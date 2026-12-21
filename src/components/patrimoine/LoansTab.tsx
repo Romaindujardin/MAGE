@@ -18,6 +18,7 @@ import {
   getLoanSchedule,
   updateLoan,
 } from "../../services/mageApi";
+import { isDirectOwner, linkedAccountShare } from "../../utils/ownershipShare";
 import {
   Badge,
   Button,
@@ -94,14 +95,30 @@ const LoansTab: React.FC<LoansTabProps> = ({
     let monthly = 0;
     let interest = 0;
     for (const [loanId, item] of Object.entries(schedules)) {
-      const accountId = loanById.get(loanId)?.accountId;
-      const share = accountId != null ? accountShares[accountId] ?? 1 : 1;
+      const loan = loanById.get(loanId);
+      const share = loan
+        ? linkedAccountShare(
+            loan.accountId,
+            accountShares,
+            isDirectOwner(loan.userId, userId),
+          )
+        : 1;
       remaining += item.summary.remainingBalance * share;
       monthly += item.summary.monthlyPayment * share;
       interest += item.summary.totalInterest * share;
     }
     return { remaining, monthly, interest };
-  }, [schedules, loans, accountShares]);
+  }, [schedules, loans, accountShares, userId]);
+
+  const hasOwnershipSplit = loans.some(
+    (loan) =>
+      !isDirectOwner(loan.userId, userId) ||
+      linkedAccountShare(
+        loan.accountId,
+        accountShares,
+        isDirectOwner(loan.userId, userId),
+      ) < 1,
+  );
 
   const openSchedule = async (loan: Loan) => {
     setScheduleLoan(loan);
@@ -180,6 +197,11 @@ const LoansTab: React.FC<LoansTabProps> = ({
             {formatEur(totals.interest)}
           </p>
         </div>
+        {hasOwnershipSplit && (
+          <p className="text-[10px] text-[#6a6a6a] sm:col-span-3">
+            Totaux pondérés par ma part de propriété.
+          </p>
+        )}
       </Card>
 
       {loans.length === 0 ? (
@@ -196,6 +218,8 @@ const LoansTab: React.FC<LoansTabProps> = ({
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
           {loans.map((loan) => {
+            const isOwner = isDirectOwner(loan.userId, userId);
+            const share = linkedAccountShare(loan.accountId, accountShares, isOwner);
             const result = schedules[loan.id];
             const summary = result?.summary;
             const progress =
@@ -214,6 +238,10 @@ const LoansTab: React.FC<LoansTabProps> = ({
                         {loan.name}
                       </h3>
                       <Badge tone="gold">{formatPercent(loan.annualRate)}</Badge>
+                      {share < 1 && (
+                        <Badge tone="blue">Ma part · {formatPercent(share * 100, 0)}</Badge>
+                      )}
+                      {!isOwner && <Badge tone="gray">Lecture seule</Badge>}
                     </div>
                     <p className="mt-0.5 text-[11px] text-[#6a6a6a]">
                       {loan.lender || "Prêteur non renseigné"}
@@ -225,15 +253,33 @@ const LoansTab: React.FC<LoansTabProps> = ({
                       {summary ? formatEur(summary.remainingBalance) : "—"}
                     </p>
                     <p className="text-[10px] text-[#6a6a6a]">capital restant</p>
+                    {share < 1 && (
+                      <p className="text-[10px] text-[#8a8a8a]">
+                        ma part : {summary ? formatEur(summary.remainingBalance * share) : "—"}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="mt-3 grid gap-3 border-t border-[rgba(255,255,255,0.06)] pt-3 sm:grid-cols-2">
                   <div>
-                    <StatRow label="Capital emprunté" value={formatEur(loan.principal)} />
+                    <StatRow
+                      label="Capital emprunté"
+                      value={formatEur(loan.principal)}
+                      hint={
+                        share < 1
+                          ? `ma part : ${formatEur(loan.principal * share)}`
+                          : undefined
+                      }
+                    />
                     <StatRow
                       label="Mensualité"
                       value={summary ? formatEur(summary.monthlyPayment) : "—"}
+                      hint={
+                        share < 1 && summary
+                          ? `ma part : ${formatEur(summary.monthlyPayment * share)}`
+                          : undefined
+                      }
                     />
                     <StatRow label="Début" value={formatDate(loan.startDate)} />
                   </div>
@@ -249,6 +295,11 @@ const LoansTab: React.FC<LoansTabProps> = ({
                     <StatRow
                       label="Intérêts totaux"
                       value={summary ? formatEur(summary.totalInterest) : "—"}
+                      hint={
+                        share < 1 && summary
+                          ? `ma part : ${formatEur(summary.totalInterest * share)}`
+                          : undefined
+                      }
                     />
                   </div>
                 </div>
@@ -275,12 +326,21 @@ const LoansTab: React.FC<LoansTabProps> = ({
                     <CalendarDays className="h-3.5 w-3.5" /> Échéancier
                     <ChevronRight className="h-3.5 w-3.5" />
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(loan)}>
-                    <Pencil className="h-3.5 w-3.5" /> Modifier
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => remove(loan)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  {isOwner && (
+                    <>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(loan)}>
+                        <Pencil className="h-3.5 w-3.5" /> Modifier
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => remove(loan)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  )}
+                  {!isOwner && (
+                    <p className="w-full text-[11px] text-[#6a6a6a]">
+                      Prêt partagé en lecture seule : seul le propriétaire peut le modifier.
+                    </p>
+                  )}
                 </div>
               </Card>
             );

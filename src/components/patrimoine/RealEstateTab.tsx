@@ -18,6 +18,7 @@ import {
   updateProperty,
   valuateProperty,
 } from "../../services/mageApi";
+import { isDirectOwner, linkedAccountShare } from "../../utils/ownershipShare";
 import {
   Badge,
   Button,
@@ -69,23 +70,42 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
 
   const totalValue = useMemo(
     () =>
-      properties.reduce((sum, property) => {
-        const share = property.accountId != null
-          ? accountShares[property.accountId] ?? 1
-          : 1;
-        return sum + (property.currentValue || 0) * share;
-      }, 0),
-    [properties, accountShares],
+      properties.reduce(
+        (sum, property) =>
+          sum +
+          (property.currentValue || 0) *
+            linkedAccountShare(
+              property.accountId,
+              accountShares,
+              isDirectOwner(property.userId, userId),
+            ),
+        0,
+      ),
+    [properties, accountShares, userId],
   );
   const totalPurchase = useMemo(
     () =>
-      properties.reduce((sum, property) => {
-        const share = property.accountId != null
-          ? accountShares[property.accountId] ?? 1
-          : 1;
-        return sum + (property.purchasePrice || 0) * share;
-      }, 0),
-    [properties, accountShares],
+      properties.reduce(
+        (sum, property) =>
+          sum +
+          (property.purchasePrice || 0) *
+            linkedAccountShare(
+              property.accountId,
+              accountShares,
+              isDirectOwner(property.userId, userId),
+            ),
+        0,
+      ),
+    [properties, accountShares, userId],
+  );
+  const hasOwnershipSplit = properties.some(
+    (property) =>
+      !isDirectOwner(property.userId, userId) ||
+      linkedAccountShare(
+        property.accountId,
+        accountShares,
+        isDirectOwner(property.userId, userId),
+      ) < 1,
   );
 
   const openDetail = async (property: Property) => {
@@ -232,6 +252,11 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
             {formatEur(totalValue - totalPurchase, { signed: true })}
           </p>
         </div>
+        {hasOwnershipSplit && (
+          <p className="text-[10px] text-[#6a6a6a] sm:col-span-3">
+            Totaux pondérés par ma part de propriété.
+          </p>
+        )}
       </Card>
 
       {properties.length === 0 ? (
@@ -248,6 +273,9 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
           {properties.map((property) => {
+            const isOwner = isDirectOwner(property.userId, userId);
+            const share = linkedAccountShare(property.accountId, accountShares, isOwner);
+            const sharedValue = (property.currentValue || 0) * share;
             const gain =
               property.currentValue != null && property.purchasePrice != null
                 ? property.currentValue - property.purchasePrice
@@ -256,6 +284,18 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
               gain != null && property.purchasePrice
                 ? (gain / property.purchasePrice) * 100
                 : null;
+            const purchaseHint =
+              share < 1 && property.purchasePrice != null
+                ? `ma part : ${formatEur(property.purchasePrice * share)}`
+                : undefined;
+            const gainHint = [
+              gainPercent == null ? null : formatPercent(gainPercent, 1),
+              share < 1 && gain != null
+                ? `ma part : ${formatEur(gain * share, { signed: true })}`
+                : null,
+            ]
+              .filter((part): part is string => part != null)
+              .join(" · ");
             return (
               <Card key={property.id} className="p-4">
                 <div className="flex items-start gap-3">
@@ -274,6 +314,10 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
                       <Badge tone={property.valuationMode === "ESTIMATED" ? "green" : "gray"}>
                         {property.valuationMode === "ESTIMATED" ? "Estimation auto" : "Manuel"}
                       </Badge>
+                      {share < 1 && (
+                        <Badge tone="blue">Ma part · {formatPercent(share * 100, 0)}</Badge>
+                      )}
+                      {!isOwner && <Badge tone="gray">Lecture seule</Badge>}
                     </div>
                     <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#6a6a6a]">
                       <MapPin className="h-3 w-3" />
@@ -295,19 +339,28 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
                         {formatEur(property.currentValue / property.surfaceM2)}/m²
                       </p>
                     ) : null}
+                    {share < 1 && property.currentValue != null && (
+                      <p className="text-[10px] text-[#8a8a8a]">
+                        ma part : {formatEur(sharedValue)}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="mt-3 grid gap-3 border-t border-[rgba(255,255,255,0.06)] pt-3 sm:grid-cols-2">
                   <div>
-                    <StatRow label="Prix d'achat" value={formatEur(property.purchasePrice)} />
+                    <StatRow
+                      label="Prix d'achat"
+                      value={formatEur(property.purchasePrice)}
+                      hint={purchaseHint}
+                    />
                     <StatRow label="Dernière estimation" value={formatDate(property.lastValuedAt)} />
                   </div>
                   <div>
                     <StatRow
                       label="Plus-value"
                       value={gain == null ? "—" : formatEur(gain, { signed: true })}
-                      hint={gainPercent == null ? undefined : formatPercent(gainPercent, 1)}
+                      hint={gainHint || undefined}
                       emphasis={gain != null && gain >= 0}
                     />
                     <StatRow
@@ -318,42 +371,55 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[rgba(255,255,255,0.06)] pt-3">
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => estimate(property)}
-                    loading={estimatingId === property.id}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" /> Estimer
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setManual(property);
-                      setManualValue(String(property.currentValue ?? ""));
-                      setManualError("");
-                    }}
-                  >
-                    Valeur manuelle
-                  </Button>
+                  {isOwner && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => estimate(property)}
+                        loading={estimatingId === property.id}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> Estimer
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setManual(property);
+                          setManualValue(String(property.currentValue ?? ""));
+                          setManualError("");
+                        }}
+                      >
+                        Valeur manuelle
+                      </Button>
+                    </>
+                  )}
                   <Button size="sm" onClick={() => openDetail(property)}>
                     Détail <ChevronRight className="h-3.5 w-3.5" />
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => geocode(property)}
-                    loading={geocodingId === property.id}
-                    title="Géocoder l'adresse via IGN"
-                  >
-                    <MapPin className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(property)}>
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => remove(property)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  {isOwner && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => geocode(property)}
+                        loading={geocodingId === property.id}
+                        title="Géocoder l'adresse via IGN"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(property)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => remove(property)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  )}
+                  {!isOwner && (
+                    <p className="w-full text-[11px] text-[#6a6a6a]">
+                      Bien partagé en lecture seule : seul le propriétaire peut le modifier.
+                    </p>
+                  )}
                 </div>
               </Card>
             );

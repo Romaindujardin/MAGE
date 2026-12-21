@@ -250,6 +250,106 @@ describe("LoansTab — affichage et synthèse", () => {
     expect(
       screen.getAllByText("Intérêts totaux")[0].parentElement,
     ).toHaveTextContent(/49\s?380,00\s?€/);
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    const card = (await screen.findByText("Prêt résidence principale")).closest(
+      ".rounded-xl",
+    ) as HTMLElement;
+    expect(within(card).getByText(/Ma part · 50\s?%/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(card).getByText(/ma part : 119\s?000,00\s?€/)).toBeInTheDocument(),
+    );
+    expect(within(card).getByText(/ma part : 125\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : 622,50\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : 49\s?380,00\s?€/)).toBeInTheDocument();
+    expect(within(card).queryByText("Lecture seule")).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Modifier/ })).toBeInTheDocument();
+  });
+
+  it("affiche la part et le statut lecture seule d'un prêt partagé (FE-01)", async () => {
+    renderTab({ userId: "Julie", accountShares: { "acc-loan-1": 0.4 } });
+
+    expect(
+      screen.getByText("Prêt résidence principale"),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Capital restant dû").parentElement).toHaveTextContent(
+        /95\s?200,00\s?€/,
+      ),
+    );
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    const card = (await screen.findByText("Prêt résidence principale")).closest(
+      ".rounded-xl",
+    ) as HTMLElement;
+    // Capital restant brut conservé, part pondérée affichée à côté.
+    expect(within(card).getByText(/238\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/Ma part · 40\s?%/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(card).getByText(/ma part : 95\s?200,00\s?€/)).toBeInTheDocument(),
+    );
+    expect(within(card).getByText(/ma part : 100\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : 498,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : 39\s?504,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText("Lecture seule")).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        "Prêt partagé en lecture seule : seul le propriétaire peut le modifier.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Échéancier/ })).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /Modifier/ }),
+    ).not.toBeInTheDocument();
+    expect(card.querySelector(".lucide-trash2")).toBeNull();
+  });
+
+  it("exclut un prêt en lecture seule sans part des totaux (FE-01)", async () => {
+    renderTab({ userId: "Julie", accountShares: { "acc-loan-1": 0 } });
+
+    const card = (await screen.findByText("Prêt résidence principale")).closest(
+      ".rounded-xl",
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(screen.getByText("Capital restant dû").parentElement).toHaveTextContent(
+        /0,00\s?€/,
+      ),
+    );
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    expect(within(card).getByText(/Ma part · 0\s?%/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(card).getAllByText(/ma part : 0,00\s?€/).length).toBeGreaterThanOrEqual(4),
+    );
+    expect(within(card).getByText("Lecture seule")).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /Modifier/ }),
+    ).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Échéancier/ })).toBeInTheDocument();
+  });
+
+  it("compte un prêt non détenu pour 0 % si le compte est absent des parts (FE-01)", async () => {
+    renderTab({ userId: "Julie" });
+
+    const card = (await screen.findByText("Prêt résidence principale")).closest(
+      ".rounded-xl",
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(screen.getByText("Capital restant dû").parentElement).toHaveTextContent(
+        /0,00\s?€/,
+      ),
+    );
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    expect(within(card).getByText(/Ma part · 0\s?%/)).toBeInTheDocument();
+    expect(within(card).getByText("Lecture seule")).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /Modifier/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("affiche le prêteur par défaut et le bien associé", async () => {

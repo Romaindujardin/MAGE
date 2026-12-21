@@ -161,6 +161,11 @@ describe("RealEstateTab — synthèse et liste", () => {
     const card = getCard("Résidence principale");
     expect(within(card).getByText(/\+50/)).toBeInTheDocument();
     expect(within(card).getByText(/\/m²/)).toBeInTheDocument();
+    expect(
+      screen.queryByText("Totaux pondérés par ma part de propriété."),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ma part ·/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Lecture seule")).not.toBeInTheDocument();
   });
 
   it("additionne plusieurs biens et gère les valeurs manquantes", () => {
@@ -209,6 +214,88 @@ describe("RealEstateTab — synthèse et liste", () => {
     expect(estimated).toHaveTextContent(/140\s?000,00\s?€/);
     expect(purchase).toHaveTextContent(/120\s?000,00\s?€/);
     expect(gain).toHaveTextContent(/\+.*20\s?000,00\s?€/);
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    const card = getCard("Résidence principale");
+    expect(within(card).getByText(/Ma part · 40\s?%/)).toBeInTheDocument();
+    expect(
+      within(card).getByText(/ma part : 140\s?000,00\s?€/),
+    ).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : 120\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : \+20\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).queryByText("Lecture seule")).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Estimer/ })).toBeInTheDocument();
+  });
+
+  it("affiche la part et le statut lecture seule d'un bien partagé (FE-01)", () => {
+    renderTab([makeProperty()], {
+      userId: "Julie",
+      accountShares: { "acc-1": 0.4 },
+    });
+
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    const card = getCard("Résidence principale");
+    // Valeur brute du bien conservée, part pondérée affichée à côté.
+    expect(within(card).getByText(/350\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/Ma part · 40\s?%/)).toBeInTheDocument();
+    expect(
+      within(card).getByText(/ma part : 140\s?000,00\s?€/),
+    ).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : 120\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/ma part : \+20\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText("Lecture seule")).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        "Bien partagé en lecture seule : seul le propriétaire peut le modifier.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Détail/ })).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /Estimer/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: "Valeur manuelle" }),
+    ).not.toBeInTheDocument();
+    expect(within(card).queryByTitle("Géocoder l'adresse via IGN")).not.toBeInTheDocument();
+    expect(card.querySelector(".lucide-pencil")).toBeNull();
+    expect(card.querySelector(".lucide-trash2")).toBeNull();
+  });
+
+  it("exclut un bien partagé en lecture seule sans part des totaux (FE-01)", () => {
+    renderTab([makeProperty()], {
+      userId: "Julie",
+      accountShares: { "acc-1": 0 },
+    });
+
+    expect(screen.getByText("Valeur estimée").parentElement).toHaveTextContent(/0,00\s?€/);
+    expect(screen.getByText("Prix d'achat cumulé").parentElement).toHaveTextContent(
+      /0,00\s?€/,
+    );
+    expect(screen.getByText("Plus-value latente").parentElement).toHaveTextContent(/0,00\s?€/);
+    const card = getCard("Résidence principale");
+    expect(within(card).getByText(/350\s?000,00\s?€/)).toBeInTheDocument();
+    expect(within(card).getByText(/Ma part · 0\s?%/)).toBeInTheDocument();
+    expect(within(card).getAllByText(/ma part : 0,00\s?€/).length).toBeGreaterThanOrEqual(3);
+    expect(within(card).getByText("Lecture seule")).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /Estimer/ }),
+    ).not.toBeInTheDocument();
+    expect(card.querySelector(".lucide-trash2")).toBeNull();
+  });
+
+  it("compte un bien non détenu pour 0 % si le compte est absent des parts (FE-01)", () => {
+    renderTab([makeProperty()], { userId: "Julie" });
+
+    expect(screen.getByText("Valeur estimée").parentElement).toHaveTextContent(/0,00\s?€/);
+    expect(
+      screen.getByText("Totaux pondérés par ma part de propriété."),
+    ).toBeInTheDocument();
+    const card = getCard("Résidence principale");
+    expect(within(card).getByText(/Ma part · 0\s?%/)).toBeInTheDocument();
+    expect(within(card).getByText("Lecture seule")).toBeInTheDocument();
   });
 
   it("affiche une moins-value en rouge et la valeur absente sans planter", () => {
