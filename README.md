@@ -140,7 +140,7 @@ Voir [Assistant IA](docs/features/assistant-ia.md).
 - **Sessions serveur révocables** : cookie signé adossé à une session en base, liste des appareils, révocation d'une session, des autres ou de toutes, expiration au bout de 12 h par défaut, révocation automatique au changement de mot de passe et à la déconnexion.
 - **SSO OIDC** : connexion via un fournisseur OpenID Connect (découverte, PKCE, nonce, vérification des signatures) pour un profil MAGE déjà existant.
 - **OAuth2 et jetons d'API** : serveur d'autorisation avec code + PKCE S256 pour les clients MCP, jetons personnels hachés en base, portées fines de lecture (`read:*`), d'écriture (`write:*`) et de synchronisation (`sync:trigger`). Un jeton créé sans portée est limité à la lecture.
-- **Serveur MCP** : point d'accès JSON-RPC `/api/mcp` exposant 75 outils couvrant comptes, positions, transactions, budget/Tricount, foyer, épargne, immobilier, prêts, marché, crypto, connexions, synchronisation et paramètres, filtrés par portées. Tous les outils d'écriture exigent une portée `write:*` explicite.
+- **Serveur MCP** : point d'accès JSON-RPC `/api/mcp` exposant 82 outils couvrant comptes, partage de comptes et vue foyer, positions, transactions, budget/Tricount, foyer, sauvegardes du budget et de la stratégie, épargne, immobilier, prêts, marché, crypto, connexions, synchronisation et paramètres, filtrés par portées. Tous les outils d'écriture exigent une portée `write:*` explicite.
 - **Journal d'audit** : événements de connexion, 2FA, sessions, jetons, OAuth2, OIDC et actions sensibles, chaînés par empreinte pour détecter une altération.
 - **Durcissement HTTP** : CSP bloquante par défaut en production, `Cache-Control: no-store` sur l'API et l'authentification, contrôle CSRF `Origin`/`Referer`/`Sec-Fetch-Site`, CORS explicite, limiteurs de débit par route et par IP, en-têtes de sécurité.
 
@@ -306,8 +306,8 @@ Cartes techniques :
 ## Tests et qualité
 
 ```bash
-npm test                       # 1 454 tests Vitest : unitaires, API, CLI, contrat, sidecars et frontend
-npm run test:unit              # 623 tests serveur, CLI, contrat HTTP et sidecars
+npm test                       # 1 458 tests Vitest : unitaires, API, CLI, contrat, sidecars et frontend
+npm run test:unit              # 627 tests serveur, CLI, contrat HTTP et sidecars
 npm run test:frontend          # 831 tests React/Testing Library dans jsdom
 npm run test:e2e               # 50 tests Playwright dans Chromium
 npm run test:all               # Vitest + Playwright

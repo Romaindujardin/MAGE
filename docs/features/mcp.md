@@ -4,7 +4,7 @@ Le serveur MCP de MAGE expose l'ensemble des données et actions du profil à un
 agent compatible MCP (agent local, client de bureau, application distante).
 Chaque outil est filtré par les portées du jeton utilisé. L'agent ne voit que
 les données du profil authentifié et ne peut agir que dans la limite des
-portées accordées. Le catalogue compte 75 outils.
+portées accordées. Le catalogue compte 82 outils.
 
 ## Accès
 
@@ -29,10 +29,10 @@ portées accordées. Le catalogue compte 75 outils.
 | Portée | Accès |
 | :--- | :--- |
 | `read:profile` | Nom du profil |
-| `read:accounts` | Comptes, relevés, parts et valeur nette |
+| `read:accounts` | Comptes, relevés, parts, partages et vue foyer |
 | `read:holdings` | Positions d'investissement |
 | `read:transactions` | Transactions bancaires |
-| `read:budget` | Budget, Tricount, foyer et équilibre du mois |
+| `read:budget` | Budget, Tricount, foyer, équilibre et sauvegardes |
 | `read:savings` | Stratégie d'épargne, poches et projections |
 | `read:properties` | Biens immobiliers et valorisations |
 | `read:loans` | Prêts et tableaux d'amortissement |
@@ -40,10 +40,10 @@ portées accordées. Le catalogue compte 75 outils.
 | `read:crypto` | Comptes crypto et positions |
 | `read:connections` | Connexions bancaires et journaux de synchronisation |
 | `read:settings` | Paramètres d'affichage du profil |
-| `write:accounts` | Créer, modifier, supprimer un compte ; parts et relevés |
+| `write:accounts` | Créer, modifier, supprimer un compte ; parts, partages et relevés |
 | `write:holdings` | Créer, modifier, supprimer une position |
 | `write:transactions` | Ajouter, supprimer une transaction, nettoyer les doublons |
-| `write:budget` | Dépenses, revenus, configuration et règlement du mois |
+| `write:budget` | Dépenses, revenus, configuration, règlement et sauvegardes |
 | `write:savings` | Stratégie d'épargne et poches (globale ou mensuelle) |
 | `write:properties` | Créer, modifier, valoriser ou supprimer un bien |
 | `write:loans` | Créer, modifier ou supprimer un prêt |
@@ -67,14 +67,25 @@ portées accordées. Le catalogue compte 75 outils.
 | `get_account` | `read:accounts` | Détail d'un compte : soldes, positions, parts, relevés |
 | `get_account_balance_history` | `read:accounts` | Relevés de solde quotidiens (`from`, `to`) |
 | `get_account_ownership` | `read:accounts` | Parts de propriété d'un compte |
+| `get_household_overview` | `read:accounts` | Vue foyer : comptes possédés et comptes partagés en lecture, totaux par devise |
+| `get_account_shares` | `read:accounts` | Partages en lecture d'un compte possédé et membres actifs disponibles |
 | `create_account` | `write:accounts` | Crée un compte manuel (hors immobilier et prêt) et son relevé |
 | `update_account` | `write:accounts` | Modifie nom, type, devise, solde, liquidités, couleur, archivage |
 | `delete_account` | `write:accounts` | Supprime un compte non géré par un bien ou un prêt |
 | `set_account_ownership` | `write:accounts` | Remplace les parts de propriété (profils avec mot de passe) |
+| `set_account_shares` | `write:accounts` | Remplace les membres autorisés à lire un compte possédé (liste vide pour tout retirer) |
 | `add_balance_snapshot` | `write:accounts` | Enregistre un relevé de solde manuel daté |
 
 Un compte lié à un bien immobilier ou à un prêt ne se modifie pas par
 `update_account` : il faut passer par `update_property` ou `update_loan`.
+
+Le partage explicite est un accès en lecture seule, géré uniquement par le
+propriétaire du compte. Un compte partagé apparaît dans `list_accounts`,
+`get_account` et `get_household_overview` du membre, sans jamais ouvrir les
+écritures ni exposer les comptes privés des autres membres. `set_account_shares`
+remplace la liste complète des membres ; une liste vide retire tous les
+partages. Les parts de propriété (`set_account_ownership`) et le foyer Budget
+(`get_budget_household`) sont deux notions distinctes.
 
 ### Positions
 
@@ -112,6 +123,7 @@ date/montant/libellé : rejouer le même appel ne crée pas de doublon.
 | `list_budget_incomes` | `read:budget` | Revenus (`month`, `limit`) |
 | `get_budget_config` | `read:budget` | Configuration mensuelle du budget |
 | `get_budget_household` | `read:budget` | État du foyer Budget & Stratégie (membres, invitations) |
+| `list_budget_backups` | `read:budget` | Liste les sauvegardes de l'espace Budget actif (métadonnées et résumé) |
 | `create_budget_household` | `write:budget` | Crée le foyer : `couple` (1 invité) ou `family` (2 invités ou plus) |
 | `update_budget_household_mode` | `write:budget` | Change le mode du foyer (hôte uniquement) |
 | `invite_budget_household_member` | `write:budget` | Invite un profil à rejoindre le foyer (hôte uniquement) |
@@ -127,6 +139,16 @@ date/montant/libellé : rejouer le même appel ne crée pas de doublon.
 | `delete_budget_income` | `write:budget` | Supprime un revenu |
 | `set_budget_config` | `write:budget` | Met à jour la configuration du mois |
 | `settle_budget_month` | `write:budget` | Enregistre les dépenses de règlement (une par virement) qui remettent l'équilibre à zéro |
+| `create_budget_backup` | `write:budget` | Crée une sauvegarde de l'espace Budget actif (budget et stratégies d'épargne) |
+| `restore_budget_backup` | `write:budget` | Restaure une sauvegarde après avoir créé automatiquement une sauvegarde `pre_restore` |
+| `delete_budget_backup` | `write:budget` | Supprime définitivement une sauvegarde de l'espace Budget actif |
+
+Les sauvegardes couvrent l'espace Budget actif du profil : espace personnel ou
+foyer explicite. Elles capturent les dépenses, revenus, configurations
+mensuelles et stratégies d'épargne globales et mensuelles. `list_budget_backups`
+ne renvoie que les métadonnées et un résumé, sans le contenu complet. Une
+restauration remplace l'espace courant et crée d'abord une sauvegarde de
+sécurité `pre_restore`. Les sauvegardes sont isolées entre espaces Budget.
 
 Points importants :
 
@@ -295,9 +317,7 @@ figurent jamais dans `get_user_settings`.
   domaine ; `sync:trigger` est une portée distincte car elle provoque des
   appels sortants vers les fournisseurs. Un outil hors portée renvoie
   l'erreur JSON-RPC `-32001`.
-- **Traçabilité** : la création et la révocation des jetons, les
-  autorisations OAuth2 et les émissions de jetons sont journalisées dans
-  l'audit.
+- **Traçabilité** : la création et la révocation des jetons, les autorisations OAuth2 et les émissions de jetons sont journalisées dans l'audit. Les créations, restaurations et suppressions de sauvegardes Budget & Stratégie ainsi que les modifications de partage de comptes effectuées par MCP sont aussi journalisées, comme leurs équivalents HTTP.
 - **Révocation** : supprimer le jeton dans les paramètres coupe l'accès
   immédiatement, pour les jetons d'API comme pour OAuth2 (`/api/oauth2/revoke`).
 - **Hors périmètre volontaire** : la configuration et la déconnexion des

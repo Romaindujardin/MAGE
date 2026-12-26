@@ -49,6 +49,21 @@ import {
   respondToBudgetHouseholdInvitation,
   updateBudgetHouseholdMode,
 } from "./budgetHouseholdService.js";
+import {
+  BudgetBackupError,
+  createBudgetBackup,
+  deleteBudgetBackup,
+  listBudgetBackups,
+  restoreBudgetBackup,
+} from "./budgetBackupService.js";
+import {
+  SharingError,
+  getHouseholdOverview,
+  listAccountShares,
+  replaceAccountShares,
+} from "./sharingService.js";
+import { listPublicAccounts } from "./accountService.js";
+import { logAudit } from "./auditService.js";
 import { sanitizeUserSettings } from "./userSecretsService.js";
 import { computeMageEtfBreakdown } from "./etfService.js";
 import { round2, todayIso } from "../lib/validate.js";
@@ -76,6 +91,8 @@ const DOMAIN_ERRORS = [
   CryptoFetchError,
   MarketDataError,
   BudgetHouseholdError,
+  BudgetBackupError,
+  SharingError,
 ];
 
 // ─── Schémas et lecture des arguments ──────────────────────────────────────
@@ -348,6 +365,7 @@ export function buildMcpTools({
   repository = null,
   enableBankingBaseUrl = null,
   syncCooldownMs = 30_000,
+  onBudgetRestored = null,
 } = {}) {
   if (!db) throw new Error("Base de données requise pour les outils MCP");
   const repo = repository || new MageRepository(db);
@@ -452,6 +470,12 @@ export function buildMcpTools({
   };
 
   const scopeFor = (username) => resolveBudgetScopeId(db, username);
+
+  const requireBackupId = (args) =>
+    readString(pick(args, "backupId", "backup_id"), "backupId", {
+      required: true,
+      max: 100,
+    });
 
   const strategyForMonth = (username, month) => {
     const scopeId = scopeFor(username);
@@ -1243,6 +1267,83 @@ export function buildMcpTools({
           accountId: account.id,
           ownerships: repo.listOwnerships(account.id, username),
         };
+      },
+    }),
+    tool({
+      name: "get_household_overview",
+      description:
+        "Retourne la vue foyer : comptes possédés et comptes partagés en lecture avec le profil, avec totaux par devise. Les comptes privés des autres membres sont exclus.",
+      scope: "read:accounts",
+      inputSchema: objectSchema({}),
+      handler: ({ username }) =>
+        sanitizeOutput(getHouseholdOverview(db, username)),
+    }),
+    tool({
+      name: "get_account_shares",
+      description:
+        "Retourne les partages en lecture d'un compte possédé et la liste des membres actifs disponibles pour un partage.",
+      scope: "read:accounts",
+      inputSchema: objectSchema(
+        { accountId: str("Identifiant du compte.") },
+        ["accountId"],
+      ),
+      handler: ({ username, args }) => {
+        const account = requireAccount(username, args.accountId, { owned: true });
+        return sanitizeOutput({
+          accountId: account.id,
+          shares: listAccountShares(db, account.id),
+          members: listPublicAccounts(db)
+            .filter((member) => member.username !== username)
+            .map((member) => ({
+              username: member.username,
+              displayName: member.displayName,
+            })),
+        });
+      },
+    }),
+    tool({
+      name: "set_account_shares",
+      description:
+        "Remplace la liste des membres autorisés à lire un compte possédé (partage en lecture seule). Une liste vide retire tous les partages. Les écritures restent réservées au propriétaire.",
+      scope: "write:accounts",
+      inputSchema: objectSchema(
+        {
+          accountId: str("Identifiant du compte."),
+          members: arr(
+            "Identifiants des membres autorisés en lecture (liste vide pour retirer tous les partages).",
+            str("Identifiant du membre."),
+          ),
+        },
+        ["accountId", "members"],
+      ),
+      handler: ({ username, args, req }) => {
+        const account = requireAccount(username, args.accountId, { owned: true });
+        if (!Array.isArray(args.members)) {
+          throw inputError("Paramètre members : tableau attendu");
+        }
+        const members = args.members.map((entry, index) => {
+          if (typeof entry !== "string") {
+            throw inputError(`Paramètre members[${index}] : texte attendu`);
+          }
+          return entry;
+        });
+        const shares = replaceAccountShares(db, {
+          accountId: account.id,
+          ownerId: username,
+          members,
+          actor: username,
+        });
+        logAudit(db, {
+          req,
+          username,
+          action: "account.shares_updated",
+          status: "success",
+          metadata: {
+            accountId: account.id,
+            members: shares.map((share) => share.memberUsername),
+          },
+        });
+        return { accountId: account.id, shares };
       },
     }),
     tool({
@@ -2539,6 +2640,120 @@ export function buildMcpTools({
           balanceBefore: summary.balance,
           balanceAfter: after.balance,
         };
+      },
+    }),
+    tool({
+      name: "list_budget_backups",
+      description:
+        "Liste les sauvegardes internes de l'espace Budget actif (budget solo ou foyer) avec leurs métadonnées et leur résumé, sans exposer le contenu complet.",
+      scope: "read:budget",
+      inputSchema: objectSchema({
+        limit: int("Nombre maximum de sauvegardes (50 par défaut et maximum).", {
+          minimum: 1,
+          maximum: 50,
+        }),
+      }),
+      handler: ({ username, args }) => {
+        const limit = readNumber(args.limit, "limit", {
+          integer: true,
+          min: 1,
+          max: 50,
+        });
+        const backups = listBudgetBackups(db, {
+          username,
+          limit: limit ?? undefined,
+        });
+        return { backups: sanitizeOutput(backups) };
+      },
+    }),
+    tool({
+      name: "create_budget_backup",
+      description:
+        "Crée une sauvegarde de l'espace Budget actif : dépenses, revenus, configurations mensuelles et stratégies d'épargne globales et mensuelles. Refuse un espace vide.",
+      scope: "write:budget",
+      inputSchema: objectSchema({
+        label: str("Libellé de la sauvegarde (optionnel, 80 caractères maximum)."),
+      }),
+      handler: ({ username, args, req }) => {
+        const label = readString(args.label, "label", { max: 80 });
+        const backup = createBudgetBackup(db, {
+          username,
+          label,
+          reason: "manual",
+        });
+        logAudit(db, {
+          req,
+          username,
+          action: "budget_backup.created",
+          status: "success",
+          metadata: {
+            backupId: backup.id,
+            label: backup.label,
+            summary: backup.summary,
+          },
+        });
+        return { backup: sanitizeOutput(backup) };
+      },
+    }),
+    tool({
+      name: "restore_budget_backup",
+      description:
+        "Restaure une sauvegarde de l'espace Budget actif : remplace dépenses, revenus, configurations et stratégies d'épargne par le contenu sauvegardé. L'état courant est d'abord sauvegardé automatiquement (raison pre_restore).",
+      scope: "write:budget",
+      inputSchema: objectSchema(
+        { backupId: str("Identifiant de la sauvegarde.") },
+        ["backupId"],
+      ),
+      handler: ({ username, args, req }) => {
+        const backupId = requireBackupId(args);
+        const result = restoreBudgetBackup(db, { username, backupId });
+        if (typeof onBudgetRestored === "function") {
+          try {
+            onBudgetRestored(result.scopeId, result.payload);
+          } catch (error) {
+            console.warn(
+              "[mcp] miroir disque non actualisé :",
+              error?.message || error,
+            );
+          }
+        }
+        logAudit(db, {
+          req,
+          username,
+          action: "budget_backup.restored",
+          status: "success",
+          metadata: {
+            backupId,
+            safetyBackupId: result.safetyBackup?.id || null,
+          },
+        });
+        return {
+          restored: sanitizeOutput(result.restored),
+          safetyBackup: sanitizeOutput(result.safetyBackup),
+          summary: sanitizeOutput(result.summary),
+        };
+      },
+    }),
+    tool({
+      name: "delete_budget_backup",
+      description:
+        "Supprime définitivement une sauvegarde de l'espace Budget actif.",
+      scope: "write:budget",
+      inputSchema: objectSchema(
+        { backupId: str("Identifiant de la sauvegarde.") },
+        ["backupId"],
+      ),
+      handler: ({ username, args, req }) => {
+        const backupId = requireBackupId(args);
+        deleteBudgetBackup(db, { username, backupId });
+        logAudit(db, {
+          req,
+          username,
+          action: "budget_backup.deleted",
+          status: "success",
+          metadata: { backupId },
+        });
+        return { deleted: true, backupId };
       },
     }),
   );

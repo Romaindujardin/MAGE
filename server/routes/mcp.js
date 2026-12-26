@@ -75,6 +75,7 @@ export function createMcpRouter({
   appUrl = null,
   fetchImpl = null,
   enableBankingBaseUrl = null,
+  onBudgetRestored = null,
 } = {}) {
   if (!db) throw new Error("Base de données requise pour le routeur MCP");
   const router = express.Router();
@@ -437,6 +438,7 @@ export function createMcpRouter({
       env.ENABLE_BANKING_BASE_URL ||
       env.ENABLEBANKING_BASE_URL ||
       null,
+    onBudgetRestored,
   });
   const authorizeMcp = (req, res, next) => {
     const header = String(req.headers.authorization || "");
@@ -519,7 +521,7 @@ export function createMcpRouter({
           ? params.arguments
           : {};
       try {
-        const result = await tool.handler({ db, username, args, repository: null });
+        const result = await tool.handler({ db, username, args, repository: null, req });
         return res.json({
           jsonrpc: "2.0",
           id,

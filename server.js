@@ -1573,18 +1573,6 @@ app.get("/api/fx/rates", (req, res) => {
 // ===== PATRIMOINE CONNECTÉ (connecteurs, immobilier, prêts, marché) =====
 // Intégrations : jetons d'API avec portées, OAuth2 pour MCP, endpoint MCP
 // Streamable HTTP (lecture et écriture selon les portées) et SSO OIDC.
-app.use(
-  createMcpRouter({
-    db: dbManager.getDatabase(),
-    env: process.env,
-    appUrl: APP_URL,
-  }),
-);
-
-app.use(
-  "/api/mage/admin",
-  createAdminAccountsRouter({ db: dbManager.getDatabase() }),
-);
 
 // Rafraîchit les miroirs disque d'un espace Budget après restauration d'une
 // sauvegarde interne (les lectures d'épargne retombent sur ces miroirs si la
@@ -1611,6 +1599,20 @@ const refreshBudgetDiskMirrors = (scopeId, payload) => {
     payload?.monthlyStrategies || {},
   );
 };
+
+app.use(
+  createMcpRouter({
+    db: dbManager.getDatabase(),
+    env: process.env,
+    appUrl: APP_URL,
+    onBudgetRestored: refreshBudgetDiskMirrors,
+  }),
+);
+
+app.use(
+  "/api/mage/admin",
+  createAdminAccountsRouter({ db: dbManager.getDatabase() }),
+);
 
 app.use(
   "/api/mage",

@@ -282,7 +282,7 @@ Le projet peut contenir des avertissements ESLint existants. Une nouvelle erreur
 
 Au moment de la rédaction :
 
-- 1 454 tests Vitest : 623 tests unitaires, API, CLI, contrat et sidecars dans 68 fichiers, et 831 tests frontend dans 63 fichiers ;
+- 1 458 tests Vitest : 627 tests unitaires, API, CLI, contrat et sidecars dans 69 fichiers, et 831 tests frontend dans 63 fichiers ;
 - 50 tests e2e Playwright dans 12 fichiers ;
 - couverture frontend : environ 83,3 % des lignes, 78,3 % des branches et 74,9 % des fonctions, avec des seuils CI à 80 % / 75 % / 70 % ;
 - typecheck de `src/` et des tests sans erreur ;
