@@ -12,6 +12,7 @@ Chaque document décrit une page ou un domaine : objectif, données affichées, 
 | [Marché et crypto](marche-crypto.md) | `/market`, onglet Crypto | D'où viennent les cours ? Comment fonctionne l'analyse ETF et le suivi crypto ? |
 | [Assistant IA](assistant-ia.md) | `/ai-analysis` | Quelles données sont envoyées ? Quels outils l'IA peut-elle utiliser ? |
 | [Paramètres](parametres.md) | `/settings/:username` | Comment gérer le profil, les clés API et le mot de passe ? |
+| [MCP et gestion par agent](mcp.md) | `/api/mcp` | Quels outils un agent peut-il appeler ? Quelles portées accorder ? Comment actualiser les comptes et classer les dépenses dans Tricount ? |
 
 ## Parcours d'utilisation conseillé
 

@@ -7,7 +7,7 @@ import {
   hashToken,
   normalizeScopes,
   parseStoredScopes,
-  SUPPORTED_SCOPES,
+  READ_SCOPES,
 } from "./apiTokenService.js";
 
 const AUTH_CODE_TTL_MS = 5 * 60 * 1000;
@@ -103,7 +103,7 @@ export const registerOAuthClient = (
     ...new Set(redirectUris.map((uri) => normalizeRedirectUri(uri))),
   ];
   const normalizedScopes = normalizeScopes(scopes, {
-    defaultScopes: SUPPORTED_SCOPES,
+    defaultScopes: READ_SCOPES,
   });
   const clientId = `mage_client_${crypto.randomBytes(16).toString("hex")}`;
   db.prepare(

@@ -35,6 +35,7 @@ Cette documentation décrit l'application telle qu'elle fonctionne réellement. 
 | Plan d'épargne, poches, projection | [Épargne et stratégie](features/epargne-strategie.md) |
 | Cours, ETF et crypto | [Marché et crypto](features/marche-crypto.md) |
 | Conseiller Gemini, contexte, outils | [Assistant IA](features/assistant-ia.md) |
+| Serveur MCP, portées, agent de gestion | [MCP et gestion par agent](features/mcp.md) |
 | Profil, couleur, clés API, mot de passe | [Paramètres](features/parametres.md) |
 | Synthèse et performance | [Tableau de bord](features/dashboard.md) |
 | Routes HTTP | [API](api.md) |
@@ -73,6 +74,7 @@ docs/
     marche-crypto.md          Marché et crypto
     assistant-ia.md           Conseiller Gemini
     parametres.md             Profil et sécurité
+    mcp.md                    Serveur MCP et gestion par agent
 server/README.md              Carte du backend
 src/README.md                 Carte du frontend
 branding/README.md            Identité visuelle et logos originaux

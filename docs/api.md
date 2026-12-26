@@ -677,7 +677,13 @@ Codes : `400` modèle ou charge invalide, `413` charge trop volumineuse, `504` d
 - `POST /api/tokens` : corps `{ name, scopes }` ; réponse avec le jeton en clair une seule fois. Limité à 20 créations par minute.
 - `DELETE /api/tokens/:id` : révocation immédiate.
 
-Portées de lecture disponibles : `read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`. Aucune écriture n'est exposée.
+Portées disponibles :
+
+- lecture : `read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`, `read:properties`, `read:loans`, `read:market`, `read:crypto`, `read:connections`, `read:settings` ;
+- écriture : `write:accounts`, `write:holdings`, `write:transactions`, `write:budget`, `write:savings`, `write:properties`, `write:loans`, `write:settings` ;
+- déclenchement : `sync:trigger`.
+
+Sans portée explicite, un jeton reçoit uniquement les portées de lecture. Pour un client OAuth2, les portées par défaut à l'enregistrement sont aussi les portées de lecture.
 
 ### OAuth2 (pour clients MCP)
 
@@ -687,7 +693,11 @@ Seul le flux Authorization Code avec PKCE `S256` est accepté. Les jetons d'acc�
 
 ### Serveur MCP
 
-`POST /api/mcp` attend un corps JSON-RPC 2.0 et un en-tête `Authorization: Bearer <jeton d'API ou jeton OAuth2>`. Méthodes : `initialize`, `ping`, `tools/list`, `tools/call`. Outils de lecture : `get_profile`, `get_net_worth`, `list_accounts`, `list_holdings`, `list_transactions`, `get_budget_summary`, `get_savings_summary`. Un outil hors portée renvoie une erreur JSON-RPC (`-32001`).
+`POST /api/mcp` attend un corps JSON-RPC 2.0 et un en-tête `Authorization: Bearer <jeton d'API ou jeton OAuth2>`. Méthodes : `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` est filtré par les portées du jeton.
+
+Le catalogue comprend 75 outils : profil (`get_profile`), comptes (`get_net_worth`, `list_accounts`, `get_account`, `create_account`, `update_account`, `delete_account`, `set_account_ownership`, `add_balance_snapshot`…), positions (`list_holdings`, `upsert_holding`, `delete_holding`…), transactions (`list_transactions`, `add_transaction`, `delete_transaction`…), budget et Tricount (`get_budget_month`, `add_budget_expense`, `update_budget_expense`, `delete_budget_expense`, `add_budget_income`, `set_budget_config`, `settle_budget_month`…), foyer Budget & Stratégie (`get_budget_household`, `create_budget_household`, `invite_budget_household_member`, `respond_budget_household_invitation`, `leave_budget_household`…), épargne (`get_savings_strategy`, `create_savings_pocket`, `update_savings_pocket`, `delete_savings_pocket`, `simulate_savings_projection`…), immobilier, prêts, marché/crypto (`get_market_quote`, `search_market`, `list_crypto_accounts`…), connexions (`get_sync_status`, `trigger_bank_sync`, `trigger_market_refresh`, `trigger_crypto_sync`) et paramètres (`get_user_settings`, `update_user_settings`).
+
+Erreurs JSON-RPC : `-32001` portée insuffisante, `-32002` opération refusée ou impossible, `-32602` paramètres invalides, `-32603` erreur interne. Le catalogue détaillé, les portées et les workflows d'agent sont décrits dans [MCP et gestion par agent](features/mcp.md).
 
 ### SSO OIDC
 

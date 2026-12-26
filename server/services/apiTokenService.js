@@ -1,18 +1,43 @@
-// Jetons d'API personnels avec portées (lecture seule) pour MCP et
-// automatisations. Seul le hash SHA-256 est stocké ; le jeton clair n'est
-// renvoyé qu'à la création.
+// Jetons d'API personnels avec portées pour MCP et automatisations. Seul le
+// hash SHA-256 est stocké ; le jeton clair n'est renvoyé qu'à la création.
+// Par défaut, un jeton reçoit uniquement les portées de lecture.
 
 import crypto from "crypto";
 import { nowIso } from "../lib/validate.js";
 import { isActiveAccount } from "./accountService.js";
 
-export const SUPPORTED_SCOPES = [
+export const READ_SCOPES = [
   "read:profile",
   "read:accounts",
   "read:holdings",
   "read:transactions",
   "read:budget",
   "read:savings",
+  "read:properties",
+  "read:loans",
+  "read:market",
+  "read:crypto",
+  "read:connections",
+  "read:settings",
+];
+
+export const WRITE_SCOPES = [
+  "write:accounts",
+  "write:holdings",
+  "write:transactions",
+  "write:budget",
+  "write:savings",
+  "write:properties",
+  "write:loans",
+  "write:settings",
+];
+
+export const TRIGGER_SCOPES = ["sync:trigger"];
+
+export const SUPPORTED_SCOPES = [
+  ...READ_SCOPES,
+  ...WRITE_SCOPES,
+  ...TRIGGER_SCOPES,
 ];
 
 export const SCOPE_DESCRIPTIONS = {
@@ -20,8 +45,23 @@ export const SCOPE_DESCRIPTIONS = {
   "read:accounts": "Comptes et valeur nette",
   "read:holdings": "Positions d'investissement",
   "read:transactions": "Transactions récentes",
-  "read:budget": "Résumé du budget du mois",
+  "read:budget": "Budget et Tricount du mois",
   "read:savings": "Stratégie et épargne",
+  "read:properties": "Biens immobiliers et valorisations",
+  "read:loans": "Prêts et amortissements",
+  "read:market": "Cours de marché et analyse ETF",
+  "read:crypto": "Comptes crypto et positions",
+  "read:connections": "Connexions bancaires et synchronisation",
+  "read:settings": "Paramètres d'affichage du profil",
+  "write:accounts": "Créer et modifier des comptes, parts et relevés",
+  "write:holdings": "Créer et modifier des positions",
+  "write:transactions": "Ajouter et supprimer des transactions",
+  "write:budget": "Gérer le budget, les dépenses, revenus et règlements",
+  "write:savings": "Gérer la stratégie et les poches d'épargne",
+  "write:properties": "Créer et modifier des biens immobiliers",
+  "write:loans": "Créer et modifier des prêts",
+  "write:settings": "Modifier les paramètres d'affichage",
+  "sync:trigger": "Déclencher les synchronisations bancaires, marché et crypto",
 };
 
 export const hashToken = (token) =>
@@ -111,7 +151,7 @@ export const createApiToken = (
     throw error;
   }
   const normalizedScopes = normalizeScopes(scopes, {
-    defaultScopes: SUPPORTED_SCOPES,
+    defaultScopes: READ_SCOPES,
   });
   let expiresAt = null;
   if (expiresInDays != null && expiresInDays !== "") {

@@ -831,12 +831,36 @@ class DatabaseManager {
     const db = this.getDatabase();
     const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
+    const existing = db
+      .prepare(
+        `SELECT bank_row_id, bank_reference FROM tricount_expenses
+          WHERE id = ? AND (user_id IN (${placeholders}) OR user_id IS NULL)`,
+      )
+      .get(id, ...members);
     const result = db
       .prepare(
         `DELETE FROM tricount_expenses WHERE id = ? AND (user_id IN (${placeholders}) OR user_id IS NULL)`,
       )
       .run(id, ...members);
     this.recordTricountTombstone("expense", id, userId);
+    // Bloque aussi la référence bancaire : un agent ne doit pas recréer une
+    // dépense importée puis supprimée volontairement.
+    if (result.changes > 0 && existing) {
+      if (existing.bank_row_id) {
+        this.recordTricountTombstone(
+          "expense",
+          `bankrow:${existing.bank_row_id}`,
+          userId,
+        );
+      }
+      if (existing.bank_reference) {
+        this.recordTricountTombstone(
+          "expense",
+          `bankref:${existing.bank_reference}`,
+          userId,
+        );
+      }
+    }
     return result.changes > 0;
   }
 
@@ -975,12 +999,34 @@ class DatabaseManager {
     const db = this.getDatabase();
     const members = this.getBudgetDataUserIds(userId);
     const placeholders = members.map(() => "?").join(", ");
+    const existing = db
+      .prepare(
+        `SELECT bank_row_id, bank_reference FROM tricount_incomes
+          WHERE id = ? AND (user_id IN (${placeholders}) OR user_id IS NULL)`,
+      )
+      .get(id, ...members);
     const result = db
       .prepare(
         `DELETE FROM tricount_incomes WHERE id = ? AND (user_id IN (${placeholders}) OR user_id IS NULL)`,
       )
       .run(id, ...members);
     this.recordTricountTombstone("income", id, userId);
+    if (result.changes > 0 && existing) {
+      if (existing.bank_row_id) {
+        this.recordTricountTombstone(
+          "income",
+          `bankrow:${existing.bank_row_id}`,
+          userId,
+        );
+      }
+      if (existing.bank_reference) {
+        this.recordTricountTombstone(
+          "income",
+          `bankref:${existing.bank_reference}`,
+          userId,
+        );
+      }
+    }
     return result.changes > 0;
   }
 

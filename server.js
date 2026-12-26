@@ -1572,7 +1572,7 @@ app.get("/api/fx/rates", (req, res) => {
 
 // ===== PATRIMOINE CONNECTÉ (connecteurs, immobilier, prêts, marché) =====
 // Intégrations : jetons d'API avec portées, OAuth2 pour MCP, endpoint MCP
-// Streamable HTTP (lecture seule) et SSO OIDC.
+// Streamable HTTP (lecture et écriture selon les portées) et SSO OIDC.
 app.use(
   createMcpRouter({
     db: dbManager.getDatabase(),

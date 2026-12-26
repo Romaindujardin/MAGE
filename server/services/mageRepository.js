@@ -501,6 +501,22 @@ export class MageRepository {
     return inserted;
   }
 
+  /** Supprime une transaction d'un compte dont le profil est propriétaire. */
+  deleteTransaction(id, userId) {
+    return (
+      this.db
+        .prepare(
+          `DELETE FROM transactions
+            WHERE id = ?
+              AND EXISTS (
+                SELECT 1 FROM accounts a
+                 WHERE a.id = transactions.account_id AND a.user_id = ?
+              )`,
+        )
+        .run(String(id || ""), String(userId || "")).changes > 0
+    );
+  }
+
   /**
    * Purge les doublons de transactions générés par BoursoBank :
    * 1. Les autorisations de paiement CB temporaires ("Autorisation paiement en cours...")

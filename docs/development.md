@@ -90,6 +90,7 @@ tests/
 ├── *-api.test.ts         Routes HTTP
 ├── *-sidecar.test.ts     Sidecars et parsing
 ├── *-regressions.test.ts Régressions
+├── mcp-e2e.test.ts       Parcours MCP complet avec le SDK officiel et une banque simulée
 ├── ci-config.test.ts     Vérifications CI, CodeQL, Dependabot, GHCR/Helm
 ├── frontend/             Tests React/Testing Library (jsdom)
 ├── e2e/                  Spécifications Playwright (Chromium)
@@ -111,6 +112,8 @@ Vitest démarre un serveur Express isolé pour les tests serveur, CLI, contrat e
 - `ADMIN_USERS=Romain`.
 
 Ces tests s'exécutent en séquence (`threads: false`) car ils partagent le serveur et la base. Les fichiers de test ne doivent pas supposer un ordre précis entre eux.
+
+Le test `tests/mcp-e2e.test.ts` démarre sa propre instance MAGE jetable (port libre, base SQLite et dossier de travail temporaires) avec une fausse banque Enable Banking locale. Il utilise le SDK MCP officiel et couvre l'OAuth PKCE en lecture seule puis en écriture, le handshake, `tools/list`, `tools/call`, la synchronisation bancaire simulée, l'ajout des opérations sur le Tricount et le règlement du mois, sans toucher aux données réelles. Le SDK MCP officiel est épinglé en `1.28.0` pour rester compatible avec Node.js 20.
 
 Les tests frontend utilisent une configuration Vitest séparée (`vitest.frontend.config.ts`) avec jsdom, Testing Library, jest-dom et un setup dédié (`tests/frontend/setup.ts`). Ils peuvent tourner en parallèle et ne démarrent pas le serveur API : les appels réseau sont simulés.
 
@@ -279,7 +282,7 @@ Le projet peut contenir des avertissements ESLint existants. Une nouvelle erreur
 
 Au moment de la rédaction :
 
-- 1 294 tests Vitest : 544 tests unitaires, API, CLI, contrat et sidecars dans 55 fichiers, et 750 tests frontend dans 55 fichiers ;
+- 1 454 tests Vitest : 623 tests unitaires, API, CLI, contrat et sidecars dans 68 fichiers, et 831 tests frontend dans 63 fichiers ;
 - 50 tests e2e Playwright dans 12 fichiers ;
 - couverture frontend : environ 83,3 % des lignes, 78,3 % des branches et 74,9 % des fonctions, avec des seuils CI à 80 % / 75 % / 70 % ;
 - typecheck de `src/` et des tests sans erreur ;

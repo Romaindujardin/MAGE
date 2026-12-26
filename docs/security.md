@@ -123,12 +123,15 @@ Les identifiants client BoursoBank, BNP et Fortuneo peuvent être mémorisés du
 
 ## OAuth2, jetons d'API et MCP
 
-- Les jetons d'API personnels (`GET/POST/DELETE /api/tokens`) sont générés avec un préfixe lisible, stockés hachés (`api_tokens`), limités à des portées de lecture et révocables immédiatement. Le secret n'est affiché qu'à la création.
+- Les jetons d'API personnels (`GET/POST/DELETE /api/tokens`) sont générés avec un préfixe lisible, stockés hachés (`api_tokens`), limités à des portées fines et révocables immédiatement. Le secret n'est affiché qu'à la création. Sans portée explicite, un jeton n'obtient que les portées de lecture (`read:*`).
 - Le serveur OAuth2 expose la découverte `/.well-known/oauth-authorization-server`, l'enregistrement dynamique des clients (`POST /api/oauth2/register`), l'autorisation (`GET/POST /api/oauth2/authorize`, session et consentement requis), l'échange de code (`POST /api/oauth2/token`) et la révocation (`POST /api/oauth2/revoke`).
 - Seul le flux `authorization_code` avec PKCE `S256` est accepté. Les jetons d'accès durent 1 heure et il n'y a pas de jeton de rafraîchissement : le client redemande une autorisation.
 - Les clients OAuth2 et les jetons sont stockés hachés (`oauth_clients`, `oauth_access_tokens`). Les codes sont à usage unique et de courte durée.
-- Portées disponibles : `read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`. Aucune portée d'écriture n'existe.
-- Le serveur MCP `/api/mcp` accepte uniquement un jeton Bearer (jeton d'API ou jeton OAuth2), expose `tools/list` et `tools/call` en JSON-RPC 2.0, et filtre les outils selon les portées du jeton. Une portée insuffisante renvoie une erreur JSON-RPC.
+- Portées disponibles : lecture `read:profile`, `read:accounts`, `read:holdings`, `read:transactions`, `read:budget`, `read:savings`, `read:properties`, `read:loans`, `read:market`, `read:crypto`, `read:connections`, `read:settings` ; écriture `write:accounts`, `write:holdings`, `write:transactions`, `write:budget`, `write:savings`, `write:properties`, `write:loans`, `write:settings` ; déclenchement `sync:trigger`. Les portées d'écriture et de synchronisation ne sont jamais accordées par défaut.
+- Le serveur MCP `/api/mcp` accepte uniquement un jeton Bearer (jeton d'API ou jeton OAuth2), expose `tools/list` et `tools/call` en JSON-RPC 2.0, et filtre les outils selon les portées du jeton. Une portée insuffisante renvoie une erreur JSON-RPC `-32001`.
+- Les écritures MCP exigent d'être le propriétaire direct du compte, du bien ou du prêt concerné. Un compte géré par un bien ou un prêt ne peut pas être modifié ou supprimé directement par MCP.
+- MCP n'expose jamais les secrets, mots de passe, identifiants bancaires, codes 2FA, sessions, clés API, jetons ni fonctions d'administration. Les sorties sont assainies récursivement (clés sensibles retirées) et les statuts de sidecars ne contiennent que des indicateurs booléens.
+- Les déclencheurs de synchronisation (`trigger_bank_sync`, `trigger_market_refresh`, `trigger_crypto_sync`) sont soumis à un délai minimal de 30 secondes par profil et par type. Les sidecars BoursoBank, BNP et Fortuneo, qui exigent un mot de passe et un code MFA, ne sont pas déclenchables par MCP.
 - Les routes `/api/tokens`, `/api/mcp`, `/api/oauth2/token`, `/api/oauth2/revoke` et `/api/oauth2/register` n'utilisent pas le cookie de session : le contrôle CSRF par origine ne s'y applique pas, mais l'authentification Bearer ou PKCE reste obligatoire.
 
 ### Ce que l'API renvoie

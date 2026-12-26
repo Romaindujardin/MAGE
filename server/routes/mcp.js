@@ -1,6 +1,7 @@
 // Routeur des fonctionnalités d'intégration : jetons d'API avec portées,
-// serveur OAuth2 minimal pour MCP, endpoint MCP Streamable HTTP (lecture seule)
-// et SSO OIDC. Monté à la racine de l'application.
+// serveur OAuth2 minimal pour MCP, endpoint MCP Streamable HTTP (lecture et
+// écriture selon les portées du jeton) et SSO OIDC. Monté à la racine de
+// l'application.
 
 import express from "express";
 import { createRateLimiter } from "../lib/rateLimit.js";
@@ -30,8 +31,7 @@ import { isActiveAccount } from "../services/accountService.js";
 import { hasEnabledTotp } from "../services/twoFactorService.js";
 import { getCookieValue } from "../lib/session.js";
 import { setConsentContentSecurityPolicy } from "../lib/securityHeaders.js";
-import { fromCents, subCents, sumCents } from "../lib/decimal.js";
-import { MageRepository } from "../services/mageRepository.js";
+import { buildMcpTools, McpToolError } from "../services/mcpTools.js";
 
 const OIDC_STATE_COOKIE = "mage_oidc_state";
 const OIDC_LINK_COOKIE = "mage_oidc_link";
@@ -50,217 +50,6 @@ const escapeHtml = (value) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-
-const tableExists = (db, table) =>
-  Boolean(
-    db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
-      )
-      .get(table),
-  );
-
-const safeJsonParse = (value, fallback = null) => {
-  try {
-    return JSON.parse(String(value));
-  } catch {
-    return fallback;
-  }
-};
-
-const buildTools = (db) => {
-  const repository = new MageRepository(db);
-  return [
-    {
-      name: "get_profile",
-      description: "Retourne le nom du profil MAGE authentifié.",
-      scope: "read:profile",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      handler: ({ username }) => ({ username }),
-    },
-    {
-      name: "get_net_worth",
-      description:
-        "Calcule la valeur nette du patrimoine en EUR : actifs, dettes, répartition par type et compteurs.",
-      scope: "read:accounts",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      handler: ({ username }) => {
-        const overview = repository.getOverview(username);
-        return {
-          baseCurrency: "EUR",
-          totals: overview.totals,
-          byType: overview.byType,
-          counts: overview.counts,
-          fx: overview.fx,
-        };
-      },
-    },
-    {
-      name: "list_accounts",
-      description:
-        "Liste les comptes actifs du profil (compte courant, épargne, investissement, crypto, immobilier, prêt).",
-      scope: "read:accounts",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      handler: ({ username }) =>
-        repository.listAccounts(username, { includeArchived: false }).map((account) => ({
-          id: account.id,
-          name: account.name,
-          type: account.type,
-          provider: account.provider,
-          currency: account.currency,
-          balance: account.balance,
-          cashBalance: account.cashBalance,
-          availableBalance: account.availableBalance,
-          isManual: account.isManual,
-          isArchived: account.isArchived,
-          lastSyncAt: account.lastSyncAt,
-        })),
-    },
-    {
-      name: "list_holdings",
-      description: "Liste les positions d'investissement du profil.",
-      scope: "read:holdings",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      handler: ({ username }) =>
-        repository.listAllHoldings(username).map((holding) => ({
-          id: holding.id,
-          accountId: holding.accountId,
-          isin: holding.isin,
-          ticker: holding.ticker,
-          name: holding.name,
-          quantity: holding.quantity,
-          costBasis: holding.costBasis,
-          price: holding.price,
-          currency: holding.currency,
-          lastPriceAt: holding.lastPriceAt,
-        })),
-    },
-    {
-      name: "list_transactions",
-      description:
-        "Liste les transactions récentes du profil (50 maximum, de la plus récente à la plus ancienne).",
-      scope: "read:transactions",
-      inputSchema: {
-        type: "object",
-        properties: {
-          limit: {
-            type: "integer",
-            minimum: 1,
-            maximum: 50,
-            description: "Nombre maximum de transactions (50 par défaut).",
-          },
-        },
-        additionalProperties: false,
-      },
-      handler: ({ username, args }) => {
-        const rawLimit = Number(args?.limit);
-        const limit = Number.isFinite(rawLimit)
-          ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50)
-          : 50;
-        return repository.listAllTransactions(username, { limit }).map((tx) => ({
-          id: tx.id,
-          accountId: tx.accountId,
-          date: tx.date,
-          valueDate: tx.valueDate,
-          amount: tx.amount,
-          currency: tx.currency,
-          label: tx.label,
-          counterparty: tx.counterparty,
-          category: tx.category,
-          subcategory: tx.subcategory,
-          pending: tx.pending,
-          isTransfer: tx.isTransfer,
-        }));
-      },
-    },
-    {
-      name: "get_budget_summary",
-      description:
-        "Retourne le total des dépenses et revenus du mois demandé (format AAAA-MM, mois courant par défaut).",
-      scope: "read:budget",
-      inputSchema: {
-        type: "object",
-        properties: {
-          month: {
-            type: "string",
-            pattern: "^\\d{4}-\\d{2}$",
-            description: "Mois au format AAAA-MM.",
-          },
-        },
-        additionalProperties: false,
-      },
-      handler: ({ username, args }) => {
-        const rawMonth = String(args?.month || "");
-        const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth)
-          ? rawMonth
-          : new Date().toISOString().slice(0, 7);
-        const hasExpenses = tableExists(db, "tricount_expenses");
-        const hasIncomes = tableExists(db, "tricount_incomes");
-        const expenseRows = hasExpenses
-          ? db
-              .prepare(
-                "SELECT amount FROM tricount_expenses WHERE user_id = ? AND month = ?",
-              )
-              .all(username, month)
-          : [];
-        const incomeRows = hasIncomes
-          ? db
-              .prepare(
-                "SELECT amount FROM tricount_incomes WHERE user_id = ? AND month = ?",
-              )
-              .all(username, month)
-          : [];
-        const expenseCents = sumCents(expenseRows.map((row) => row.amount ?? 0));
-        const incomeCents = sumCents(incomeRows.map((row) => row.amount ?? 0));
-        return {
-          month,
-          currency: "EUR",
-          expenses: {
-            count: expenseRows.length,
-            total: fromCents(expenseCents),
-          },
-          incomes: {
-            count: incomeRows.length,
-            total: fromCents(incomeCents),
-          },
-          balance: fromCents(subCents(incomeCents, expenseCents)),
-        };
-      },
-    },
-    {
-      name: "get_savings_summary",
-      description:
-        "Retourne la stratégie d'épargne enregistrée et le nombre de mois suivis.",
-      scope: "read:savings",
-      inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      handler: ({ username }) => {
-        const hasStrategy = tableExists(db, "savings_strategies");
-        const hasMonthly = tableExists(db, "savings_monthly_strategies");
-        const row = hasStrategy
-          ? db
-              .prepare(
-                `SELECT strategy_json, updated_at FROM savings_strategies
-                  WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1`,
-              )
-              .get(username)
-          : null;
-        const monthlyCount = hasMonthly
-          ? db
-              .prepare(
-                "SELECT COUNT(*) AS count FROM savings_monthly_strategies WHERE user_id = ?",
-              )
-              .get(username)?.count
-          : 0;
-        return {
-          hasStrategy: Boolean(row),
-          updatedAt: row?.updated_at || null,
-          monthsTracked: Number(monthlyCount) || 0,
-          strategy: row ? safeJsonParse(row.strategy_json, null) : null,
-        };
-      },
-    },
-  ];
-};
 
 const jsonRpcError = (res, id, code, message) =>
   res.json({
@@ -285,6 +74,7 @@ export function createMcpRouter({
   env = process.env,
   appUrl = null,
   fetchImpl = null,
+  enableBankingBaseUrl = null,
 } = {}) {
   if (!db) throw new Error("Base de données requise pour le routeur MCP");
   const router = express.Router();
@@ -524,7 +314,7 @@ export function createMcpRouter({
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autoriser ${escapeHtml(validated.client.name)}</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#111">
 <h1>Autoriser ${escapeHtml(validated.client.name)}</h1>
-<p>Le client demande un accès en lecture seule à votre compte MAGE (${escapeHtml(username)}).</p>
+<p>Le client demande un accès à votre compte MAGE (${escapeHtml(username)}), selon les portées ci-dessous.</p>
 <p><strong>Portées :</strong> ${escapeHtml(validated.scopes.join(", "))}</p>
 <form method="post" action="/api/oauth2/authorize">${fields}
 <p><button type="submit" name="decision" value="approve" style="padding:.6rem 1rem">Autoriser</button>
@@ -638,9 +428,16 @@ export function createMcpRouter({
     return res.json({ success: true });
   });
 
-  // ─── MCP Streamable HTTP (lecture seule, jetons avec portées) ─────────────
+  // ─── MCP Streamable HTTP (lecture et écriture selon les portées) ──────────
 
-  const tools = buildTools(db);
+  const tools = buildMcpTools({
+    db,
+    enableBankingBaseUrl:
+      enableBankingBaseUrl ||
+      env.ENABLE_BANKING_BASE_URL ||
+      env.ENABLEBANKING_BASE_URL ||
+      null,
+  });
   const authorizeMcp = (req, res, next) => {
     const header = String(req.headers.authorization || "");
     const match = /^Bearer\s+(.+)$/i.exec(header);
@@ -656,7 +453,7 @@ export function createMcpRouter({
     res.status(405).json({ error: "Method not allowed", code: "METHOD_NOT_ALLOWED" });
   });
 
-  router.post("/api/mcp", mcpIpLimiter, authorizeMcp, mcpTokenLimiter, (req, res) => {
+  router.post("/api/mcp", mcpIpLimiter, authorizeMcp, mcpTokenLimiter, async (req, res) => {
     const auth = req.mcpAuth;
     const username = auth.username;
     const body = req.body;
@@ -722,7 +519,7 @@ export function createMcpRouter({
           ? params.arguments
           : {};
       try {
-        const result = tool.handler({ db, username, args, repository: null });
+        const result = await tool.handler({ db, username, args, repository: null });
         return res.json({
           jsonrpc: "2.0",
           id,
@@ -732,6 +529,9 @@ export function createMcpRouter({
           },
         });
       } catch (error) {
+        if (error instanceof McpToolError) {
+          return jsonRpcError(res, id, error.code, error.message);
+        }
         console.error("[mcp] erreur outil:", error.message);
         return jsonRpcError(res, id, -32603, "Erreur interne de l'outil");
       }
