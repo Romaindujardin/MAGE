@@ -1,7 +1,5 @@
-# syntax=docker/dockerfile:1
-
 # ── Build frontend + dépendances de production ────────────────────────────
-FROM node:22-bookworm-slim AS build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 WORKDIR /app
 
 # better-sqlite3 peut nécessiter une compilation native selon la plateforme.
@@ -19,14 +17,14 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 # ── Image d'exécution ─────────────────────────────────────────────────────
-FROM node:22-bookworm-slim AS runtime
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
 WORKDIR /app
 
 LABEL org.opencontainers.image.title="MAGE" \
       org.opencontainers.image.description="MAGE — application auto-hébergée de patrimoine, budget et épargne" \
       org.opencontainers.image.source="https://github.com/Romaindujardin/MAGE" \
       org.opencontainers.image.licenses="Apache-2.0 WITH Commons-Clause" \
-      org.opencontainers.image.base.name="docker.io/library/node:22-bookworm-slim"
+      org.opencontainers.image.base.name="docker.io/library/node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
 
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0

@@ -5,7 +5,9 @@
 #     -f docker-compose.prod.yml --profile tls up -d
 # Le service Caddy ne reçoit que APP_DOMAIN et CADDY_CONFIG, jamais les
 # secrets applicatifs. CADDY_CONFIG=Caddyfile.internal active le mode privé
-# avec l'autorité de certification interne.
+# avec l'autorité de certification interne. L'image GHCR est épinglée par
+# digest par défaut ; surchargez MAGE_IMAGE pour un tag publié
+# (ex. MAGE_IMAGE=ghcr.io/romaindujardin/mage:1.0.0).
 x-logging: &default-logging
   driver: json-file
   options:
@@ -14,8 +16,11 @@ x-logging: &default-logging
 
 services:
   app:
-    image: ghcr.io/romaindujardin/mage:${MAGE_IMAGE_TAG:-latest}
+    image: ${MAGE_IMAGE:-ghcr.io/romaindujardin/mage@sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11}
     restart: unless-stopped
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
     env_file:
       - path: .env.production
         required: false
@@ -67,7 +72,7 @@ services:
     logging: *default-logging
 
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     restart: unless-stopped
     profiles: ["tls"]
     depends_on:
@@ -125,6 +130,38 @@ services:
         # Adresse fixe : l'application ne fait confiance qu'à cette IP pour
         # les en-têtes X-Forwarded-*.
         ipv4_address: 172.30.252.2
+    logging: *default-logging
+
+  # Même service one-shot que dans docker-compose.yml, avec l'image GHCR.
+  data-permissions:
+    image: ${MAGE_IMAGE:-ghcr.io/romaindujardin/mage@sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11}
+    user: "0:0"
+    environment:
+      SKIP_DATA_PERMISSIONS: "${SKIP_DATA_PERMISSIONS:-false}"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        if [ "$$SKIP_DATA_PERMISSIONS" = "true" ]; then exit 0; fi;
+        chown -R 1000:1000 /app/data /app/secrets &&
+        chmod 700 /app/data /app/secrets &&
+        for f in /app/secrets/* /app/secrets/.*; do
+        if [ -f "$$f" ]; then chmod 600 "$$f"; fi; done
+    command: []
+    restart: "no"
+    network_mode: "none"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    volumes:
+      - ./data:/app/data
+      - ./secrets:/app/secrets
     logging: *default-logging
 
 volumes:

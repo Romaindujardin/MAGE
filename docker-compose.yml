@@ -11,6 +11,9 @@ services:
       dockerfile: Dockerfile
     image: ${MAGE_IMAGE:-mage:latest}
     restart: unless-stopped
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
     env_file:
       - path: .env.production
         required: false
@@ -31,7 +34,8 @@ services:
       # désactivez cette protection (REQUIRE_AUTH=false).
       REQUIRE_AUTH: "true"
       # AUTH_SETUP_TOKEN est lu depuis .env.production (env_file ci-dessus).
-      # Sans ce jeton, la création de profil est désactivée en production.
+      # S'il est absent ou trop court, un code temporaire est généré et
+      # affiché dans les journaux au démarrage (jamais par l'API).
     read_only: true
     tmpfs:
       - /tmp
@@ -71,7 +75,7 @@ services:
     logging: *default-logging
 
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     restart: unless-stopped
     profiles: ["tls"]
     depends_on:
@@ -133,6 +137,42 @@ services:
         # Adresse fixe : l'application ne fait confiance qu'à cette IP pour
         # les en-têtes X-Forwarded-*.
         ipv4_address: 172.30.252.2
+    logging: *default-logging
+
+  # Attribue les dossiers persistants à l'utilisateur non-root (UID/GID 1000)
+  # et durcit leurs modes (0700, secrets en 0600). Les bind mounts créés par
+  # Docker appartiennent à root : sans ce service, SQLite et les clés générées
+  # ne seraient pas inscriptibles au démarrage. SKIP_DATA_PERMISSIONS=true
+  # neutralise ce service sur un montage CIFS/SMB monté avec uid=1000,gid=1000.
+  data-permissions:
+    image: ${MAGE_IMAGE:-mage:latest}
+    user: "0:0"
+    environment:
+      SKIP_DATA_PERMISSIONS: "${SKIP_DATA_PERMISSIONS:-false}"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        if [ "$$SKIP_DATA_PERMISSIONS" = "true" ]; then exit 0; fi;
+        chown -R 1000:1000 /app/data /app/secrets &&
+        chmod 700 /app/data /app/secrets &&
+        for f in /app/secrets/* /app/secrets/.*; do
+        if [ -f "$$f" ]; then chmod 600 "$$f"; fi; done
+    command: []
+    restart: "no"
+    network_mode: "none"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    volumes:
+      - ./data:/app/data
+      - ./secrets:/app/secrets
     logging: *default-logging
 
 volumes:
