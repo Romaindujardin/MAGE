@@ -167,10 +167,10 @@ Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouve
 | `Permissions-Policy` | Caméra, micro, géolocalisation, paiement et USB désactivés |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
 | `Cross-Origin-Resource-Policy` | `same-origin` |
-| `Strict-Transport-Security` | Activé en production |
+| `Strict-Transport-Security` | Désactivé par défaut ; émis par le Caddyfile public sur HTTPS, ou par l'application si `HSTS_ENABLED=true` et requête HTTPS. Jamais avec la CA interne. |
 | `Origin-Agent-Cluster` | `?1` |
 
-La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème initial est chargé depuis `/theme-init.js`, sans script inline. Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps. En cas de problème urgent, `CSP_MODE=report-only` permet de revenir temporairement à la collecte.
+La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème initial est chargé depuis `/theme-init.js`, sans script inline. Les polices Inter sont auto-hébergées sous `/fonts` : aucune origine Google Fonts n'est autorisée. Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps. En cas de problème urgent, `CSP_MODE=report-only` permet de revenir temporairement à la collecte.
 
 ### CSRF et CORS
 
@@ -210,7 +210,7 @@ Les événements sensibles (connexion, échec de connexion, 2FA, Remember Me, cr
 | API marché | 120 par minute |
 | Rapport CSP | 120 par minute |
 
-Les compteurs sont en mémoire. Un redémarrage les réinitialise. Derrière un proxy, `TRUST_PROXY=1` permet d'utiliser l'adresse réelle du client.
+Les compteurs sont en mémoire. Un redémarrage les réinitialise. Derrière un proxy, `TRUST_PROXY` doit contenir l'adresse IP exacte du proxy (ou `127.0.0.1` s'il tourne sur l'hôte) pour utiliser l'adresse réelle du client ; éviter `1` sur un réseau partagé.
 
 ### Taille des requêtes
 
@@ -240,7 +240,7 @@ Caddy, Nginx ou Traefik doit :
 - conserver les cookies ;
 - ne pas mettre en cache les réponses API.
 
-Avec Caddy, le profil `tls` du dépôt configure automatiquement Let's Encrypt.
+Avec Caddy, le profil `tls` du dépôt configure automatiquement Let's Encrypt, ou une autorité de certification interne (`CADDY_CONFIG=Caddyfile.internal`) pour un accès privé sur le réseau local.
 
 ## Données au repos
 

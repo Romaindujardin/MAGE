@@ -1,0 +1,29 @@
+# Configuration commune aux modes public (Let's Encrypt) et serveur privé
+# (autorité de certification interne). Les deux Caddyfiles importent ce snippet
+# pour éviter de dupliquer le proxy inverse et les en-têtes de sécurité.
+# Aucun secret applicatif n'est transmis à Caddy.
+(mage_common) {
+	encode zstd gzip
+	# app n'est joignable que sur le réseau Docker dédié mage_proxy ; Caddy y a
+	# l'adresse fixe 172.30.252.2, seule adresse crue par l'application pour
+	# X-Forwarded-For / X-Forwarded-Proto.
+	reverse_proxy app:3001
+
+	# La CSP est gérée uniquement par Express (CSP_MODE). Caddy ne la duplique
+	# pas : une double politique empêcherait le mode enforce de s'appliquer
+	# correctement au niveau du proxy. Les autres en-têtes restent une défense
+	# en profondeur.
+	#
+	# HSTS est volontairement absent ici : le Caddyfile public l'ajoute, le mode
+	# CA interne ne l'envoie jamais (un HSTS mémorisé empêcherait de contourner
+	# l'avertissement si la CA change ou est retirée).
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		Reporting-Endpoints "csp-endpoint=\"/api/csp-report\""
+	}
+}

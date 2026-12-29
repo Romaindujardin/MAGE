@@ -383,7 +383,7 @@ Adaptez la rétention aux obligations qui vous concernent. L'application n'impos
 - [ ] URL de callback Enable Banking correcte.
 - [ ] Port 3001 non exposé.
 - [ ] Conteneurs en lecture seule, non-root, limites CPU/mémoire/PID actives.
-- [ ] Caddy ne reçoit que `APP_DOMAIN` (`.env.caddy`), jamais `.env.production`.
+- [ ] Caddy ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG` (`.env.caddy`), jamais `.env.production`.
 - [ ] `BACKUP_DIR=/app/data/backups` dans le volume persistant.
 - [ ] Sauvegarde initiale créée.
 - [ ] Restauration testée.

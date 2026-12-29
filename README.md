@@ -225,10 +225,10 @@ npm run dev
 
 ```bash
 npm run build
-NODE_ENV=production npm start
+npm run start:prod
 ```
 
-En production, Express sert le dossier `dist/` et l'API sur la même origine.
+En production, Express sert le dossier `dist/` et l'API sur la même origine. Le serveur lit `.env.production` s'il existe.
 
 ### Docker
 
@@ -247,7 +247,7 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
-Caddy ne reçoit que `APP_DOMAIN`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Un chart Helm (`charts/mage`) est fourni pour Kubernetes ; il est publié sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`) à chaque tag de version `v*`.
+Caddy ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Pour un accès limité au réseau local sans domaine public, définissez `CADDY_CONFIG=Caddyfile.internal` dans `.env.caddy`, puis installez le certificat racine de la CA interne sur chaque appareil (voir [Déploiement](docs/deployment.md#sans-domaine-public--serveur-privé-avec-caddy-et-ca-interne)). Un chart Helm (`charts/mage`) est fourni pour Kubernetes ; il est publié sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`) à chaque tag de version `v*`.
 
 Le guide complet se trouve dans [Déploiement](docs/deployment.md).
 

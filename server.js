@@ -14,6 +14,7 @@ import { createBudgetHouseholdRouter } from "./server/routes/budgetHousehold.js"
 import { createBudgetBackupsRouter } from "./server/routes/budgetBackups.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
+import { resolveTrustProxy } from "./server/lib/trustProxy.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
 import {
   rejectUserMismatch,
@@ -45,11 +46,17 @@ import {
 
 // En local, `.env` est chargé par Vite pour le frontend ; on fait de même pour
 // le backend afin que PORT, APP_URL, BASIC_AUTH_* ou DATABASE_PATH soient
-// cohérents. Docker injecte déjà les variables via `env_file`.
-const envFile = path.resolve(process.cwd(), ".env");
-if (typeof process.loadEnvFile === "function" && fs.existsSync(envFile)) {
-  process.loadEnvFile(envFile);
-}
+// cohérents. En production (`npm run start:prod`), `.env.production` est lu en
+// premier et prime sur `.env`, sans écraser une variable déjà définie par le
+// shell. Docker injecte déjà les variables via `env_file`.
+const loadDotEnvFile = (fileName) => {
+  const envFile = path.resolve(process.cwd(), fileName);
+  if (typeof process.loadEnvFile === "function" && fs.existsSync(envFile)) {
+    process.loadEnvFile(envFile);
+  }
+};
+if (process.env.NODE_ENV === "production") loadDotEnvFile(".env.production");
+loadDotEnvFile(".env");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -60,14 +67,13 @@ const SERVE_STATIC =
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 
 // Derrière Caddy/Nginx/Traefik, les en-têtes X-Forwarded-* doivent être pris
-// en compte. En local, on reste sur le comportement d'origine.
-const trustProxy = process.env.TRUST_PROXY;
-if (
-  trustProxy === "true" ||
-  trustProxy === "1" ||
-  (trustProxy === undefined && process.env.NODE_ENV === "production")
-) {
-  app.set("trust proxy", 1);
+// en compte uniquement depuis le proxy de confiance. En Docker Compose,
+// TRUST_PROXY vaut l'adresse exacte de Caddy sur le réseau dédié ; un proxy
+// sur l'hôte utilise 127.0.0.1 (ou loopback). trust proxy = 1 reste accepté
+// pour compatibilité mais ne doit pas être utilisé sur un réseau partagé.
+const trustProxy = resolveTrustProxy(process.env);
+if (trustProxy) {
+  app.set("trust proxy", trustProxy);
 }
 app.disable("x-powered-by");
 

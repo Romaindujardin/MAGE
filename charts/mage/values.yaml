@@ -70,9 +70,15 @@ config:
   databasePath: /app/data/mage.db
   backupDir: /app/data/backups
   backupRetentionDays: 30
+  # IP, sous-réseau, « loopback » ou nombre de sauts crus pour X-Forwarded-*.
+  # true = 1 saut (Ingress) ; préférer l'IP exacte du contrôleur si connue.
   trustProxy: true
   requireAuth: true
   cspMode: enforce
+  # HSTS envoyé par l'application uniquement si true et requête HTTPS.
+  # À réserver aux certificats publiquement approuvés (Ingress TLS public) ;
+  # jamais avec une CA interne. Le contrôleur Ingress peut aussi l'ajouter.
+  hstsEnabled: false
   # Liste séparée par des virgules ; vide = premier profil créé.
   adminUsers: ""
   # Variables supplémentaires non sensibles.

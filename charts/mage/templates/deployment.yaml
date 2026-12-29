@@ -64,6 +64,8 @@ spec:
               value: {{ ternary "true" "false" .Values.config.requireAuth | quote }}
             - name: CSP_MODE
               value: {{ .Values.config.cspMode | quote }}
+            - name: HSTS_ENABLED
+              value: {{ ternary "true" "false" .Values.config.hstsEnabled | quote }}
             {{- if .Values.config.adminUsers }}
             - name: ADMIN_USERS
               value: {{ .Values.config.adminUsers | quote }}

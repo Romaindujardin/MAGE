@@ -21,7 +21,7 @@ Le serveur écoute par défaut sur `127.0.0.1:3001`.
 ## Ordre des middlewares
 
 1. Chargement de `.env` si `process.loadEnvFile` est disponible.
-2. `trust proxy` si `TRUST_PROXY` ou production.
+2. `trust proxy` selon `TRUST_PROXY` (IP exacte ou liste ; `loopback` par défaut en production).
 3. En-têtes de sécurité et CSP.
 4. CORS avec origines locales et `APP_URL`.
 5. HTTP Basic si configuré.
@@ -105,7 +105,8 @@ Le contrat complet est dans [API](../docs/api.md).
 | `lib/secrets.js` | AES-256-GCM, clé fichier ou env |
 | `lib/validate.js` | `HttpError`, validateurs, arrondis, dates |
 | `lib/rateLimit.js` | Limiteur mémoire par clé |
-| `lib/securityHeaders.js` | CSP, HSTS, Permissions-Policy |
+| `lib/securityHeaders.js` | CSP, HSTS conditionnel (`HSTS_ENABLED` + HTTPS), Permissions-Policy |
+| `lib/trustProxy.js` | Résolution de `TRUST_PROXY` (IP exacte, liste, loopback, désactivation) |
 | `lib/setupAuth.js` | Jeton de création de profil |
 | `lib/admin.js` | Résolution des administrateurs |
 

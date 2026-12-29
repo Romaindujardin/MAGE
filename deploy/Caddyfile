@@ -4,22 +4,13 @@
 #
 # Prérequis : le DNS de APP_DOMAIN doit pointer vers ce serveur, et les ports
 # 80 et 443 doivent être accessibles depuis Internet.
-{$APP_DOMAIN} {
-	encode zstd gzip
-	reverse_proxy app:3001
+#
+# Mode serveur privé sans domaine public : voir Caddyfile.internal.
+import Caddyfile.common
 
-	# La CSP est gérée uniquement par Express (CSP_MODE). Caddy ne la duplique
-	# pas : une double politique empêcherait le mode enforce de s'appliquer
-	# correctement au niveau du proxy. Les autres en-têtes restent une défense
-	# en profondeur.
-	header {
-		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
-		Referrer-Policy strict-origin-when-cross-origin
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
-		Cross-Origin-Opener-Policy same-origin
-		Cross-Origin-Resource-Policy same-origin
-		Reporting-Endpoints "csp-endpoint=\"/api/csp-report\""
-	}
+{$APP_DOMAIN} {
+	# Certificat public Let's Encrypt : HSTS peut être mémorisé sans risque de
+	# verrouillage. En mode CA interne (Caddyfile.internal), il est absent.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	import mage_common
 }

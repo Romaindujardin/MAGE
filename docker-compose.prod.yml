@@ -3,7 +3,9 @@
 #   cp .env.caddy.example .env.caddy
 #   docker compose --env-file .env.production --env-file .env.caddy \
 #     -f docker-compose.prod.yml --profile tls up -d
-# Le service Caddy ne reçoit que APP_DOMAIN, jamais les secrets applicatifs.
+# Le service Caddy ne reçoit que APP_DOMAIN et CADDY_CONFIG, jamais les
+# secrets applicatifs. CADDY_CONFIG=Caddyfile.internal active le mode privé
+# avec l'autorité de certification interne.
 x-logging: &default-logging
   driver: json-file
   options:
@@ -25,7 +27,10 @@ services:
       DATABASE_PATH: /app/data/mage.db
       BACKUP_DIR: /app/data/backups
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      TRUST_PROXY: "1"
+      # Seul Caddy (adresse fixe sur le réseau dédié mage_proxy) est cru pour
+      # X-Forwarded-For / X-Forwarded-Proto. Surchargez avec TRUST_PROXY si un
+      # proxy tourne sur l'hôte (127.0.0.1) ou sans Caddy.
+      TRUST_PROXY: "${TRUST_PROXY:-172.30.252.2}"
       REQUIRE_AUTH: "true"
     read_only: true
     tmpfs:
@@ -41,6 +46,10 @@ services:
     volumes:
       - ./data:/app/data
       - ./secrets:/app/secrets:ro
+    # Réseau dédié partagé uniquement avec Caddy : aucun autre conteneur ne
+    # peut joindre l'application sur le réseau Docker par défaut.
+    networks:
+      - mage_proxy
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:
@@ -64,8 +73,34 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    # L'API admin ne répond qu'une fois le Caddyfile chargé et le site actif :
+    # un Caddyfile invalide ou un APP_DOMAIN refusé fait échouer le healthcheck.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://127.0.0.1:2019/config/",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       APP_DOMAIN: ${APP_DOMAIN:-mage.localhost}
+      CADDY_CONFIG: ${CADDY_CONFIG:-Caddyfile}
+    command:
+      [
+        "caddy",
+        "run",
+        "--config",
+        "/etc/caddy/${CADDY_CONFIG:-Caddyfile}",
+        "--adapter",
+        "caddyfile",
+      ]
     ports:
       - "80:80"
       - "443:443"
@@ -82,11 +117,28 @@ services:
     cpus: 0.5
     pids_limit: 128
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      mage_proxy:
+        # Adresse fixe : l'application ne fait confiance qu'à cette IP pour
+        # les en-têtes X-Forwarded-*.
+        ipv4_address: 172.30.252.2
     logging: *default-logging
 
 volumes:
   caddy_data:
   caddy_config:
+
+networks:
+  # Réseau dédié Caddy ↔ application (non « internal » : Caddy a besoin d'ACME
+  # et l'application de ses appels sortants HTTPS vers banques et marchés).
+  mage_proxy:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.252.0/29
+          # Plage dynamique hors de l'adresse fixe de Caddy (172.30.252.2),
+          # y compris si l'application démarre avant Caddy.
+          ip_range: 172.30.252.4/30

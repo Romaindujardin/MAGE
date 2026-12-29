@@ -107,7 +107,7 @@ Ajoutez dans `.env` :
 ```bash
 ENABLE_BANKING_APP_ID=votre-app-id
 ENABLE_BANKING_PRIVATE_KEY_PATH=/chemin/absolu/vers/cle.pem
-ENABLE_BANKING_REDIRECT_URI=https://votre-domaine/api/mage/banking/eb/callback
+ENABLE_BANKING_REDIRECT_URI=https://votre-domaine/api/mage/connections/enable-banking/callback
 ```
 
 L'URL de redirection doit être déclarée à l'identique dans Enable Banking. En local, elle peut pointer vers `http://localhost:3001`.

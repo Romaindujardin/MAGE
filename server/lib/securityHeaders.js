@@ -6,8 +6,10 @@
 // pour laisser fonctionner le rechargement à chaud de Vite.
 //
 // Le thème initial est chargé par `/theme-init.js` : aucun script inline n'est
-// nécessaire, donc `script-src` se limite à `'self'`. Les appels réseau
-// sortants (cours, RPC blockchain, taux) sont autorisés en HTTPS.
+// nécessaire, donc `script-src` se limite à `'self'`. Les polices sont
+// auto-hébergées sous `/fonts` : aucune origine Google Fonts n'est autorisée.
+// Les appels réseau sortants (cours, RPC blockchain, taux) sont autorisés en
+// HTTPS.
 
 export const CSP_REPORT_PATH = "/api/csp-report";
 
@@ -18,8 +20,8 @@ export const CSP_DIRECTIVES = {
   "frame-ancestors": ["'none'"],
   "form-action": ["'self'"],
   "script-src": ["'self'"],
-  "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-  "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
+  "style-src": ["'self'", "'unsafe-inline'"],
+  "font-src": ["'self'", "data:"],
   "img-src": ["'self'", "data:", "blob:", "https:"],
   "connect-src": ["'self'", "https:"],
   "report-uri": [CSP_REPORT_PATH],
@@ -81,11 +83,22 @@ export const PERMISSIONS_POLICY = [
   "usb=()",
 ].join(", ");
 
+export const isHstsEnabled = (env = process.env) =>
+  ["true", "1", "yes", "on"].includes(
+    String(env.HSTS_ENABLED ?? "").trim().toLowerCase(),
+  );
+
 /**
  * Middleware Express. `env` est injectable pour les tests.
+ *
+ * HSTS est désactivé par défaut : en mode CA interne, un HSTS mémorisé par le
+ * navigateur empêche de contourner l'avertissement si la CA change ou est
+ * retirée. Le Caddyfile public l'ajoute lui-même ; HSTS_ENABLED=true sert aux
+ * déploiements HTTPS sans Caddy public (Funnel, Cloudflare Tunnel, proxy
+ * personnel) et n'est émis que sur une requête HTTPS.
  */
 export const createSecurityHeaders = ({ env = process.env } = {}) => {
-  const isProduction = env.NODE_ENV === "production";
+  const hstsEnabled = isHstsEnabled(env);
   const cspMode = resolveCspMode(env);
   const cspHeader =
     cspMode === "enforce"
@@ -107,7 +120,7 @@ export const createSecurityHeaders = ({ env = process.env } = {}) => {
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Origin-Agent-Cluster", "?1");
-    if (isProduction) {
+    if (hstsEnabled && req.secure) {
       res.setHeader(
         "Strict-Transport-Security",
         "max-age=31536000; includeSubDomains",

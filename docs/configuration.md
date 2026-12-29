@@ -1,14 +1,15 @@
 # Configuration
 
-L'application fonctionne avec des valeurs par défaut. Le fichier `.env` est optionnel en local. En Docker, les variables sont lues dans `.env.production` par `docker-compose.yml`.
+L'application fonctionne avec des valeurs par défaut. Le fichier `.env` est optionnel en local. En Docker, les variables sont lues dans `.env.production` par `docker-compose.yml`. En production locale (`npm run start:prod`), le serveur lit `.env.production` s'il existe, puis `.env`.
 
 ## Ordre de priorité
 
 Pour les réglages serveur :
 
 1. variable d'environnement du processus ;
-2. fichier `.env` chargé par le serveur en local ;
-3. valeur par défaut du code.
+2. fichier `.env.production` quand `NODE_ENV=production`, sinon `.env` seul ;
+3. fichier `.env` pour les variables encore non définies ;
+4. valeur par défaut du code.
 
 Pour Enable Banking, la configuration enregistrée dans l'interface est chiffrée en base. Les variables d'environnement `ENABLE_BANKING_*` sont prioritaires sur la configuration stockée.
 
@@ -21,7 +22,9 @@ Pour les clés API utilisateur, la valeur du coffre du profil est prioritaire. L
 | `.env.example` | Modèle de développement local |
 | `.env` | Configuration locale, ignorée par git |
 | `.env.production.example` | Modèle de déploiement Docker |
-| `.env.production` | Valeurs réelles de production, ignorée par git |
+| `.env.production` | Valeurs réelles de production (Docker ou `npm run start:prod`), ignorée par git |
+| `.env.caddy.example` | Modèle de configuration Caddy (domaine et choix du Caddyfile) |
+| `.env.caddy` | Valeurs réelles de Caddy, ignorée par git |
 | `data/.mage-secret` | Clé AES-256-GCM générée automatiquement |
 | `data/.mage-session-secret` | Clé HMAC des sessions, générée automatiquement |
 
@@ -36,9 +39,10 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `HOST` | `127.0.0.1` | Interface d'écoute. Utiliser `0.0.0.0` uniquement dans Docker ou derrière un proxy. |
 | `APP_URL` | `https://localhost:5173` | Origine publique de l'application. Sert aux callbacks OAuth et aux redirections. |
 | `SERVE_STATIC` | `true` si `NODE_ENV=production` | Sert le build Vite depuis `dist/`. |
-| `TRUST_PROXY` | `1` en production | Active la confiance aux en-têtes `X-Forwarded-*` du reverse proxy. |
+| `TRUST_PROXY` | `loopback` en production | Proxy(s) de confiance pour `X-Forwarded-*` : IP ou sous-réseau exact (recommandé), liste séparée par des virgules, `loopback`, nombre de sauts (`1`, à éviter sur un réseau partagé) ou `false`. En Docker Compose : `172.30.252.2` par défaut (Caddy sur le réseau dédié). |
 | `CORS_ORIGINS` | vide | Origines supplémentaires autorisées, séparées par des virgules. |
 | `CSP_MODE` | `enforce` en production, `report-only` sinon | `enforce` bloque les violations CSP ; `report-only` les signale seulement sur `/api/csp-report`. |
+| `HSTS_ENABLED` | `false` | Émet `Strict-Transport-Security` uniquement sur les requêtes HTTPS. Réservé aux certificats publiquement approuvés ; le Caddyfile public l'émet déjà. Jamais avec la CA interne. |
 | `DATABASE_PATH` | `./mage.db` | Fichier SQLite. En Docker : `/app/data/mage.db`. |
 | `BACKUP_DIR` | `./backups` | Dossier des sauvegardes SQLite et des archives `.magebak`. En Docker : `/app/data/backups`. |
 | `MAGE_BACKUP_KEY` | vide | Phrase secrète de chiffrement des archives de release `.magebak`. |
@@ -132,17 +136,39 @@ Les sidecars sont prioritaires sur Enable Banking lorsqu'ils sont configurés po
 
 | Variable | Usage |
 | :--- | :--- |
-| `APP_DOMAIN` | Domaine public utilisé par le Caddyfile, sans `https://`. |
+| `APP_DOMAIN` | Domaine public utilisé par le Caddyfile, sans `https://`. En mode serveur privé, IP LAN ou nom DNS privé résolu par les appareils. |
+| `CADDY_CONFIG` | Caddyfile utilisé par le service Caddy : `Caddyfile` (Let's Encrypt, défaut) ou `Caddyfile.internal` (autorité de certification interne, serveur privé). |
 | `CORS_ORIGINS` | Origines frontend supplémentaires. |
-| `TRUST_PROXY` | À `1` derrière Caddy, Nginx ou Traefik. |
+| `TRUST_PROXY` | `172.30.252.2` par défaut avec le Caddy intégré ; `127.0.0.1` pour un proxy sur l'hôte (Nginx, Traefik, Tailscale Serve, Funnel, Cloudflare Tunnel). |
 
 En production Docker avec Caddy :
 
 ```bash
 APP_DOMAIN=mage.example.com
+CADDY_CONFIG=Caddyfile
 APP_URL=https://mage.example.com
-TRUST_PROXY=1
 ```
+
+`docker-compose.yml` et `docker-compose.prod.yml` placent l'application et Caddy
+sur un réseau Docker dédié `mage_proxy` (sous-réseau `172.30.252.0/29`). Caddy
+y reçoit l'adresse fixe `172.30.252.2` et l'application ne fait confiance qu'à
+cette adresse pour `X-Forwarded-For`/`X-Forwarded-Proto` (`TRUST_PROXY`). Un
+processus local ou un autre conteneur qui contacte `127.0.0.1:3001` ne peut donc
+pas usurper l'IP client. Pour un proxy sur l'hôte, démarrez l'application avec
+`docker compose --env-file .env.production up -d app` et `TRUST_PROXY=127.0.0.1`
+dans `.env.production`. Le fichier `.env.production` n'alimente l'interpolation
+Compose que si vous passez `--env-file .env.production` (ou copiez la valeur
+dans `.env` à la racine) ; sinon l'adresse par défaut de Caddy s'applique.
+
+Le Caddyfile public ajoute HSTS ; le Caddyfile interne (CA interne) retire tout
+en-tête HSTS, y compris celui qu'Express pourrait émettre si `HSTS_ENABLED=true`
+a été laissé dans `.env.production`. `HSTS_ENABLED=true` est réservé aux accès
+HTTPS publics sans Caddy public (Funnel, Cloudflare Tunnel, proxy personnel).
+
+Pour un accès limité au réseau local sans domaine public, utilisez
+`CADDY_CONFIG=Caddyfile.internal` et l'IP LAN ou le nom DNS privé dans
+`APP_DOMAIN`, `APP_URL` et l'URL de retour Enable Banking. Voir
+[Serveur privé avec Caddy et CA interne](deployment.md#sans-domaine-public--serveur-privé-avec-caddy-et-ca-interne).
 
 ## Compilation frontend
 
@@ -166,7 +192,7 @@ BACKUP_DIR=/app/data/backups
 REQUIRE_AUTH=true
 ```
 
-Les services sont durcis : lecture seule, `no-new-privileges`, capacités supprimées, limites CPU/mémoire/PID, port publié sur `127.0.0.1` uniquement. Caddy ne reçoit que `APP_DOMAIN` (fichier `.env.caddy`), jamais `.env.production`.
+Les services sont durcis : lecture seule, `no-new-privileges`, capacités supprimées, limites CPU/mémoire/PID, port publié sur `127.0.0.1` uniquement. Caddy et l'application partagent le réseau dédié `mage_proxy` ; Caddy a un healthcheck sur son API admin et ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG` (fichier `.env.caddy`), jamais `.env.production`.
 
 Le conteneur refuse de démarrer si :
 

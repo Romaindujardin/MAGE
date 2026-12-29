@@ -45,6 +45,24 @@ describe("configuration Docker Compose", () => {
       expect(caddySection).toContain(
         "APP_DOMAIN: ${APP_DOMAIN:-mage.localhost}",
       );
+      expect(caddySection).toContain(
+        "CADDY_CONFIG: ${CADDY_CONFIG:-Caddyfile}",
+      );
+      expect(caddySection).toContain(
+        "/etc/caddy/${CADDY_CONFIG:-Caddyfile}",
+      );
+      expect(caddySection).toContain("./deploy:/etc/caddy:ro");
+      for (const forbidden of [
+        "BASIC_AUTH_",
+        "AUTH_SETUP_TOKEN",
+        "MAGE_SECRET_KEY",
+        "MAGE_SESSION_SECRET",
+        "ENABLE_BANKING",
+      ]) {
+        expect(caddySection, `${name} caddy secret ${forbidden}`).not.toContain(
+          forbidden,
+        );
+      }
 
       // Limites d'exploitation et durcissement.
       for (const expected of [
@@ -66,10 +84,29 @@ describe("configuration Docker Compose", () => {
         "mem_limit:",
         "pids_limit:",
         "APP_DOMAIN",
+        "CADDY_CONFIG",
+        'profiles: ["tls"]',
+        '"80:80"',
+        '"443:443"',
+        "- caddy_data:/data",
+        "- caddy_config:/config",
       ]) {
         expect(caddySection, `${name} caddy ${expected}`).toContain(expected);
       }
       expect(caddySection).toContain("NET_BIND_SERVICE");
+      expect(caddySection).toContain("healthcheck:");
+      expect(caddySection).toContain("127.0.0.1:2019/config/");
+      // Réseau dédié Caddy↔app et confiance XFF limitée à l'IP exacte de Caddy.
+      expect(appSection).toContain("networks:");
+      expect(appSection).toContain("- mage_proxy");
+      expect(appSection).toContain("TRUST_PROXY: \"${TRUST_PROXY:-172.30.252.2}\"");
+      expect(appSection).not.toContain("TRUST_PROXY: \"1\"");
+      expect(caddySection).toContain("mage_proxy:");
+      expect(caddySection).toContain("ipv4_address: 172.30.252.2");
+      expect(caddySection).not.toMatch(/^\s+default:\s*$/m);
+      expect(content).toContain("subnet: 172.30.252.0/29");
+      expect(content).toContain("ip_range: 172.30.252.4/30");
+      expect(content).toMatch(/^volumes:\s*\n\s+caddy_data:\s*\n\s+caddy_config:/m);
     });
   }
 
@@ -88,9 +125,116 @@ describe("configuration Docker Compose", () => {
   it("ne met aucun secret dans l'exemple d'environnement Caddy", () => {
     const caddyEnv = read(".env.caddy.example");
     expect(caddyEnv).toContain("APP_DOMAIN=");
+    expect(caddyEnv).toContain("CADDY_CONFIG=");
+    expect(caddyEnv).toContain("Caddyfile.internal");
     expect(caddyEnv).not.toMatch(/BASIC_AUTH_PASSWORD\s*=/);
     expect(caddyEnv).not.toMatch(/AUTH_SETUP_TOKEN\s*=/);
     expect(caddyEnv).not.toMatch(/MAGE_SECRET_KEY\s*=/);
+  });
+});
+
+describe("configuration Caddy et autorité interne", () => {
+  const stripComments = (content: string): string =>
+    content
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .join("\n");
+
+  const common = stripComments(read("deploy/Caddyfile.common"));
+  const publicCaddy = stripComments(read("deploy/Caddyfile"));
+  const internalCaddy = stripComments(read("deploy/Caddyfile.internal"));
+
+  it("mutualise le proxy inverse et les en-têtes de sécurité sans CSP dupliquée", () => {
+    expect(common).toContain("(mage_common)");
+    expect(common).toContain("reverse_proxy app:3001");
+    for (const header of [
+      "X-Content-Type-Options nosniff",
+      "X-Frame-Options DENY",
+      "Referrer-Policy strict-origin-when-cross-origin",
+      "Permissions-Policy",
+      "Cross-Origin-Opener-Policy same-origin",
+      "Cross-Origin-Resource-Policy same-origin",
+      "Reporting-Endpoints",
+    ]) {
+      expect(common, `en-tête ${header}`).toContain(header);
+    }
+    expect(common).not.toMatch(/^\s*Content-Security-Policy/m);
+    // HSTS n'est jamais dans le socle commun : uniquement dans le mode public.
+    expect(common).not.toContain("Strict-Transport-Security");
+    expect(publicCaddy).toContain(
+      'Strict-Transport-Security "max-age=31536000; includeSubDomains"',
+    );
+    expect(internalCaddy).not.toContain("Strict-Transport-Security \"");
+
+    for (const [name, caddyfile] of [
+      ["public", publicCaddy],
+      ["interne", internalCaddy],
+    ] as const) {
+      expect(caddyfile, `${name} importe la base commune`).toContain(
+        "import Caddyfile.common",
+      );
+      expect(caddyfile, `${name} utilise le snippet commun`).toContain(
+        "import mage_common",
+      );
+      expect(caddyfile, `${name} site`).toContain("{$APP_DOMAIN}");
+      expect(caddyfile, `${name} sans reverse_proxy dupliqué`).not.toContain(
+        "reverse_proxy",
+      );
+      expect(caddyfile, `${name} sans CSP dupliquée`).not.toMatch(
+        /^\s*Content-Security-Policy/m,
+      );
+    }
+  });
+
+  it("garde le mode public Let's Encrypt par défaut", () => {
+    expect(publicCaddy).not.toMatch(/^\s*tls\b/m);
+    expect(publicCaddy).not.toMatch(/\bacme\b/i);
+  });
+
+  it("fournit un mode interne avec tls internal, sans ACME ni DNS public", () => {
+    expect(internalCaddy).toContain("tls internal");
+    expect(internalCaddy).toContain("default_sni {$APP_DOMAIN}");
+    expect(internalCaddy).toContain("skip_install_trust");
+    expect(internalCaddy).not.toMatch(/\bacme\b/i);
+    expect(internalCaddy).not.toMatch(/letsencrypt/i);
+  });
+
+  it("n'envoie aucun HSTS avec la CA interne et retire celui de l'application", () => {
+    expect(internalCaddy).toContain("header -Strict-Transport-Security");
+    expect(internalCaddy).not.toContain("header Strict-Transport-Security");
+    expect(internalCaddy).not.toMatch(/tls\s+internal[\s\S]*max-age=/);
+  });
+
+  it("ne place aucun secret applicatif dans les Caddyfiles", () => {
+    for (const [name, caddyfile] of [
+      ["common", common],
+      ["public", publicCaddy],
+      ["interne", internalCaddy],
+    ] as const) {
+      for (const forbidden of [
+        "BASIC_AUTH",
+        "AUTH_SETUP_TOKEN",
+        "MAGE_SECRET_KEY",
+        "MAGE_SESSION_SECRET",
+        "ENABLE_BANKING",
+      ]) {
+        expect(caddyfile, `${name} ${forbidden}`).not.toContain(forbidden);
+      }
+    }
+  });
+});
+
+describe("polices auto-hébergées", () => {
+  it("sert Inter localement sans dépendre de Google Fonts", () => {
+    const html = read("index.html");
+    expect(html).not.toContain("fonts.googleapis.com");
+    expect(html).not.toContain("fonts.gstatic.com");
+    expect(exists("public/fonts/inter-latin-wght-normal.woff2")).toBe(true);
+    expect(exists("public/fonts/inter-latin-ext-wght-normal.woff2")).toBe(true);
+    expect(exists("public/fonts/Inter-LICENSE.txt")).toBe(true);
+    const css = read("src/index.css");
+    expect(css).toContain('font-family: "Inter"');
+    expect(css).toContain("/fonts/inter-latin-wght-normal.woff2");
   });
 });
 

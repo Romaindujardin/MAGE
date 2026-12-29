@@ -96,7 +96,16 @@ en production, `enforce` est la valeur par défaut et bloque les ressources non
 autorisées ; `report-only` permet de revenir temporairement à la collecte sur
 `/api/csp-report`. En développement et en test, le mode reste `report-only`
 pour Vite. Caddy ne duplique pas cet en-tête pour que le mode choisi s'applique
-réellement ; il conserve les autres en-têtes de sécurité.
+réellement ; il conserve les autres en-têtes de sécurité. Les polices Inter
+sont auto-hébergées sous `/fonts` : aucune requête n'est faite vers Google
+Fonts.
+
+HSTS : le Caddyfile public (`Caddyfile`, certificat Let's Encrypt) ajoute
+`Strict-Transport-Security` un an avec `includeSubDomains`. Le mode CA interne
+ne l'envoie jamais. Express n'émet HSTS que si `HSTS_ENABLED=true` et que la
+requête est HTTPS : inutile derrière le Caddy public, utile pour un accès HTTPS
+public sans Caddy (Funnel, Cloudflare Tunnel, proxy personnel). N'activez pas
+`HSTS_ENABLED` avec une CA interne.
 
 Le nom de domaine doit être le même partout : `APP_DOMAIN`, `APP_URL` et l'URL
 de retour Enable Banking.
@@ -273,6 +282,7 @@ helm upgrade --install mage charts/mage \
   --set secret.authSetupToken="$(openssl rand -hex 24)" \
   --set ingress.enabled=true \
   --set ingress.hosts[0].host=mage.tondomaine.fr \
+  --set config.hstsEnabled=true \
   --set backup.enabled=true
 ```
 
@@ -286,10 +296,247 @@ helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage \
   --set secret.authSetupToken="$(openssl rand -hex 24)" \
   --set ingress.enabled=true \
   --set ingress.hosts[0].host=mage.tondomaine.fr \
+  --set config.hstsEnabled=true \
   --set backup.enabled=true
 ```
 
-Le pod tourne en non-root (UID 1000), système de fichiers en lecture seule, toutes capacités supprimées, avec limites CPU/mémoire. Utilisez `secret.existingSecret` pour fournir les secrets par un Secret Kubernetes existant, et `config.extraEnv` pour OIDC ou d'autres variables non sensibles.
+Le pod tourne en non-root (UID 1000), système de fichiers en lecture seule, toutes capacités supprimées, avec limites CPU/mémoire. Utilisez `secret.existingSecret` pour fournir les secrets par un Secret Kubernetes existant, et `config.extraEnv` pour OIDC ou d'autres variables non sensibles. `config.hstsEnabled` est désactivé par défaut : activez-le pour un Ingress TLS avec certificat publiquement approuvé, laissez-le désactivé avec une CA interne.
+
+## Sans domaine public : serveur privé avec Caddy et CA interne
+
+Ce mode publie MAGE uniquement sur votre réseau local, sans domaine public, sans
+Let's Encrypt et sans redirection de ports sur la box. Caddy signe le
+certificat avec sa propre autorité de certification (CA) interne ; chaque
+appareil doit installer cette CA pour accepter l'URL HTTPS.
+
+Si l'accès passe déjà par Tailscale, [Tailscale Serve](#sans-domaine--tailscale-serve-privé)
+reste plus simple : aucun certificat à installer sur les appareils.
+
+Prérequis :
+
+- Docker et le profil `tls` (service Caddy) ;
+- l'IP LAN de la machine (par exemple `192.168.1.20`) ou un nom DNS privé
+  résolu par les appareils (par exemple `mage.lan`) ;
+- les ports `80` et `443` accessibles depuis le réseau local, mais **non
+  redirigés** depuis la box vers Internet ;
+- un mot de passe pour protéger l'accès.
+
+1. Renseignez `.env.caddy` :
+
+   ```bash
+   APP_DOMAIN=192.168.1.20
+   CADDY_CONFIG=Caddyfile.internal
+   ```
+
+   `APP_DOMAIN` ne contient ni `https://` ni slash final. Utilisez exactement la
+   même valeur pour `APP_URL` et l'URL de retour Enable Banking dans
+   `.env.production` :
+
+   ```bash
+   APP_URL=https://192.168.1.20
+   ENABLE_BANKING_REDIRECT_URI=https://192.168.1.20/api/mage/connections/enable-banking/callback
+   REQUIRE_AUTH=true
+   ```
+
+   Gardez `REQUIRE_AUTH=true` : être sur le réseau local ne remplace pas
+   l'authentification de MAGE.
+
+2. Lancez l'application avec le profil `tls`, comme en mode public :
+
+   ```bash
+   docker compose --env-file .env.production --env-file .env.caddy \
+     --profile tls up -d --build
+   ```
+
+   Caddy n'utilise ni ACME ni DNS public : il crée sa CA locale dans le volume
+   `caddy_data` et signe le certificat du site.
+
+3. Exportez le certificat racine de la CA interne :
+
+   ```bash
+   docker compose --env-file .env.production --env-file .env.caddy \
+     --profile tls cp caddy:/data/caddy/pki/authorities/local/root.crt \
+     ./mage-root-ca.crt
+   ```
+
+   Ce fichier est le certificat **public** de la CA : il peut être copié sur vos
+   appareils. La clé privée de la CA
+   (`/data/caddy/pki/authorities/local/root.key`) reste dans le volume
+   `caddy_data` et ne doit jamais être copiée ni partagée. Si le volume
+   `caddy_data` est supprimé, une nouvelle CA est créée : il faut réinstaller le
+   nouveau certificat racine sur chaque appareil.
+
+4. Installez `mage-root-ca.crt` sur chaque appareil qui doit accéder à MAGE.
+   Sans cette CA, le navigateur affiche un avertissement de certificat et
+   refuse l'accès.
+
+   - **macOS** : double-cliquez sur `mage-root-ca.crt`, ajoutez-le au trousseau,
+     puis passez-le en « Toujours approuver ». En ligne de commande :
+
+     ```bash
+     sudo security add-trusted-cert -d -r trustRoot \
+       -k /Library/Keychains/System.keychain mage-root-ca.crt
+     ```
+
+   - **iOS / iPadOS** : transférez `mage-root-ca.crt` sur l'appareil (AirDrop,
+     Fichiers ou téléchargement), ouvrez-le, installez le profil, puis activez
+     la confiance complète dans `Réglages > Général > Informations sur
+     l'appareil > Réglages de confiance des certificats`.
+
+   - **Android** : copiez `mage-root-ca.crt` sur l'appareil, puis ouvrez
+     `Paramètres > Sécurité > Chiffrement et identifiants > Installer un
+     certificat > Certificat CA` (les libellés varient selon le constructeur).
+     Choisissez le certificat et confirmez.
+
+   - **Windows** : double-cliquez sur `mage-root-ca.crt`, choisissez
+     « Installer le certificat », « Ordinateur local », puis « Autorités de
+     certification racines de confiance ». En invite de commandes administrateur :
+
+     ```powershell
+     certutil -addstore -f Root mage-root-ca.crt
+     ```
+
+   - **Linux** : copiez le certificat dans le magasin système, puis mettez-le à
+     jour. Debian/Ubuntu :
+
+     ```bash
+     sudo cp mage-root-ca.crt /usr/local/share/ca-certificates/mage-root-ca.crt
+     sudo update-ca-certificates
+     ```
+
+     Fedora/RHEL :
+
+     ```bash
+     sudo cp mage-root-ca.crt /etc/pki/ca-trust/source/anchors/mage-root-ca.crt
+     sudo update-ca-trust
+     ```
+
+     Redémarrez ensuite le navigateur ; Firefox peut demander une importation
+     manuelle dans ses paramètres de certificats.
+
+5. Vérifiez l'accès depuis un appareil où la CA est installée :
+
+   ```bash
+   curl --cacert ./mage-root-ca.crt https://192.168.1.20/api/health
+   ```
+
+   Puis ouvrez `https://192.168.1.20` dans le navigateur. Déclarez la même URL
+   de retour dans Enable Banking, identique caractère pour caractère à
+   `ENABLE_BANKING_REDIRECT_URI`.
+
+Ce mode n'envoie volontairement aucun en-tête HSTS : si la CA change ou si le
+volume `caddy_data` est perdu, le navigateur peut de nouveau proposer
+l'avertissement, puis accepter le nouveau certificat racine. N'activez pas
+`HSTS_ENABLED` avec une CA interne.
+
+### Installer la PWA avec la CA interne
+
+L'installation d'une application web exige un contexte sécurisé de confiance :
+ouvez MAGE en HTTPS **après** avoir installé et approuvé `mage-root-ca.crt` sur
+l'appareil. Si le navigateur affiche encore un avertissement de certificat, ne
+le contournez pas pour installer : corrigez d'abord la confiance de la CA.
+
+- **Ordinateur (Chrome/Edge)** : menu ⋮ → « Installer MAGE », ou
+  `Paramètres > Installer l'application` dans MAGE.
+- **Android (Chrome)** : menu ⋮ → « Installer l'application » ou « Ajouter à
+  l'écran d'accueil ».
+- **iPhone/iPad (Safari)** : Partager → « Sur l'écran d'accueil ».
+- **Safari macOS** : Fichier → « Ajouter au Dock ».
+
+Le bouton de MAGE n'apparaît que si le navigateur a proposé l'installation ;
+sinon la carte des paramètres affiche les étapes manuelles adaptées au
+navigateur. Si elle indique « Installation impossible sans HTTPS approuvé »,
+le certificat n'est pas encore reconnu ou la page est ouverte en HTTP.
+
+MAGE n'enregistre aucun service worker : l'application installée n'a pas de
+cache hors ligne et a toujours besoin d'accéder au serveur.
+
+Ne redirigez pas les ports `80` et `443` depuis la box : ce mode est prévu pour
+le réseau local. Si vous voulez un accès à distance sans ouvrir de port, utilisez
+Tailscale Serve ci-dessous.
+
+## Sans domaine : Tailscale Serve (privé)
+
+Tailscale Serve publie l'application sur votre réseau Tailscale privé, sans
+domaine, sans Caddy et sans ouvrir de port sur la box. Seuls les appareils
+connectés à votre Tailscale (votre « tailnet ») y accèdent. Pour un accès
+public, voir [Tailscale Funnel](#sans-domaine--tailscale-funnel) plus bas.
+
+Prérequis :
+
+- Tailscale installé sur la machine qui héberge l'application et sur le
+téléphone ;
+- HTTPS activé dans la console Tailscale (réglage « HTTPS Certificates » de
+MagicDNS).
+
+1. Renseignez `.env.production` à la racine du projet avec l'URL Tailscale de
+   la machine. `npm run start:prod` lit ce fichier ; sans Docker, les valeurs
+   par défaut conviennent (`HOST=127.0.0.1`, port `3001`, base `./mage.db`).
+
+   ```bash
+   APP_URL=https://machine.tailnet.ts.net
+   ENABLE_BANKING_REDIRECT_URI=https://machine.tailnet.ts.net/api/mage/connections/enable-banking/callback
+   BASIC_AUTH_USER=mage
+   BASIC_AUTH_PASSWORD=un-mot-de-passe-long-et-unique
+   REQUIRE_AUTH=true
+   AUTH_SETUP_TOKEN=un-jeton-de-32-caracteres
+   TRUST_PROXY=127.0.0.1
+   ```
+
+   `machine.tailnet.ts.net` est le nom DNS de la machine : le nom court affiché
+   par `tailscale status`, suivi du domaine de votre tailnet. `tailscale serve
+   status` affiche l'URL complète. Chaque appareil a un seul nom DNS Tailscale.
+   Sans Docker, ne reprenez pas `HOST=0.0.0.0`, `DATABASE_PATH=/app/data/mage.db` ni
+   `BACKUP_DIR=/app/data/backups` de `.env.production.example` : gardez les
+   valeurs par défaut.
+
+2. Construisez l'interface, puis lancez l'application en production :
+
+   ```bash
+   npm run build
+   npm run start:prod
+   ```
+
+   Express sert l'interface (`dist/`) et l'API sur `127.0.0.1:3001`. En Docker,
+   `docker compose --env-file .env.production up -d app` suffit : le port `3001`
+   est déjà publié sur `127.0.0.1`, et `TRUST_PROXY=127.0.0.1` indique que seul le
+   proxy local (Tailscale Serve) est cru pour `X-Forwarded-*`. `npm start` ne
+   convient pas ici : Vite sert l'interface sur `https://localhost:5173`, et le
+   port `3001` n'y expose que l'API.
+
+3. Publiez le port avec Tailscale Serve, puis vérifiez :
+
+   ```bash
+   tailscale serve --bg 3001
+   tailscale serve status
+   ```
+
+   L'application est accessible sur `https://machine.tailnet.ts.net`.
+
+Si `tailscale serve status` montre que le port HTTPS `443` sert déjà un autre
+service, choisissez un autre port pour MAGE et reportez-le dans `APP_URL` et
+dans l'URL de retour Enable Banking :
+
+```bash
+tailscale serve --bg --https=8443 3001
+```
+
+L'URL devient alors `https://machine.tailnet.ts.net:8443`.
+
+Les règles Serve sont liées au nom DNS de la machine. Si vous renommez la
+machine dans Tailscale, recréez-les : `tailscale serve reset` efface toutes les
+règles Serve de la machine. Relancez ensuite la commande `tailscale serve` de
+MAGE et celles de vos autres services. Mettez aussi à jour `APP_URL` et l'URL
+de retour Enable Banking, puis relancez MAGE.
+
+La machine doit rester allumée et connectée à Tailscale. La règle Serve reste
+active après un redémarrage, mais pas l'application : relancez MAGE avec
+`npm run start:prod` après un redémarrage ou l'arrêt du serveur. Pour retirer
+MAGE : `tailscale serve --https=8443 off`
+(ou `tailscale serve reset`, qui efface toutes les règles Serve de la machine,
+y compris celles des autres services). Déclarez l'URL de retour exacte dans
+Enable Banking, comme pour Funnel. Gardez `REQUIRE_AUTH=true` : Tailscale limite
+l'accès à vos appareils, il ne remplace pas l'authentification de MAGE.
 
 ## Sans domaine : Tailscale Funnel
 
@@ -302,8 +549,17 @@ fixe du type `https://machine.tailnet.ts.net`, sans ouvrir de ports.
 4. Récupérez l'URL affichée par `tailscale funnel status`.
 5. Utilisez cette URL pour `APP_URL` et l'URL de retour Enable Banking.
 
+Avec Docker, lancez l'application par
+`docker compose --env-file .env.production up -d app` et mettez
+`TRUST_PROXY=127.0.0.1` dans `.env.production` : Funnel joint le port local
+`127.0.0.1:3001` et doit être cru pour `X-Forwarded-*` (sinon `req.secure` reste
+faux et HSTS n'est jamais émis). Sans Docker, `TRUST_PROXY=127.0.0.1` convient
+aussi (`loopback` est la valeur par défaut en production).
+
 La machine doit rester allumée et connectée à Tailscale. Funnel est accessible
-depuis Internet : garder impérativement la protection Basic auth.
+depuis Internet : garder impérativement la protection Basic auth. Ajoutez
+`HSTS_ENABLED=true` dans `.env.production` (certificat public Tailscale) pour
+que l'application émette HSTS.
 
 ## Sans IP publique : tunnel Cloudflare nommé
 
@@ -320,22 +576,27 @@ Principe :
    Caddy) ;
 4. mettre `APP_URL=https://mage.tondomaine.fr` et la même URL de retour
    Enable Banking ;
-5. lancer seulement l'application : `docker compose up -d app`.
+5. lancer seulement l'application :
+   `docker compose --env-file .env.production up -d app`.
 
 Cloudflare termine le HTTPS. Garder la protection Basic auth de l'application,
-puisque le tunnel est public.
+puisque le tunnel est public. Dans `.env.production`, mettre
+`TRUST_PROXY=127.0.0.1` (le tunnel joint `127.0.0.1:3001`) et
+`HSTS_ENABLED=true` (certificat public Cloudflare).
 
 ## Reverse proxy existant
 
 Si Nginx, Traefik ou un autre proxy gère déjà le HTTPS sur le serveur :
 
 ```bash
-docker compose up -d app
+docker compose --env-file .env.production up -d app
 ```
 
-Faire pointer le proxy vers `127.0.0.1:3001`. Garder `TRUST_PROXY=1` et
-`APP_URL=https://...` dans `.env.production`. Dans ce cas, ne pas démarrer le
-profil `tls`.
+Faire pointer le proxy vers `127.0.0.1:3001`. Dans `.env.production`, mettre
+`TRUST_PROXY=127.0.0.1` (seul le proxy local est cru pour les en-têtes
+`X-Forwarded-*`) et `APP_URL=https://...`. Ajoutez `HSTS_ENABLED=true` si le
+certificat du proxy est publiquement approuvé ; ne l'activez pas avec une CA
+interne. Dans ce cas, ne pas démarrer le profil `tls`.
 
 ## Sécurité et comptes
 
@@ -365,7 +626,7 @@ générés en `0600`. Ne les exposez jamais et sauvegardez-les avec la base.
 
 Le port `3001` est publié uniquement sur `127.0.0.1` par Docker Compose. Ne pas
 le changer en `0.0.0.0:3001` : tout passage depuis Internet doit rester derrière
-Caddy, Cloudflare ou le reverse proxy TLS.
+Caddy, Cloudflare, Tailscale Serve ou le reverse proxy TLS.
 
 ## Sauvegardes
 

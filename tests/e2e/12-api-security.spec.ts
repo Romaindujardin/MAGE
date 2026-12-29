@@ -61,7 +61,10 @@ test.describe("Sécurité HTTP et API", () => {
     expect(htmlHeaders["referrer-policy"]).toBe("strict-origin-when-cross-origin");
     expect(htmlHeaders["permissions-policy"]).toContain("camera=()");
     expect(htmlHeaders["cross-origin-opener-policy"]).toBe("same-origin");
-    expect(htmlHeaders["strict-transport-security"]).toContain("max-age=31536000");
+    // Le serveur e2e tourne en HTTP avec TRUST_PROXY=false et HSTS désactivé :
+    // aucun HSTS ne doit être émis. Le cas HTTPS est couvert par les tests
+    // unitaires (HSTS_ENABLED=true + req.secure).
+    expect(htmlHeaders["strict-transport-security"]).toBeUndefined();
 
     const api = await request.get("/api/health");
     const apiHeaders = api.headers();

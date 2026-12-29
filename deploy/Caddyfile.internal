@@ -1,0 +1,30 @@
+# Mode serveur privé : certificat signé par l'autorité de certification locale
+# de Caddy, sans ACME ni DNS public. APP_DOMAIN peut être une IP du réseau local
+# ou un nom DNS privé résolu par les appareils.
+# Aucun secret applicatif n'est transmis à Caddy.
+#
+# Chaque appareil doit installer le certificat racine exporté depuis le volume
+# caddy_data (/data/caddy/pki/authorities/local/root.crt). La clé privée de la
+# CA reste dans ce volume et ne doit jamais être copiée.
+#
+# Aucun en-tête HSTS n'est envoyé dans ce mode : si la CA change ou si le volume
+# caddy_data est perdu, le navigateur doit pouvoir proposer de nouveau
+# l'avertissement puis accepter le nouveau certificat racine.
+{
+	# Les navigateurs n'envoient pas de SNI pour une URL en IP littérale :
+	# default_sni permet le handshake TLS avec APP_DOMAIN dans ce cas.
+	default_sni {$APP_DOMAIN}
+	# Le conteneur est en lecture seule : ne pas tenter d'installer la CA dans
+	# le trust store du conteneur. Elle reste dans /data et s'exporte à la main.
+	skip_install_trust
+}
+
+import Caddyfile.common
+
+{$APP_DOMAIN} {
+	tls internal
+	# Garantit l'absence de HSTS même si HSTS_ENABLED=true a été laissé dans
+	# .env.production : en CA interne, un HSTS mémorisé verrouillerait le nom privé.
+	header -Strict-Transport-Security
+	import mage_common
+}
