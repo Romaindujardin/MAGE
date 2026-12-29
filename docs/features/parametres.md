@@ -121,7 +121,7 @@ La création se fait depuis le sélecteur de profil de la barre latérale. Elle 
 
 - un nom unique ;
 - un mot de passe ;
-- `AUTH_SETUP_TOKEN` si l'application est en production.
+- le code d'installation : `AUTH_SETUP_TOKEN` (16 caractères minimum) s'il est défini, sinon le code temporaire affiché dans les journaux au démarrage.
 
 La limite est de deux profils.
 

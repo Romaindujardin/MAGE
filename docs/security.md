@@ -20,7 +20,7 @@ L'application ne protège pas contre un administrateur système malveillant, un 
 - Nom de 1 à 64 caractères : lettres, chiffres, tiret et souligné.
 - Mot de passe de 8 à 128 caractères.
 - Un mot de passe distinct par profil.
-- La création de profil est protégée par `AUTH_SETUP_TOKEN`.
+- La création de profil est protégée par un code d'installation (`AUTH_SETUP_TOKEN` ou code temporaire journalisé au démarrage).
 
 ### Hachage des mots de passe
 
@@ -69,9 +69,7 @@ Le cookie n'est pas lisible par JavaScript. Il n'est pas envoyé lors d'un POST 
 
 ### Création de profil
 
-`AUTH_SETUP_TOKEN` doit comporter au moins 16 caractères. En production, sans jeton, l'endpoint de création est fermé. Le jeton est comparé en temps constant après hachage.
-
-En développement local, sans jeton, la création reste ouverte pour faciliter le premier lancement.
+Un code d'installation est toujours exigé pour créer un profil. Si `AUTH_SETUP_TOKEN` est défini avec au moins 16 caractères, ce jeton est utilisé ; s'il est absent ou trop court, un code temporaire est généré au démarrage et affiché dans les journaux du serveur (jamais par l'API), avec un avertissement si la variable est trop courte. Définissez un jeton fixe en production. Le code est comparé en temps constant après hachage.
 
 ### HTTP Basic
 
@@ -177,7 +175,7 @@ La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème i
 - `SameSite=Lax` sur les cookies de session et Remember Me.
 - Vérification de `Origin` et `Referer` sur toutes les méthodes mutantes.
 - Un en-tête `Sec-Fetch-Site: cross-site` est refusé même sans `Origin`.
-- Les origines locales et `APP_URL` sont autorisées ; `CORS_ORIGINS` ajoute des origines explicites, avec méthodes et en-têtes autorisés explicites.
+- Hors production, les origines locales (`localhost`/`127.0.0.1`, tout port) et `APP_URL` sont autorisées ; en production, seules `APP_URL` (défini explicitement) et les origines de `CORS_ORIGINS` le sont, avec méthodes et en-têtes autorisés explicites.
 - Une origine inconnue reçoit `403 Origin not allowed` avant la lecture du corps.
 - Les points d'entrée OAuth2/MCP sans cookie (token, revoke, register, MCP) sont exemptés du contrôle CSRF car ils exigent PKCE ou Bearer.
 

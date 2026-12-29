@@ -68,7 +68,7 @@ Variables les plus utiles :
 | `PORT` | `3001` | Port du serveur |
 | `HOST` | `127.0.0.1` | Interface d'écoute |
 | `APP_URL` | `http://localhost:3001` | URL publique, utilisée pour les callbacks |
-| `AUTH_SETUP_TOKEN` | vide | Jeton requis pour créer un profil |
+| `AUTH_SETUP_TOKEN` | vide | Jeton de création de profil (16 caractères minimum) ; sinon un code temporaire est affiché dans les journaux au démarrage |
 | `DATABASE_PATH` | `./mage.db` | Fichier SQLite |
 | `BACKUP_DIR` | `./backups` | Dossier des sauvegardes |
 | `MAGE_SECRET_KEY` | fichier local | Clé de chiffrement des secrets |
@@ -81,7 +81,7 @@ La liste complète est dans [Configuration](configuration.md).
 2. L'écran de connexion propose de créer un profil si aucun profil n'existe.
 3. Saisissez un nom de 1 à 64 caractères, lettres, chiffres, tiret ou souligné.
 4. Choisissez un mot de passe de 8 à 128 caractères.
-5. En production, saisissez `AUTH_SETUP_TOKEN` dans le champ prévu.
+5. Saisissez le code d'installation : `AUTH_SETUP_TOKEN` s'il est défini (16 caractères minimum), sinon le code temporaire affiché au démarrage dans les journaux du serveur.
 
 Le profil créé est le propriétaire des premiers comptes. Un second profil peut être ajouté depuis le sélecteur de profil de la barre latérale. La limite est de deux profils.
 
@@ -208,6 +208,8 @@ docker compose up -d --build
 L'application est alors accessible sur `http://localhost:3001`.
 
 ### Données
+
+Au démarrage, le service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 utilisé par l'application et applique les modes `0700`/`0600`. Sur un montage réseau qui refuse `chown` (CIFS/SMB), montez-le avec `uid=1000,gid=1000`, corrigez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true`.
 
 Le volume Docker conserve :
 

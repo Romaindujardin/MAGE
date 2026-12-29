@@ -49,15 +49,13 @@ npm run dev
 
 ## Authentification
 
-### La création de profil est désactivée
+### La création de profil demande un code d'installation
 
-En production, `AUTH_SETUP_TOKEN` est requis. Définissez un jeton de 16 caractères minimum et redémarrez.
-
-En développement, vérifiez `NODE_ENV`. Si `NODE_ENV=production`, le comportement de production s'applique.
+Un code est toujours exigé. Si `AUTH_SETUP_TOKEN` est défini (16 caractères minimum), utilisez-le. Sinon, un code temporaire a été généré au démarrage et affiché dans les journaux du serveur (`docker compose logs app` ou sortie de `npm run server`) tant que le premier compte n'est pas créé. Pour un jeton stable, définissez `AUTH_SETUP_TOKEN` et redémarrez.
 
 ### `SETUP_TOKEN_INVALID`
 
-Le jeton saisi ne correspond pas à `AUTH_SETUP_TOKEN`. Vérifiez les espaces et la casse.
+Le jeton saisi ne correspond pas à `AUTH_SETUP_TOKEN`, ni au code temporaire affiché au démarrage. Vérifiez les espaces et la casse.
 
 ### `AUTH_REQUIRED` sur toutes les routes
 
@@ -369,7 +367,7 @@ Utilisez l'aperçu du contexte. Désactivez les volets inutiles. N'envoyez pas d
 Vérifiez :
 
 - `BASIC_AUTH_USER` et `BASIC_AUTH_PASSWORD` ;
-- `AUTH_SETUP_TOKEN` d'au moins 16 caractères ;
+- `AUTH_SETUP_TOKEN` d'au moins 16 caractères s'il est défini (sinon un code temporaire est journalisé) ;
 - `REQUIRE_AUTH` ;
 - la présence de `.env.production`.
 

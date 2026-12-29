@@ -247,13 +247,15 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
+L'image applicative GHCR est épinglée par digest par défaut (surchargez `MAGE_IMAGE` pour un tag publié, par exemple `ghcr.io/romaindujardin/mage:1.0.0`) ; les images Node et Caddy sont épinglées par digest. Un service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 et applique les modes `0700`/`0600` avant le démarrage.
+
 Caddy ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Pour un accès limité au réseau local sans domaine public, définissez `CADDY_CONFIG=Caddyfile.internal` dans `.env.caddy`, puis installez le certificat racine de la CA interne sur chaque appareil (voir [Déploiement](docs/deployment.md#sans-domaine-public--serveur-privé-avec-caddy-et-ca-interne)). Un chart Helm (`charts/mage`) est fourni pour Kubernetes ; il est publié sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`) à chaque tag de version `v*`.
 
 Le guide complet se trouve dans [Déploiement](docs/deployment.md).
 
 ## Première configuration
 
-1. **Créer un profil.** Au premier lancement, l'application demande un nom et un mot de passe de 8 caractères minimum. En production, la création est protégée par `AUTH_SETUP_TOKEN`.
+1. **Créer un profil.** Au premier lancement, l'application demande un nom, un mot de passe de 8 caractères minimum et un code d'installation : `AUTH_SETUP_TOKEN` (16 caractères minimum) s'il est défini, sinon le code temporaire affiché dans les journaux au démarrage.
 2. **Choisir les préférences.** La couleur d'accent, la devise d'affichage et le thème se règlent dans les paramètres du profil.
 3. **Configurer les clés API utiles.** Les clés Gemini, Binance, Etherscan, CoinGecko et OpenSea se saisissent dans les paramètres. Elles sont chiffrées côté serveur.
 4. **Connecter une banque.** Utilisez Enable Banking ou un sidecar local depuis `Patrimoine > Connexions`.

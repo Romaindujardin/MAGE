@@ -37,10 +37,10 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `NODE_ENV` | non défini | `production` active les cookies `Secure`, le service des fichiers statiques et les contrôles de production. |
 | `PORT` | `3001` | Port HTTP du serveur. |
 | `HOST` | `127.0.0.1` | Interface d'écoute. Utiliser `0.0.0.0` uniquement dans Docker ou derrière un proxy. |
-| `APP_URL` | `https://localhost:5173` | Origine publique de l'application. Sert aux callbacks OAuth et aux redirections. |
+| `APP_URL` | `https://localhost:5173` | Origine publique de l'application. Sert aux callbacks OAuth, aux redirections et au CORS/CSRF. En production, définissez-la explicitement : les origines locales ne sont pas autorisées. |
 | `SERVE_STATIC` | `true` si `NODE_ENV=production` | Sert le build Vite depuis `dist/`. |
 | `TRUST_PROXY` | `loopback` en production | Proxy(s) de confiance pour `X-Forwarded-*` : IP ou sous-réseau exact (recommandé), liste séparée par des virgules, `loopback`, nombre de sauts (`1`, à éviter sur un réseau partagé) ou `false`. En Docker Compose : `172.30.252.2` par défaut (Caddy sur le réseau dédié). |
-| `CORS_ORIGINS` | vide | Origines supplémentaires autorisées, séparées par des virgules. |
+| `CORS_ORIGINS` | vide | Origines supplémentaires autorisées (CORS et CSRF), séparées par des virgules. Les origines `localhost`/`127.0.0.1` ne sont autorisées qu'hors production. |
 | `CSP_MODE` | `enforce` en production, `report-only` sinon | `enforce` bloque les violations CSP ; `report-only` les signale seulement sur `/api/csp-report`. |
 | `HSTS_ENABLED` | `false` | Émet `Strict-Transport-Security` uniquement sur les requêtes HTTPS. Réservé aux certificats publiquement approuvés ; le Caddyfile public l'émet déjà. Jamais avec la CA interne. |
 | `DATABASE_PATH` | `./mage.db` | Fichier SQLite. En Docker : `/app/data/mage.db`. |
@@ -55,7 +55,7 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 
 | Variable | Défaut | Description |
 | :--- | :--- | :--- |
-| `AUTH_SETUP_TOKEN` | vide | Jeton de création de profil. 16 caractères minimum. Obligatoire en production pour ouvrir la création. |
+| `AUTH_SETUP_TOKEN` | vide | Jeton de création de profil, 16 caractères minimum. S'il est absent ou trop court, un code temporaire est généré au démarrage et affiché dans les journaux (jamais par l'API). Définir un jeton fixe en production. |
 | `BASIC_AUTH_USER` | vide | Utilisateur HTTP Basic. |
 | `BASIC_AUTH_PASSWORD` | vide | Mot de passe HTTP Basic. La valeur d'exemple est refusée au démarrage. |
 | `REQUIRE_AUTH` | `true` en production | Exige HTTP Basic. Peut être mis à `false` uniquement si un proxy authentifie déjà l'accès. |
@@ -138,7 +138,7 @@ Les sidecars sont prioritaires sur Enable Banking lorsqu'ils sont configurés po
 | :--- | :--- |
 | `APP_DOMAIN` | Domaine public utilisé par le Caddyfile, sans `https://`. En mode serveur privé, IP LAN ou nom DNS privé résolu par les appareils. |
 | `CADDY_CONFIG` | Caddyfile utilisé par le service Caddy : `Caddyfile` (Let's Encrypt, défaut) ou `Caddyfile.internal` (autorité de certification interne, serveur privé). |
-| `CORS_ORIGINS` | Origines frontend supplémentaires. |
+| `CORS_ORIGINS` | Origines frontend supplémentaires autorisées en production (les origines locales y sont refusées par défaut). |
 | `TRUST_PROXY` | `172.30.252.2` par défaut avec le Caddy intégré ; `127.0.0.1` pour un proxy sur l'hôte (Nginx, Traefik, Tailscale Serve, Funnel, Cloudflare Tunnel). |
 
 En production Docker avec Caddy :
@@ -192,13 +192,14 @@ BACKUP_DIR=/app/data/backups
 REQUIRE_AUTH=true
 ```
 
-Les services sont durcis : lecture seule, `no-new-privileges`, capacités supprimées, limites CPU/mémoire/PID, port publié sur `127.0.0.1` uniquement. Caddy et l'application partagent le réseau dédié `mage_proxy` ; Caddy a un healthcheck sur son API admin et ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG` (fichier `.env.caddy`), jamais `.env.production`.
+Les services sont durcis : lecture seule, `no-new-privileges`, capacités supprimées, limites CPU/mémoire/PID, port publié sur `127.0.0.1` uniquement. Un service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 et applique les modes `0700`/`0600` avant le démarrage de l'application (`SKIP_DATA_PERMISSIONS=true` pour un montage CIFS/SMB avec `uid=1000,gid=1000`). L'image Node et Caddy sont épinglées par digest ; l'image GHCR est épinglée par digest par défaut (`MAGE_IMAGE` pour surcharger avec un tag publié). Caddy et l'application partagent le réseau dédié `mage_proxy` ; Caddy a un healthcheck sur son API admin et ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG` (fichier `.env.caddy`), jamais `.env.production`.
 
 Le conteneur refuse de démarrer si :
 
 - `BASIC_AUTH_PASSWORD` vaut la valeur d'exemple ;
-- `REQUIRE_AUTH=true` sans `BASIC_AUTH_USER` ou `BASIC_AUTH_PASSWORD` ;
-- `AUTH_SETUP_TOKEN` est défini avec moins de 16 caractères.
+- `REQUIRE_AUTH=true` sans `BASIC_AUTH_USER` ou `BASIC_AUTH_PASSWORD`.
+
+Un `AUTH_SETUP_TOKEN` de moins de 16 caractères déclenche un avertissement et un code d'installation temporaire est généré pour le démarrage.
 
 ## Secrets gérés dans l'interface
 

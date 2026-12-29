@@ -378,14 +378,16 @@ Adaptez la rétention aux obligations qui vous concernent. L'application n'impos
 
 - [ ] HTTPS actif.
 - [ ] `REQUIRE_AUTH=true`.
-- [ ] `AUTH_SETUP_TOKEN` défini.
+- [ ] `AUTH_SETUP_TOKEN` défini (16 caractères minimum ; sinon code temporaire journalisé).
 - [ ] `APP_URL` correct.
 - [ ] URL de callback Enable Banking correcte.
 - [ ] Port 3001 non exposé.
 - [ ] Conteneurs en lecture seule, non-root, limites CPU/mémoire/PID actives.
 - [ ] Caddy ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG` (`.env.caddy`), jamais `.env.production`.
 - [ ] `BACKUP_DIR=/app/data/backups` dans le volume persistant.
+- [ ] Permissions de `data/` et `secrets/` attribuées à l'UID/GID 1000 (`data-permissions` ou montage adapté).
 - [ ] Sauvegarde initiale créée.
+- [ ] CronJob Helm de sauvegarde actif (activé par défaut) ou sauvegarde planifiée équivalente.
 - [ ] Restauration testée.
 - [ ] Archive `.magebak` créée, vérifiée et restaurée sur une copie.
 - [ ] `MAGE_BACKUP_KEY` conservée hors du serveur.

@@ -67,9 +67,11 @@ BACKUP_DIR=/app/data/backups
 
 Caddy reçoit `APP_DOMAIN` par un fichier séparé `.env.caddy` (copié depuis `.env.caddy.example`), jamais par `.env.production` : les secrets applicatifs ne sont pas exposés au proxy.
 
-Renseigner `AUTH_SETUP_TOKEN` avec un jeton aléatoire (le laisser vide
-désactive la création de profil). Pour le mot de passe et le jeton
-d'initialisation, on peut générer des valeurs sans caractères spéciaux :
+Renseigner `AUTH_SETUP_TOKEN` avec un jeton aléatoire de 16 caractères minimum.
+S'il est absent ou trop court, un code d'installation temporaire est généré au
+démarrage et affiché dans les journaux (jamais par l'API) ; définissez un jeton
+fixe en production. Pour le mot de passe et le jeton d'initialisation, on peut
+générer des valeurs sans caractères spéciaux :
 
 ```bash
 openssl rand -hex 24
@@ -80,10 +82,12 @@ openssl rand -hex 24
 reverse proxy authentifie déjà les utilisateurs, cette protection ne doit être
 désactivée que par un override Compose explicite.
 
-`AUTH_SETUP_TOKEN` protège `/auth/setup`. En production, sans ce jeton, la
-création de profil est désactivée (les profils existants peuvent toujours se
-connecter). Le code est demandé une fois dans l'interface lors de la création
-d'un profil, puis pour chaque nouveau profil du foyer.
+`AUTH_SETUP_TOKEN` protège `/auth/setup`. Un code d'installation est toujours
+exigé : le jeton fixe s'il est défini, sinon le code temporaire journalisé au
+démarrage (uniquement tant que l'initialisation du premier compte n'est pas
+terminée). Les profils existants peuvent toujours se connecter. Le code est
+demandé une fois dans l'interface lors de la création d'un profil, puis pour
+chaque nouveau profil du foyer.
 
 `ADMIN_USERS` est une liste de noms séparés par des virgules (par exemple
 `Romain,Sophie`). Seuls ces profils peuvent modifier ou supprimer la
@@ -223,9 +227,6 @@ pourra pas publier le port.
 mkdir -p data secrets
 cp .env.caddy.example .env.caddy
 chmod 600 .env.production .env.caddy
-# Le conteneur tourne avec l'utilisateur node (UID 1000).
-# Sur un serveur Linux, s'assurer qu'il peut écrire dans data/ :
-sudo chown -R 1000:1000 data secrets
 chmod 600 secrets/enablebanking.pem 2>/dev/null || true
 
 docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
@@ -269,21 +270,28 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
-Choisissez une version avec `MAGE_IMAGE_TAG=1.0.0` dans `.env.production` ou l'environnement (pour un tag `v1.0.0`, l'image est publiée sous `1.0.0`, sans le préfixe `v`). Les migrations de schéma sont appliquées automatiquement au démarrage.
+L'image applicative GHCR est épinglée par digest par défaut dans `docker-compose.prod.yml` (digest de la dernière image publiée). Pour déployer une version précise, surchargez `MAGE_IMAGE=ghcr.io/romaindujardin/mage:1.0.0` (pour un tag Git `v1.0.0`, l'image est publiée sous `1.0.0`, sans le préfixe `v`) ; ne déployez pas `latest` en production. Après chaque release, mettez à jour le digest dans `docker-compose.prod.yml` et `charts/mage/values.yaml` :
+
+```bash
+docker buildx imagetools inspect ghcr.io/romaindujardin/mage:1.0.0 --format '{{json .Manifest.Digest}}'
+```
+
+Les images de base Node et Caddy sont épinglées par digest dans le `Dockerfile` et les fichiers Compose. Les migrations de schéma sont appliquées automatiquement au démarrage.
+
+Au démarrage, le service one-shot `data-permissions` attribue `./data` et `./secrets` à l'UID/GID 1000 (`chown -R 1000:1000`) et applique les modes `0700` aux dossiers et `0600` aux fichiers de `secrets/` avant de lancer l'application. Aucun `sudo chown` manuel n'est nécessaire sur un système de fichiers Linux local ; sur un montage réseau qui refuse `chown` (CIFS/SMB), montez le volume avec `uid=1000,gid=1000`, appliquez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true` pour neutraliser ce service.
 
 ### Kubernetes (Helm)
 
-Le chart `charts/mage` déploie l'image GHCR, un PVC `/app/data`, un Service, un Ingress optionnel, une NetworkPolicy, des sondes et un CronJob de sauvegarde optionnel. À chaque tag `v*`, le job `publish` de `ci.yml` (après le succès de `ci-ok`) appelle le workflow réutilisable `docker-publish.yml` qui publie aussi le chart sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`). Depuis le dépôt :
+Le chart `charts/mage` déploie l'image GHCR, un PVC `/app/data`, un Service, un Ingress optionnel, une NetworkPolicy (egress HTTPS limité hors plages privées, boucle locale, CGNAT et métadonnées cloud), des sondes et un CronJob de sauvegarde activé par défaut (`backup.enabled=true`, désactivable). Une seule réplique est autorisée : `replicaCount` supérieur à 1 fait échouer le rendu (SQLite et volume RWO). L'image GHCR est épinglée par digest par défaut (`image.digest`, à mettre à jour à chaque release) ; `image.tag` est prioritaire pour cibler une version publiée. `config.appUrl` alimente `APP_URL` pour le CORS/CSRF et les callbacks OAuth ; s'il est vide, il est dérivé du premier host Ingress en `https://` et doit être défini explicitement sans Ingress. À chaque tag `v*`, le job `publish` de `ci.yml` (après le succès de `ci-ok`) appelle le workflow réutilisable `docker-publish.yml` qui publie aussi le chart sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`). Depuis le dépôt :
 
 ```bash
 helm upgrade --install mage charts/mage \
-  --set image.tag=latest \
   --set secret.basicAuthPassword='un-mot-de-passe-long' \
   --set secret.authSetupToken="$(openssl rand -hex 24)" \
   --set ingress.enabled=true \
   --set ingress.hosts[0].host=mage.tondomaine.fr \
-  --set config.hstsEnabled=true \
-  --set backup.enabled=true
+  --set config.appUrl=https://mage.tondomaine.fr \
+  --set config.hstsEnabled=true
 ```
 
 Ou directement depuis GHCR OCI, avec la version publiée. Pour le tag `v1.0.0`, le workflow publie le chart en version `1.0.0` (sans le préfixe `v`) et l'image avec le tag `1.0.0` :
@@ -296,8 +304,8 @@ helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage \
   --set secret.authSetupToken="$(openssl rand -hex 24)" \
   --set ingress.enabled=true \
   --set ingress.hosts[0].host=mage.tondomaine.fr \
-  --set config.hstsEnabled=true \
-  --set backup.enabled=true
+  --set config.appUrl=https://mage.tondomaine.fr \
+  --set config.hstsEnabled=true
 ```
 
 Le pod tourne en non-root (UID 1000), système de fichiers en lecture seule, toutes capacités supprimées, avec limites CPU/mémoire. Utilisez `secret.existingSecret` pour fournir les secrets par un Secret Kubernetes existant, et `config.extraEnv` pour OIDC ou d'autres variables non sensibles. `config.hstsEnabled` est désactivé par défaut : activez-le pour un Ingress TLS avec certificat publiquement approuvé, laissez-le désactivé avec une CA interne.
