@@ -19,3 +19,6 @@ MAGE est déployé dans le namespace {{ .Release.Namespace }}.
 {{- if not .Values.backup.enabled }}
    Activez backup.enabled=true pour créer une sauvegarde planifiée.
 {{- end }}
+{{- if and (not .Values.config.appUrl) (not .Values.ingress.enabled) }}
+   Définissez config.appUrl (ex. https://mage.example.com) pour le CORS/CSRF et les callbacks OAuth.
+{{- end }}

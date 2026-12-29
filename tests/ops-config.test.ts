@@ -33,7 +33,16 @@ describe("configuration Docker Compose", () => {
   ] as const) {
     it(`${name} durcit les conteneurs et configure les sauvegardes`, () => {
       const appSection = sectionBetween(content, "  app:", "\n  caddy:");
-      const caddySection = sectionBetween(content, "  caddy:", "\nvolumes:");
+      const caddySection = sectionBetween(
+        content,
+        "  caddy:",
+        "\n  data-permissions:",
+      );
+      const dataPermissions = sectionBetween(
+        content,
+        "\n  data-permissions:",
+        "\nvolumes:",
+      );
 
       // Sauvegarde dans le volume persistant /app/data.
       expect(appSection).toContain("BACKUP_DIR: /app/data/backups");
@@ -101,6 +110,29 @@ describe("configuration Docker Compose", () => {
       expect(appSection).toContain("- mage_proxy");
       expect(appSection).toContain("TRUST_PROXY: \"${TRUST_PROXY:-172.30.252.2}\"");
       expect(appSection).not.toContain("TRUST_PROXY: \"1\"");
+      // Service one-shot : data/ et secrets/ appartiennent à l'UID 1000 avant app.
+      expect(appSection).toContain("depends_on:");
+      expect(appSection).toContain("condition: service_completed_successfully");
+      expect(dataPermissions).toContain('user: "0:0"');
+      expect(dataPermissions).toContain("SKIP_DATA_PERMISSIONS");
+      expect(dataPermissions).toContain(
+        "chown -R 1000:1000 /app/data /app/secrets",
+      );
+      expect(dataPermissions).toContain("chmod 700 /app/data /app/secrets");
+      expect(dataPermissions).toContain("chmod 600");
+      expect(dataPermissions).toContain('restart: "no"');
+      expect(dataPermissions).toContain('network_mode: "none"');
+      expect(dataPermissions).toContain("- ./data:/app/data");
+      expect(dataPermissions).toContain("- ./secrets:/app/secrets");
+      expect(dataPermissions).not.toContain("/app/secrets:ro");
+      expect(dataPermissions).toContain("cap_drop:");
+      expect(dataPermissions).toContain("- CHOWN");
+      expect(dataPermissions).toContain("- DAC_OVERRIDE");
+      expect(dataPermissions).toContain("- FOWNER");
+      // Caddy est épinglé par digest dans les deux fichiers Compose.
+      expect(caddySection).toContain(
+        "image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
+      );
       expect(caddySection).toContain("mage_proxy:");
       expect(caddySection).toContain("ipv4_address: 172.30.252.2");
       expect(caddySection).not.toMatch(/^\s+default:\s*$/m);
@@ -117,7 +149,17 @@ describe("configuration Docker Compose", () => {
       "\n  caddy:",
     );
     expect(appSection).not.toContain("build:");
-    expect(appSection).toContain("ghcr.io/romaindujardin/mage:");
+    const prodImage =
+      "ghcr.io/romaindujardin/mage@sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11";
+    expect(appSection).toContain(prodImage);
+    expect(appSection).not.toContain(":-latest}");
+    expect(appSection).not.toContain("MAGE_IMAGE_TAG:-");
+    const prodPermissions = sectionBetween(
+      prodCompose,
+      "\n  data-permissions:",
+      "\nvolumes:",
+    );
+    expect(prodPermissions).toContain(prodImage);
     expect(compose).toContain("build:");
     expect(compose).toContain("image: ${MAGE_IMAGE:-mage:latest}");
   });
@@ -241,6 +283,14 @@ describe("polices auto-hébergées", () => {
 describe("image Docker", () => {
   it("s'exécute en utilisateur non-root avec init et labels OCI", () => {
     const dockerfile = read("Dockerfile");
+    const fromLines = dockerfile
+      .split("\n")
+      .filter((line) => line.startsWith("FROM "));
+    expect(fromLines).toHaveLength(2);
+    for (const line of fromLines) {
+      expect(line).toMatch(/^FROM node:22-bookworm-slim@sha256:[a-f0-9]{64}/);
+    }
+    expect(dockerfile).not.toContain("# syntax=docker/dockerfile:1");
     expect(dockerfile).toContain("USER node");
     expect(dockerfile).not.toContain("USER root");
     expect(dockerfile).toContain('ENTRYPOINT ["tini", "--"]');
@@ -269,6 +319,11 @@ describe("GitHub Actions", () => {
       "npm run lint",
       "npm test",
       "npm run build",
+      "helm lint charts/mage --strict",
+      "grep -q \"kind: CronJob\" /tmp/mage-default.yaml",
+      "grep -q \"@sha256:\" /tmp/mage-default.yaml",
+      "grep -q \"name: APP_URL\" /tmp/mage-ingress.yaml",
+      "replicaCount=2",
       "docker compose -f docker-compose.yml config",
       "docker compose -f docker-compose.prod.yml config",
       "push: false",
@@ -331,6 +386,8 @@ describe("chart Helm", () => {
     const values = read("charts/mage/values.yaml");
     for (const expected of [
       "repository: ghcr.io/romaindujardin/mage",
+      'digest: "sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11"',
+      'appUrl: ""',
       "backupDir: /app/data/backups",
       "readOnlyRootFilesystem: true",
       "allowPrivilegeEscalation: false",
@@ -343,9 +400,32 @@ describe("chart Helm", () => {
       expect(values).toContain(expected);
     }
 
+    const backupSection = sectionBetween(
+      values,
+      "backup:",
+      "\nextraVolumes:",
+    );
+    expect(backupSection).toContain("enabled: true");
+    expect(values).toContain("httpsEgressExcept:");
+    for (const cidr of [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "127.0.0.0/8",
+      "169.254.0.0/16",
+      "100.64.0.0/10",
+    ]) {
+      expect(values).toContain(cidr);
+    }
+
     const deployment = read("charts/mage/templates/deployment.yaml");
+    expect(deployment).toContain("gt (int .Values.replicaCount) 1");
+    expect(deployment).toContain("fail");
     for (const expected of [
       "kind: Deployment",
+      "name: APP_URL",
+      "config.appUrl",
+      'include "mage.image"',
       "BACKUP_DIR",
       "livenessProbe:",
       "readinessProbe:",
@@ -359,13 +439,20 @@ describe("chart Helm", () => {
       expect(deployment).toContain(expected);
     }
 
+    const helpers = read("charts/mage/templates/_helpers.tpl");
+    expect(helpers).toContain('define "mage.image"');
+    expect(helpers).toContain("image.digest");
+
     const networkPolicy = read("charts/mage/templates/networkpolicy.yaml");
     expect(networkPolicy).toContain("kind: NetworkPolicy");
     expect(networkPolicy).toContain("policyTypes:");
     expect(networkPolicy).toContain("Egress");
+    expect(networkPolicy).toContain("httpsEgressExcept");
+    expect(networkPolicy).toContain("except:");
 
     const cronjob = read("charts/mage/templates/cronjob.yaml");
     expect(cronjob).toContain("kind: CronJob");
+    expect(cronjob).toContain('include "mage.image"');
     expect(cronjob).toContain("scripts/backup-database.js");
     expect(cronjob).toContain("persistentVolumeClaim:");
 

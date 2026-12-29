@@ -55,3 +55,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-data" (include "mage.fullname" .) -}}
 {{- end -}}
 {{- end -}}
+
+{{/* Image applicative : tag explicite prioritaire, sinon digest épinglé, sinon appVersion. */}}
+{{- define "mage.image" -}}
+{{- if .Values.image.tag -}}
+{{ .Values.image.repository }}:{{ .Values.image.tag }}
+{{- else if .Values.image.digest -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
+{{- else -}}
+{{ .Values.image.repository }}:{{ .Chart.AppVersion }}
+{{- end -}}
+{{- end -}}

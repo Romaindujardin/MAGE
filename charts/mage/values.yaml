@@ -1,9 +1,14 @@
+# SQLite et le volume RWO imposent une seule réplique : le deployment refuse
+# replicaCount > 1.
 replicaCount: 1
 
 image:
   repository: ghcr.io/romaindujardin/mage
-  # Vide = appVersion du chart.
+  # Tag explicite prioritaire ; vide = digest épinglé ci-dessous.
   tag: ""
+  # Digest de l'image publiée (à mettre à jour à chaque release) ; vide =
+  # appVersion du chart.
+  digest: "sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -66,6 +71,10 @@ persistence:
 config:
   host: 0.0.0.0
   port: 3001
+  # Origine publique (ex. https://mage.example.com) utilisée pour le CORS/CSRF
+  # et les callbacks OAuth. Vide = dérivée du premier host Ingress en https ;
+  # sans Ingress, définissez-la explicitement en production.
+  appUrl: ""
   serveStatic: true
   databasePath: /app/data/mage.db
   backupDir: /app/data/backups
@@ -140,11 +149,20 @@ networkPolicy:
     - ingress-nginx
   allowDns: true
   allowHttpsEgress: true
+  # Plages privées, boucle locale, CGNAT et métadonnées cloud (169.254.169.254)
+  # exclues de l'egress HTTPS sortant.
+  httpsEgressExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 127.0.0.0/8
+    - 169.254.0.0/16
+    - 100.64.0.0/10
 
-# Sauvegarde planifiée SQLite dans le même volume /app/data.
-# Requiert persistence.enabled=true.
+# Sauvegarde planifiée SQLite dans le même volume /app/data, activée par défaut.
+# Requiert persistence.enabled=true ; désactiver avec backup.enabled=false.
 backup:
-  enabled: false
+  enabled: true
   schedule: "0 3 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3

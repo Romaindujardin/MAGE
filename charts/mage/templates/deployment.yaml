@@ -1,3 +1,6 @@
+{{- if gt (int .Values.replicaCount) 1 }}
+{{- fail "replicaCount supérieur à 1 interdit : SQLite et le volume RWO exigent une réplique unique" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,7 +38,7 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: app
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ include "mage.image" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -44,6 +47,16 @@ spec:
               containerPort: {{ .Values.config.port }}
               protocol: TCP
           env:
+            {{- $appUrl := .Values.config.appUrl }}
+            {{- if not $appUrl }}
+            {{- if and .Values.ingress.enabled .Values.ingress.hosts }}
+            {{- $appUrl = printf "https://%s" (index .Values.ingress.hosts 0).host }}
+            {{- end }}
+            {{- end }}
+            {{- if $appUrl }}
+            - name: APP_URL
+              value: {{ $appUrl | quote }}
+            {{- end }}
             - name: NODE_ENV
               value: production
             - name: HOST
