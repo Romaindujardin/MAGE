@@ -29,6 +29,21 @@ const storageMocks = vi.hoisted(() => ({
   addWallet: vi.fn(),
   getStoredWallets: vi.fn(),
 }));
+const pwaMocks = vi.hoisted(() => ({
+  snapshot: {
+    installed: false,
+    canPrompt: false,
+    iosManual: false,
+    insecureContext: false,
+    dismissed: false,
+    guide: "other" as string,
+  },
+  listeners: new Set<() => void>(),
+  initPwaInstallCapture: vi.fn(),
+  promptPwaInstall: vi.fn(),
+  subscribePwaInstall: vi.fn(),
+  getPwaInstallSnapshot: vi.fn(),
+}));
 const themeMocks = vi.hoisted(() => ({
   ACCENT_COLORS: [
     { id: "blue", name: "Bleu", hex: "#3b82f6" },
@@ -64,6 +79,12 @@ vi.mock("../../../src/utils/userSettings", () => settingsMocks);
 vi.mock("../../../src/utils/binanceService", () => binanceMocks);
 vi.mock("../../../src/utils/storage", () => storageMocks);
 vi.mock("../../../src/utils/theme", () => themeMocks);
+vi.mock("../../../src/utils/pwaInstall", () => ({
+  initPwaInstallCapture: pwaMocks.initPwaInstallCapture,
+  promptPwaInstall: pwaMocks.promptPwaInstall,
+  subscribePwaInstall: pwaMocks.subscribePwaInstall,
+  getPwaInstallSnapshot: pwaMocks.getPwaInstallSnapshot,
+}));
 
 import Settings from "../../../src/pages/Settings";
 
@@ -130,6 +151,26 @@ beforeEach(() => {
   ]);
   storageMocks.getStoredWallets.mockResolvedValue([]);
   storageMocks.addWallet.mockResolvedValue(undefined);
+  pwaMocks.snapshot = {
+    installed: false,
+    canPrompt: false,
+    iosManual: false,
+    insecureContext: false,
+    dismissed: false,
+    guide: "other",
+  };
+  pwaMocks.listeners.clear();
+  pwaMocks.initPwaInstallCapture.mockReturnValue(() => {});
+  pwaMocks.getPwaInstallSnapshot.mockImplementation(() => ({
+    ...pwaMocks.snapshot,
+  }));
+  pwaMocks.subscribePwaInstall.mockImplementation((listener: () => void) => {
+    pwaMocks.listeners.add(listener);
+    return () => {
+      pwaMocks.listeners.delete(listener);
+    };
+  });
+  pwaMocks.promptPwaInstall.mockResolvedValue("accepted");
 });
 
 describe("page Settings", () => {
@@ -193,8 +234,160 @@ describe("page Settings", () => {
         name: "Personnalisation de la page d'accueil",
       }),
     ).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Installer l'application" }),
+    ).toBeNull();
     await waitFor(() =>
       expect(settingsMocks.getUserSettings).toHaveBeenCalledWith("Sophie"),
+    );
+  });
+
+  it("affiche l'état PWA courant et déclenche l'invitation", async () => {
+    pwaMocks.snapshot = {
+      installed: false,
+      canPrompt: true,
+      iosManual: false,
+      insecureContext: false,
+      dismissed: false,
+      guide: "other",
+    };
+    renderSettings();
+    expect(
+      screen.getByRole("heading", { name: "Installer l'application" }),
+    ).toBeInTheDocument();
+    expect(pwaMocks.subscribePwaInstall).toHaveBeenCalled();
+    expect(pwaMocks.initPwaInstallCapture).not.toHaveBeenCalled();
+
+    pwaMocks.promptPwaInstall.mockImplementationOnce(async () => {
+      pwaMocks.snapshot = {
+        installed: true,
+        canPrompt: false,
+        iosManual: false,
+        insecureContext: false,
+        dismissed: false,
+        guide: "other",
+      };
+      for (const listener of pwaMocks.listeners) listener();
+      return "accepted";
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Installer l'application" }),
+    );
+    await waitFor(() =>
+      expect(pwaMocks.promptPwaInstall).toHaveBeenCalledTimes(1),
+    );
+    expect(
+      await screen.findByText("Application installée"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Installer l'application" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("affiche l'état Application installée en mode standalone", async () => {
+    pwaMocks.snapshot = {
+      installed: true,
+      canPrompt: false,
+      iosManual: false,
+      insecureContext: false,
+      dismissed: false,
+      guide: "other",
+    };
+    renderSettings();
+    expect(screen.getByText("Application installée")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Installer l'application" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("affiche l'instruction iOS quand l'invitation PWA est absente", async () => {
+    pwaMocks.snapshot = {
+      installed: false,
+      canPrompt: false,
+      iosManual: true,
+      insecureContext: false,
+      dismissed: false,
+      guide: "ios",
+    };
+    renderSettings();
+    expect(
+      screen.getByText(/Partager → Sur l'écran d'accueil/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Installer l'application" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("affiche une instruction courte sans invitation PWA", async () => {
+    renderSettings();
+    expect(
+      screen.getByRole("heading", { name: "Installer l'application" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/ne propose pas l'installation directe/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Ouvrez le menu du navigateur/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Installer l'application" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("signale l'absence de contexte sécurisé et renvoie à la CA interne", async () => {
+    pwaMocks.snapshot = {
+      installed: false,
+      canPrompt: false,
+      iosManual: false,
+      insecureContext: true,
+      dismissed: false,
+      guide: "other",
+    };
+    renderSettings();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/HTTPS/);
+    expect(alert).toHaveTextContent(/mage-root-ca\.crt/);
+    expect(alert).toHaveTextContent(/docs\/deployment\.md/);
+    expect(
+      screen.queryByRole("button", { name: "Installer l'application" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("affiche le guide manuel du navigateur après un refus", async () => {
+    pwaMocks.snapshot = {
+      installed: false,
+      canPrompt: false,
+      iosManual: false,
+      insecureContext: false,
+      dismissed: true,
+      guide: "android",
+    };
+    renderSettings();
+    expect(screen.getByText(/Installation annulée/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Sur Android \(Chrome\)/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Installer l'application" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.getSecretsStatus).toHaveBeenCalledTimes(1),
     );
   });
 

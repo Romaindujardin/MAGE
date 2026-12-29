@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Trash2,
   Archive,
+  Download,
 } from "lucide-react";
 import { ACCENT_COLORS, applyUserTheme, getAccentColorDef } from "../utils/theme";
 import {
@@ -42,6 +43,27 @@ import AdminAccountsSettings from "../components/AdminAccountsSettings";
 import HouseholdSettings from "../components/HouseholdSettings";
 import BudgetBackupsModal from "../components/BudgetBackupsModal";
 import { getReadableTextColor } from "../utils/colorContrast";
+import {
+  getPwaInstallSnapshot,
+  promptPwaInstall,
+  subscribePwaInstall,
+  type PwaInstallGuide,
+  type PwaInstallSnapshot,
+} from "../utils/pwaInstall";
+
+const PWA_GUIDE_TEXT: Record<PwaInstallGuide, string> = {
+  ios: "Sur iPhone ou iPad : ouvrez le menu Partager → Sur l'écran d'accueil.",
+  android:
+    "Sur Android (Chrome) : ouvrez le menu ⋮ puis « Installer l'application » ou « Ajouter à l'écran d'accueil ».",
+  edge: "Sur Edge (ordinateur) : menu ⋯ → Applications → « Installer ce site comme une application ».",
+  chrome:
+    "Sur Chrome (ordinateur) : menu ⋮ → « Installer MAGE » (ou l'icône d'installation dans la barre d'adresse).",
+  safari: "Sur Safari (macOS) : menu Fichier → « Ajouter au Dock ».",
+  firefox:
+    "Firefox n'installe pas les applications web sur ordinateur : utilisez Chrome ou Edge, ou ajoutez MAGE en favori.",
+  other:
+    "Ouvrez le menu du navigateur puis choisissez « Installer l'application » ou « Ajouter à l'écran d'accueil ».",
+};
 
 type StringSettingKeys = {
   [K in keyof UserSettings]-?: UserSettings[K] extends string ? K : never;
@@ -88,6 +110,12 @@ const Settings: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState("");
+
+  // État d'installation PWA (invitation différée, standalone, iOS).
+  const [pwaInstall, setPwaInstall] = useState<PwaInstallSnapshot>(() =>
+    getPwaInstallSnapshot(),
+  );
+  const [isInstallingPwa, setIsInstallingPwa] = useState(false);
 
   // États pour le changement de mot de passe
   const [currentPassword, setCurrentPassword] = useState("");
@@ -168,6 +196,25 @@ const Settings: React.FC = () => {
       if (isUnlocked) void refreshSecretStatuses();
     }
   }, [username, isUnlocked]);
+
+  useEffect(() => {
+    // La capture de beforeinstallprompt est initialisée dans main.tsx au
+    // démarrage de l'application ; ici on ne fait que lire l'état courant.
+    const refresh = () => setPwaInstall(getPwaInstallSnapshot());
+    refresh();
+    return subscribePwaInstall(refresh);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (isInstallingPwa) return;
+    setIsInstallingPwa(true);
+    try {
+      await promptPwaInstall();
+    } finally {
+      setPwaInstall(getPwaInstallSnapshot());
+      setIsInstallingPwa(false);
+    }
+  };
 
   const persistSecretInputs = async () => {
     const entries = Object.entries(secretInputs).filter(
@@ -531,6 +578,74 @@ const Settings: React.FC = () => {
       )}
 
       <div className="columns-1 gap-6 lg:columns-2">
+          {/* Section Installation PWA */}
+          {username === currentUser && (
+            <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
+              <h2 className="text-lg font-semibold text-[#f5f5f5] mb-4">
+                Installer l'application
+              </h2>
+
+              {pwaInstall.installed ? (
+                <div className="flex items-center gap-2 text-sm font-medium text-green-400">
+                  <Check className="h-4 w-4 shrink-0" />
+                  <span>Application installée</span>
+                </div>
+              ) : pwaInstall.insecureContext ? (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-md border border-amber-500/30 bg-amber-950/30 p-3 text-xs text-amber-200"
+                >
+                  <p className="font-medium text-amber-100">
+                    Installation impossible sans HTTPS approuvé
+                  </p>
+                  <p>
+                    L'installation d'une application web exige un contexte
+                    sécurisé : une adresse HTTPS avec un certificat reconnu par
+                    cet appareil.
+                  </p>
+                  <p>
+                    Serveur privé avec la CA interne de MAGE : installez et
+                    approuvez <code>mage-root-ca.crt</code> sur cet appareil
+                    (procédure dans <code>docs/deployment.md</code>), puis
+                    rouvrez MAGE à l'adresse HTTPS. En HTTP, l'installation
+                    reste indisponible.
+                  </p>
+                </div>
+              ) : pwaInstall.canPrompt ? (
+                <>
+                  <p className="text-xs text-[#8a8a8a] mb-4">
+                    Installez MAGE sur cet appareil pour l'ouvrir comme une
+                    application.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleInstallPwa}
+                    disabled={isInstallingPwa}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#c8a55e] px-3 py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-[#d6b56f] disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Download className="h-4 w-4" />
+                    Installer l'application
+                  </button>
+                </>
+              ) : pwaInstall.iosManual ? (
+                <p className="text-xs text-[#8a8a8a]">
+                  {PWA_GUIDE_TEXT.ios}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-[#8a8a8a]">
+                    {pwaInstall.dismissed
+                      ? "Installation annulée. Vous pouvez la relancer depuis le menu du navigateur."
+                      : "Ce navigateur ne propose pas l'installation directe automatiquement."}
+                  </p>
+                  <p className="text-xs text-[#8a8a8a]">
+                    {PWA_GUIDE_TEXT[pwaInstall.guide]}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Section Couleur du profil */}
           <div className="mb-6 break-inside-avoid bg-[#111111] rounded-lg p-6 border border-[rgba(255,255,255,0.06)]">
             <div className="flex items-center justify-between mb-4">
