@@ -15,6 +15,7 @@ import { createBudgetBackupsRouter } from "./server/routes/budgetBackups.js";
 import { createRateLimiter } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import { resolveTrustProxy } from "./server/lib/trustProxy.js";
+import { resolveCorsPolicy } from "./server/lib/corsOrigins.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
 import {
   rejectUserMismatch,
@@ -83,20 +84,13 @@ app.disable("x-powered-by");
 // marquées no-store.
 app.use(createSecurityHeaders());
 
-// Middleware — CORS : origines locales + origine publique configurée.
-// Les requêtes sans Origin (curl, clients natifs) restent autorisées.
-const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-// L'origine publique de l'application doit toujours être autorisée, même si
-// CORS_ORIGINS est défini pour un frontend séparé.
-const configuredOrigins = Array.from(
-  new Set(
-    [APP_URL, ...String(process.env.CORS_ORIGINS || "").split(",")]
-      .map((origin) => origin.trim())
-      .filter(Boolean),
-  ),
+// Middleware — CORS et CSRF : origine publique configurée (APP_URL,
+// CORS_ORIGINS) et, hors production uniquement, origines locales (serveur
+// Vite, tests). Les requêtes sans Origin (curl, clients natifs) restent
+// autorisées.
+const { isAllowedOrigin, origins: configuredOrigins } = resolveCorsPolicy(
+  process.env,
 );
-const isAllowedOrigin = (origin) =>
-  !origin || LOCAL_ORIGIN.test(origin) || configuredOrigins.includes(origin);
 app.use(
   cors({
     origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
@@ -1728,6 +1722,14 @@ app.listen(PORT, HOST, () => {
     console.log("🧑 Comptes : initialisation terminée.");
   }
   console.log(
-    `🔒 CORS: origines locales${configuredOrigins.length ? ` + ${configuredOrigins.join(", ")}` : ""}`,
+    `🔒 CORS: ${
+      process.env.NODE_ENV === "production"
+        ? "origines configurées uniquement"
+        : "origines locales"
+    }${
+      configuredOrigins.size
+        ? ` + ${Array.from(configuredOrigins).join(", ")}`
+        : ""
+    }`,
   );
 });

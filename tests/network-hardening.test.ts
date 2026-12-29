@@ -1,6 +1,7 @@
 // Vérifications unitaires des correctifs réseau/PWA de l'audit du 29/12 :
 // - HSTS désactivé par défaut, émis seulement si HSTS_ENABLED et requête HTTPS ;
 // - résolution ciblée de TRUST_PROXY (IP exacte, loopback, désactivation) ;
+// - CORS localhost limité au développement ;
 // - CSP sans origine Google Fonts.
 import "./shims";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
   isHstsEnabled,
 } from "../server/lib/securityHeaders.js";
 import { parseTrustProxy, resolveTrustProxy } from "../server/lib/trustProxy.js";
+import { createCorsOriginChecker } from "../server/lib/corsOrigins.js";
 
 const applyHeaders = (
   env: Record<string, string>,
@@ -106,5 +108,42 @@ describe("TRUST_PROXY ciblé", () => {
     expect(parseTrustProxy(undefined)).toBeNull();
     expect(parseTrustProxy("   ")).toBeNull();
     expect(resolveTrustProxy({ TRUST_PROXY: "  " })).toBe(false);
+  });
+});
+
+describe("CORS limité au développement", () => {
+  it("autorise localhost et 127.0.0.1 hors production", () => {
+    const isAllowed = createCorsOriginChecker({ NODE_ENV: "development" });
+    expect(isAllowed("http://localhost:5173")).toBe(true);
+    expect(isAllowed("http://localhost:4173")).toBe(true);
+    expect(isAllowed("http://127.0.0.1:3001")).toBe(true);
+    expect(isAllowed("https://localhost:5173")).toBe(true);
+    expect(isAllowed("https://evil.example")).toBe(false);
+  });
+
+  it("refuse localhost en production sans origine explicitement configurée", () => {
+    const isAllowed = createCorsOriginChecker({ NODE_ENV: "production" });
+    expect(isAllowed("http://localhost:5173")).toBe(false);
+    expect(isAllowed("https://localhost:5173")).toBe(false);
+    expect(isAllowed("http://127.0.0.1:3001")).toBe(false);
+  });
+
+  it("accepte APP_URL et CORS_ORIGINS explicites en production", () => {
+    const isAllowed = createCorsOriginChecker({
+      NODE_ENV: "production",
+      APP_URL: "https://mage.example.com/",
+      CORS_ORIGINS: "https://front.example.com, https://other.example.com/",
+    });
+    expect(isAllowed("https://mage.example.com")).toBe(true);
+    expect(isAllowed("https://front.example.com")).toBe(true);
+    expect(isAllowed("https://other.example.com")).toBe(true);
+    expect(isAllowed("http://localhost:5173")).toBe(false);
+    expect(isAllowed("https://evil.example")).toBe(false);
+  });
+
+  it("laisse passer les requêtes sans en-tête Origin", () => {
+    const isAllowed = createCorsOriginChecker({ NODE_ENV: "production" });
+    expect(isAllowed(undefined)).toBe(true);
+    expect(isAllowed("")).toBe(true);
   });
 });
