@@ -370,7 +370,7 @@ helm upgrade --install mage charts/mage \
   --set config.hstsEnabled=true
 ```
 
-`config.trustProxy` vaut `"1"` par défaut (un saut, compatibilité avec l'Ingress). En production, renseignez l'IP exacte ou le CIDR stable des **pods** du contrôleur Ingress : le contrôleur se connecte au pod applicatif avec son IP de pod, jamais avec le ClusterIP de son Service. Pour ingress-nginx :
+`config.trustProxy` est vide par défaut. Avec `ingress.enabled=true`, le rendu du chart échoue tant que vous ne fournissez pas l'IP exacte ou le CIDR stable des **pods** du contrôleur Ingress : le contrôleur se connecte au pod applicatif avec son IP de pod, jamais avec le ClusterIP de son Service. Le chart refuse les nombres de sauts (`"1"`), `true`, `false`, `loopback` et les CIDR universels (`0.0.0.0/0`, `::/0`) : seules les IP et les CIDR exacts (séparés par des virgules si nécessaire) sont acceptés. Sans Ingress, la valeur vide est rendue en `loopback` : MAGE ne fait confiance qu'à la boucle locale. Pour ingress-nginx :
 
 ```bash
 kubectl get pods -n ingress-nginx \
@@ -378,7 +378,7 @@ kubectl get pods -n ingress-nginx \
   -o jsonpath='{.items[*].status.podIP}'
 ```
 
-Reportez cette IP (ou un CIDR qui ne couvre que ces pods) dans `config.trustProxy`, à la place de `10.0.0.10` dans les exemples. Si les pods du contrôleur changent d'IP, utilisez un CIDR dédié à ces pods ; à défaut, conservez la NetworkPolicy stricte. Sans Ingress, adaptez la valeur au proxy qui précède le Service. Ne laissez pas `"1"` sur un réseau partagé : tout pod pourrait usurper `X-Forwarded-For`.
+Reportez cette IP (ou un CIDR qui ne couvre que ces pods) dans `config.trustProxy`, à la place de `10.0.0.10` dans les exemples. Si les pods du contrôleur changent d'IP, utilisez un CIDR dédié à ces pods ; à défaut, conservez la NetworkPolicy stricte. Sans Ingress, laissez `config.trustProxy` vide ; pour un proxy qui précède le Service, indiquez son IP ou son CIDR exact.
 
 Ou directement depuis GHCR OCI, avec la version publiée. Pour le tag `v1.0.0`, le workflow publie le chart en version `1.0.0` (sans le préfixe `v`) et l'image avec le tag `1.0.0` :
 

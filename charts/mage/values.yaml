@@ -87,10 +87,12 @@ config:
   #     -o jsonpath='{.items[*].status.podIP}'
   # puis reportez cette IP (ou un CIDR qui ne couvre que ces pods) ici ou
   # avec --set config.trustProxy=<IP-ou-CIDR>.
-  # Accepte aussi une liste séparée par des virgules, "loopback", un nombre
-  # de sauts ("1" = valeur par défaut historique) ou "false".
-  # Ne laissez pas "1" sur un réseau partagé : tout pod pourrait usurper XFF.
-  trustProxy: "1"
+  # Vide par défaut : sans Ingress, le chart rend "loopback" (seule la boucle
+  # locale est crue). Obligatoire avec ingress.enabled=true : le rendu échoue
+  # sans IP ou CIDR exact. Une liste d'IP/CIDR séparés par des virgules est
+  # acceptée ; les nombres de sauts ("1"), "true", "false", "loopback" et
+  # les CIDR universels (0.0.0.0/0, ::/0) sont refusés par le chart.
+  trustProxy: ""
   requireAuth: true
   cspMode: enforce
   # HSTS envoyé par l'application uniquement si true et requête HTTPS.

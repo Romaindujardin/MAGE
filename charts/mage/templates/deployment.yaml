@@ -72,7 +72,7 @@ spec:
             - name: BACKUP_RETENTION_DAYS
               value: {{ .Values.config.backupRetentionDays | quote }}
             - name: TRUST_PROXY
-              value: {{ .Values.config.trustProxy | quote }}
+              value: {{ include "mage.trustProxy" . | quote }}
             - name: REQUIRE_AUTH
               value: {{ ternary "true" "false" .Values.config.requireAuth | quote }}
             - name: CSP_MODE

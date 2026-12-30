@@ -503,10 +503,12 @@ describe("chart Helm", () => {
       "path: /api/health",
       "networkPolicy:",
       "backup:",
-      'trustProxy: "1"',
+      'trustProxy: ""',
     ]) {
       expect(values).toContain(expected);
     }
+    expect(values).not.toContain('trustProxy: "1"');
+    expect(values).toContain("ingress.enabled=true");
 
     const backupSection = sectionBetween(
       values,
@@ -547,6 +549,9 @@ describe("chart Helm", () => {
       expect(deployment).toContain(expected);
     }
     expect(deployment).toContain(
+      'value: {{ include "mage.trustProxy" . | quote }}',
+    );
+    expect(deployment).not.toContain(
       "value: {{ .Values.config.trustProxy | quote }}",
     );
     expect(deployment).not.toContain(
@@ -556,6 +561,12 @@ describe("chart Helm", () => {
     const helpers = read("charts/mage/templates/_helpers.tpl");
     expect(helpers).toContain('define "mage.image"');
     expect(helpers).toContain("image.digest");
+    expect(helpers).toContain('define "mage.trustProxy"');
+    expect(helpers).toContain("ingress.enabled");
+    expect(helpers).toContain("regexMatch");
+    expect(helpers).toContain("config.trustProxy est obligatoire");
+    expect(helpers).toContain("config.trustProxy invalide");
+    expect(helpers).toContain('default "loopback" $value');
 
     const networkPolicy = read("charts/mage/templates/networkpolicy.yaml");
     expect(networkPolicy).toContain("kind: NetworkPolicy");
@@ -573,6 +584,38 @@ describe("chart Helm", () => {
     const secret = read("charts/mage/templates/secret.yaml");
     expect(secret).toContain("BASIC_AUTH_PASSWORD");
     expect(secret).toContain("AUTH_SETUP_TOKEN");
+  });
+
+  it("exige l'IP ou le CIDR exact du contrôleur Ingress pour trustProxy", () => {
+    const values = read("charts/mage/values.yaml");
+    const helpers = read("charts/mage/templates/_helpers.tpl");
+    const ci = read(".github/workflows/ci.yml");
+    const deployment = read("docs/deployment.md");
+
+    expect(values).toContain('trustProxy: ""');
+    expect(values).not.toContain('trustProxy: "1"');
+    expect(values).toContain("Obligatoire avec ingress.enabled=true");
+    expect(helpers).toContain('define "mage.trustProxy"');
+    expect(helpers).toContain("fail");
+    expect(helpers).toContain("regexMatch");
+    expect(helpers).toContain("config.trustProxy est obligatoire");
+    expect(helpers).toContain("config.trustProxy invalide");
+    expect(helpers).toContain("0.0.0.0/0");
+    expect(helpers).toContain("::/0");
+    expect(helpers).toContain('default "loopback" $value');
+    expect(ci).toContain(
+      "ingress.enabled=true sans config.trustProxy doit échouer",
+    );
+    expect(ci).toContain("config.trustProxy=$invalid doit échouer");
+    expect(ci).toContain("0.0.0.0/0 ::/0");
+    expect(ci).toContain("config.trustProxy=10.0.0.0/24");
+    expect(ci).toContain("config.trustProxy=fd00::/64");
+    expect(deployment).toContain("`config.trustProxy` est vide par défaut");
+    expect(deployment).toContain("Avec `ingress.enabled=true`, le rendu du chart échoue");
+    expect(deployment).toContain("seules les IP et les CIDR exacts");
+    expect(deployment).toContain("0.0.0.0/0");
+    expect(deployment).toContain("::/0");
+    expect(deployment).not.toContain('`config.trustProxy` vaut `"1"` par défaut');
   });
 });
 

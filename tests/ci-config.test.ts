@@ -61,6 +61,9 @@ describe("workflow CI", () => {
       "mage-${{ steps.chart.outputs.version }}.tgz",
       "kind: Ingress",
       "kind: CronJob",
+      "config.trustProxy",
+      "Refus d'un trustProxy absent ou invalide",
+      "ingress.enabled=true sans config.trustProxy doit échouer",
     ]) {
       expect(ci).toContain(expected);
     }
