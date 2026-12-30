@@ -14,7 +14,18 @@ import { PROVIDERS } from "../connectors/types.js";
 import { convertBoursoSymbolToYahoo } from "./marketData.js";
 import { archiveMissingSidecarAccounts } from "./sidecarReconciliation.js";
 import { markSidecarPriority } from "./sidecarPriority.js";
-import { findOnPath, resolveExecutable } from "./sidecarProcess.js";
+import {
+  findOnPath,
+  redactSecrets,
+  resolveExecutable,
+} from "./sidecarProcess.js";
+import {
+  createSidecarHttpJob,
+  delayWithSignal,
+  deleteSidecarHttpJob,
+  getSidecarHttpJob,
+  isSidecarHttpConfigured,
+} from "./sidecarHttp.js";
 import { isEmployeeSavingsLabel } from "./sidecarFormat.js";
 import {
   deleteUserSecret,
@@ -46,6 +57,7 @@ export const resolveBoursoCliPath = () => {
 };
 
 export const isBoursoCliAvailable = () => {
+  if (isSidecarHttpConfigured("bourso")) return true;
   try {
     resolveBoursoCliPath();
     return true;
@@ -126,6 +138,143 @@ const buildBoursoEnv = (sandboxHome) => {
   return env;
 };
 
+const parseBoursoRemoteAction = (args) => {
+  const list = Array.isArray(args) ? args.map(String) : [];
+  if (list.length === 1 && list[0] === "accounts") {
+    return { action: "accounts" };
+  }
+  if (
+    list.length === 3 &&
+    list[0] === "summary" &&
+    list[1] === "--account"
+  ) {
+    return { action: "summary", accountId: list[2] };
+  }
+  if (
+    list.length === 7 &&
+    list[0] === "transactions" &&
+    list[1] === "--account" &&
+    list[3] === "--pages" &&
+    list[5] === "--format" &&
+    list[6] === "csv"
+  ) {
+    return {
+      action: "transactions",
+      accountId: list[2],
+      pages: Number(list[4]),
+    };
+  }
+  throw new Error("Commande sidecar BoursoBank non prise en charge.");
+};
+
+const runBoursoCliRemote = async ({
+  args,
+  customerId,
+  password,
+  signal = null,
+  onOutput = null,
+}) => {
+  const cancelError = () => new Error("Synchronisation BoursoBank annulée.");
+  if (signal?.aborted) throw cancelError();
+  const actionSpec = parseBoursoRemoteAction(args);
+  const redact = [password, customerId];
+  const started = await createSidecarHttpJob(
+    "bourso",
+    {
+      ...actionSpec,
+      customerId,
+      password,
+      timeoutMs: BOURSO_TIMEOUT_MS,
+    },
+    { redact },
+  );
+  const remoteJobId = String(started?.jobId || "");
+  if (!remoteJobId) {
+    throw new Error("Réponse invalide du sidecar BoursoBank.");
+  }
+  const cleanup = () =>
+    deleteSidecarHttpJob("bourso", remoteJobId, {
+      redact,
+      timeoutMs: 5000,
+    }).catch(() => {});
+  if (signal?.aborted) {
+    await cleanup();
+    throw cancelError();
+  }
+
+  let lastQrCode = null;
+  let lastMfa = false;
+  let consecutiveFailures = 0;
+  try {
+    for (;;) {
+      if (signal?.aborted) throw cancelError();
+      let remote;
+      try {
+        remote = await getSidecarHttpJob("bourso", remoteJobId, {
+          redact,
+          signal,
+        });
+        consecutiveFailures = 0;
+      } catch (error) {
+        if (signal?.aborted) throw cancelError();
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) throw error;
+        await delayWithSignal(300, signal);
+        continue;
+      }
+
+      const qrCode = remote?.qrCode ? String(remote.qrCode) : null;
+      if (qrCode && qrCode !== lastQrCode) {
+        lastQrCode = qrCode;
+        if (onOutput) {
+          try {
+            onOutput(qrCode, "stdout");
+          } catch (callbackError) {
+            console.warn(
+              "⚠️ Callback de sortie bourso-cli en erreur:",
+              callbackError,
+            );
+          }
+        }
+      }
+      if (remote?.mfaRequired && !lastMfa) {
+        lastMfa = true;
+        if (onOutput) {
+          try {
+            onOutput("open the BoursoBank app and validate", "stdout");
+          } catch (callbackError) {
+            console.warn(
+              "⚠️ Callback de sortie bourso-cli en erreur:",
+              callbackError,
+            );
+          }
+        }
+      }
+
+      if (remote?.status === "success") {
+        return {
+          stdout: String(remote.result?.stdout || ""),
+          stderr: String(remote.result?.stderr || ""),
+        };
+      }
+      if (remote?.status === "error") {
+        throw new Error(
+          redactSecrets(
+            String(remote.error || "Échec de la synchronisation BoursoBank."),
+            redact,
+          ),
+        );
+      }
+      if (remote?.status === "cancelled") throw cancelError();
+      await delayWithSignal(300, signal);
+    }
+  } catch (error) {
+    await cleanup();
+    if (signal?.aborted) throw cancelError();
+    throw error;
+  }
+};
+
 export const runBoursoCli = ({
   args,
   customerId,
@@ -133,6 +282,15 @@ export const runBoursoCli = ({
   signal = null,
   onOutput = null,
 }) => {
+  if (isSidecarHttpConfigured("bourso")) {
+    return runBoursoCliRemote({
+      args,
+      customerId,
+      password,
+      signal,
+      onOutput,
+    });
+  }
   const cliPath = resolveBoursoCliPath();
   const sandboxHome = password
     ? createBoursoSandboxHome(customerId, password)

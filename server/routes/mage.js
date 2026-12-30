@@ -2433,7 +2433,7 @@ export function createMageRouter({
     sidecarMfaLimiter,
     asyncHandler(async (req, res) => {
       const userId = requireSessionUserId(req);
-      const result = submitBnpMfa(userId, req.params.jobId, {
+      const result = await submitBnpMfa(userId, req.params.jobId, {
         code: req.body?.code,
         action: Number.isInteger(req.body?.action)
           ? req.body.action
@@ -2448,7 +2448,7 @@ export function createMageRouter({
     "/sidecar/bnp/jobs/:jobId",
     asyncHandler(async (req, res) => {
       const userId = requireSessionUserId(req);
-      res.json(cancelBnpJob(userId, req.params.jobId));
+      res.json(await cancelBnpJob(userId, req.params.jobId));
     }),
   );
 
@@ -2521,7 +2521,7 @@ export function createMageRouter({
     sidecarMfaLimiter,
     asyncHandler(async (req, res) => {
       const userId = requireSessionUserId(req);
-      const result = submitFortuneoOtp(userId, req.params.jobId, {
+      const result = await submitFortuneoOtp(userId, req.params.jobId, {
         code: req.body?.code,
         cancel: toBool(req.body?.cancel),
       });
@@ -2533,7 +2533,7 @@ export function createMageRouter({
     "/sidecar/fortuneo/jobs/:jobId",
     asyncHandler(async (req, res) => {
       const userId = requireSessionUserId(req);
-      res.json(cancelFortuneoJob(userId, req.params.jobId));
+      res.json(await cancelFortuneoJob(userId, req.params.jobId));
     }),
   );
 

@@ -297,6 +297,24 @@ describe("configuration Caddy et autorité interne", () => {
     expect(common).toContain("reverse_proxy app:3001");
   });
 
+  it("borne les timeouts serveur dans les Caddyfiles public et interne", () => {
+    for (const [name, caddyfile] of [
+      ["public", publicCaddy],
+      ["interne", internalCaddy],
+    ] as const) {
+      expect(caddyfile, `${name} serveurs`).toMatch(/\bservers\s*\{/);
+      expect(caddyfile, `${name} timeouts`).toMatch(/\btimeouts\s*\{/);
+      for (const directive of [
+        "read_header 10s",
+        "read_body 30s",
+        "write 120s",
+        "idle 60s",
+      ]) {
+        expect(caddyfile, `${name} ${directive}`).toContain(directive);
+      }
+    }
+  });
+
   it("construit une image Caddy dédiée avec le module rate_limit épinglé", () => {
     const dockerfile = read("deploy/caddy.Dockerfile");
     expect(dockerfile).toContain(
@@ -623,5 +641,52 @@ describe("sauvegarde planifiée et documentation P2", () => {
     const operations = read("docs/operations.md");
     expect(operations).toContain("service `backup`");
     expect(operations).toContain("backup-scheduler.js");
+  });
+});
+
+describe("durcissement HTTP et documentation P3", () => {
+  it("applique les timeouts Node et la politique de cache statique dans server.js", () => {
+    const server = read("server.js");
+    expect(server).toContain(
+      'import { applyHttpTimeouts } from "./server/lib/httpTimeouts.js"',
+    );
+    expect(server).toContain("applyHttpTimeouts(server)");
+    expect(server).toContain(
+      'import { staticCacheControl } from "./server/lib/staticCache.js"',
+    );
+    expect(server).toContain('staticCacheControl("index.html"');
+    expect(server).toContain("cacheControl: false");
+  });
+
+  it("documente toutes les exemptions Basic, la rotation des logs et les timeouts", () => {
+    const security = read("docs/security.md");
+    for (const expected of [
+      "/api/mcp",
+      "/api/oauth2/*",
+      "/api/oidc/*",
+      "/api/mage/auth/oidc/*",
+      "/.well-known/*",
+      "/api/mage/connections/enable-banking/callback",
+      "OPTIONS",
+      "Bearer",
+      "PKCE",
+      "mage_oidc_state",
+      "read_header",
+      "keepAliveTimeout",
+      "immutable",
+    ]) {
+      expect(security, `docs/security.md ${expected}`).toContain(expected);
+    }
+
+    const operations = read("docs/operations.md");
+    expect(operations).toContain("json-file");
+    expect(operations).toContain("max-size: 10m");
+    expect(operations).not.toContain(
+      "configurez la rotation Docker si nécessaire",
+    );
+
+    const deployment = read("docs/deployment.md");
+    expect(deployment).toContain("Cache-Control: no-cache");
+    expect(deployment).toContain("immutable");
   });
 });

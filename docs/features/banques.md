@@ -5,13 +5,13 @@ Route : `/patrimoine?tab=connections`
 Deux familles de connexion coexistent :
 
 1. **Enable Banking** : agrégation PSD2 officielle, multi-banques, consentement renouvelable.
-2. **Sidecars locaux** : outils Python qui se connectent au site de la banque, avec un historique souvent plus complet.
+2. **Sidecars** : CLI Python locaux ou conteneurs dédiés par banque (profils Compose `sidecar-bnp`, `sidecar-fortuneo`, `sidecar-bourso`, API HTTP privée), avec un historique souvent plus complet.
 
 Pour BoursoBank, BNP Paribas et Fortuneo, le sidecar est prioritaire lorsqu'il est disponible.
 
 ## Comparaison
 
-| Critère | Enable Banking | Sidecar local |
+| Critère | Enable Banking | Sidecar local ou conteneurisé |
 | :--- | :--- | :--- |
 | Type | API PSD2 | Automatisation du site bancaire |
 | Banques | Nombreuses banques européennes | BoursoBank, BNP, Fortuneo |
@@ -19,8 +19,8 @@ Pour BoursoBank, BNP Paribas et Fortuneo, le sidecar est prioritaire lorsqu'il e
 | PEA et compte-titres | Souvent exclus | Souvent couverts |
 | Positions détaillées | Dépend de la banque | Bourso et Fortuneo oui, BNP non |
 | Second facteur | Parcours de la banque | Mobile, validation forte ou SMS |
-| Hébergement | Serveur distant | Machine locale |
-| Docker | Oui | Non par défaut |
+| Hébergement | Serveur distant | Machine locale ou conteneur Docker |
+| Docker | Oui | Oui, conteneurs dédiés optionnels (`sidecar-*`) |
 
 ## Enable Banking
 

@@ -39,6 +39,8 @@ jobs:
         run: |
           docker compose -f docker-compose.yml config > /dev/null
           docker compose -f docker-compose.prod.yml config > /dev/null
+          docker compose -f docker-compose.yml --profile sidecar-bnp --profile sidecar-fortuneo --profile sidecar-bourso config > /dev/null
+          docker compose -f docker-compose.prod.yml --profile sidecar-bnp --profile sidecar-fortuneo --profile sidecar-bourso config > /dev/null
 
   e2e:
     name: Tests e2e Playwright
@@ -168,6 +170,53 @@ jobs:
           docker run --rm -e APP_DOMAIN=192.168.1.20 \
             -v "$PWD/deploy:/etc/caddy:ro" mage-caddy:ci \
             caddy validate --config /etc/caddy/Caddyfile.internal --adapter caddyfile
+      - name: Build sidecars bancaires (sans push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./deploy
+          file: deploy/sidecars/bnp/Dockerfile
+          push: false
+          load: true
+          tags: mage-sidecar-bnp:ci
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./deploy
+          file: deploy/sidecars/fortuneo/Dockerfile
+          push: false
+          load: true
+          tags: mage-sidecar-fortuneo:ci
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./deploy
+          file: deploy/sidecars/bourso/Dockerfile
+          push: false
+          load: true
+          tags: mage-sidecar-bourso:ci
+      - name: Smoke tests des sidecars (santé + authentification)
+        run: |
+          set -euo pipefail
+          KEY="ci-sidecar-key-0123456789abcdef0123456789abcdef"
+          cleanup() { docker rm -f "$1" >/dev/null 2>&1 || true; }
+          for bank in bnp fortuneo bourso; do
+            name="mage-sidecar-${bank}-ci"
+            cleanup "$name"
+            docker run -d --name "$name" -e "SIDECAR_API_KEY=${KEY}" "mage-sidecar-${bank}:ci"
+            for i in $(seq 1 30); do
+              if docker exec "$name" python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 1
+            done
+            docker exec "$name" python3 -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)"
+            status=$(docker exec "$name" python3 -c "import urllib.error, urllib.request
+          try:
+              urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8080/v1/jobs', data=b'{}', method='POST'), timeout=3)
+              print(200)
+          except urllib.error.HTTPError as error:
+              print(error.code)")
+            test "$status" = "401"
+            cleanup "$name"
+          done
 
   ci-ok:
     name: CI OK

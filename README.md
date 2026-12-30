@@ -80,7 +80,7 @@ Voir [Patrimoine et comptes](docs/features/patrimoine.md).
 ### Banques et synchronisation
 
 - **Enable Banking** pour les banques européennes compatibles PSD2.
-- **Sidecars locaux** pour BoursoBank, BNP Paribas et Fortuneo, avec historique complet et positions lorsque le CLI les expose.
+- **Sidecars locaux ou conteneurisés** pour BoursoBank, BNP Paribas et Fortuneo, avec historique complet et positions lorsque le CLI les expose.
 - Priorité automatique du sidecar sur Enable Banking pour la même banque.
 - Validation mobile BoursoBank (notification ou QR code), validation forte BNP et code SMS Fortuneo.
 - Tâches asynchrones, annulation, délais, verrou par profil et limitation de débit.
@@ -180,7 +180,7 @@ Services externes utilisés selon vos choix :
 | Domaine | Service |
 | :--- | :--- |
 | Banque PSD2 | Enable Banking et la banque choisie |
-| Sidecars | bourso-cli, bnp-direct, fortuneo-sidecar |
+| Sidecars | bourso-cli, bnp-direct, fortuneo-sidecar (CLI local ou images `mage-sidecar-*`) |
 | Marché | Yahoo Finance, OpenFIGI |
 | Immobilier | IGN Géoplateforme, DVF/Cerema, INSEE |
 | Crypto | CoinGecko, Binance, Blockstream, RPC EVM et Solana |
@@ -195,8 +195,8 @@ La technologie, les dossiers et les flux sont décrits dans [Architecture](docs/
 
 - Node.js 20 ou version supérieure. Node.js 22 est recommandé et utilisé par l'image Docker et la CI.
 - npm.
-- Python 3.11 ou version supérieure uniquement pour les sidecars bancaires.
-- Docker uniquement pour le déploiement conteneurisé.
+- Python 3.11 ou version supérieure uniquement pour les sidecars bancaires en mode CLI local.
+- Docker pour le déploiement conteneurisé et les sidecars en mode conteneur (profils Compose `sidecar-*`).
 
 ### Installation locale
 
@@ -308,10 +308,10 @@ Cartes techniques :
 ## Tests et qualité
 
 ```bash
-npm test                       # 1 458 tests Vitest : unitaires, API, CLI, contrat, sidecars et frontend
-npm run test:unit              # 627 tests serveur, CLI, contrat HTTP et sidecars
-npm run test:frontend          # 831 tests React/Testing Library dans jsdom
-npm run test:e2e               # 50 tests Playwright dans Chromium
+npm test                       # suite Vitest complète : unitaires, API, CLI, contrat, sidecars et frontend
+npm run test:unit              # tests serveur, CLI, contrat HTTP et sidecars
+npm run test:frontend          # tests React/Testing Library dans jsdom
+npm run test:e2e               # tests Playwright dans Chromium
 npm run test:all               # Vitest + Playwright
 npm run test:watch             # mode surveillance
 npm run test:coverage          # couverture backend et utilitaires
@@ -322,7 +322,7 @@ npm run lint                   # analyse ESLint
 npm run build                  # build de production
 ```
 
-La suite couvre les fonctions métier, les routes HTTP avec goldens de contrat, les scripts CLI d'exploitation, les sidecars bancaires (16 fichiers de tests), les composants et pages React — y compris les quatre onglets patrimoine Connexions, Crypto, Prêts et Immobilier — et les parcours complets dans un vrai navigateur (authentification, 2FA, patrimoine, budget, épargne, paramètres et sécurité). Les tests e2e démarrent un serveur isolé sur `127.0.0.1:4317` avec une base temporaire ; installez Chromium une fois avec `npx playwright install chromium`. La couverture frontend est mesurée sur l'ensemble des composants, contextes, pages, services et utilitaires avec des seuils bloquants en CI (80 % lignes/instructions, 75 % branches, 70 % fonctions).
+La suite couvre les fonctions métier, les routes HTTP avec goldens de contrat, les scripts CLI d'exploitation, les sidecars bancaires (CLI locaux, pont HTTP, client distant, configuration Compose), les composants et pages React — y compris les quatre onglets patrimoine Connexions, Crypto, Prêts et Immobilier — et les parcours complets dans un vrai navigateur (authentification, 2FA, patrimoine, budget, épargne, paramètres et sécurité). Les tests e2e démarrent un serveur isolé sur `127.0.0.1:4317` avec une base temporaire ; installez Chromium une fois avec `npx playwright install chromium`. La couverture frontend est mesurée sur l'ensemble des composants, contextes, pages, services et utilitaires avec des seuils bloquants en CI (80 % lignes/instructions, 75 % branches, 70 % fonctions).
 
 Les tests utilisent une base SQLite temporaire et des faux CLI bancaires. Ils ne modifient pas votre base réelle et n'appellent aucun service bancaire réel.
 
@@ -334,7 +334,7 @@ La CI GitHub Actions (`ci.yml`) enchaîne qualité (type-check de `src/` et des 
 - Enable Banking ne fournit en général que 90 jours d'historique initial et exclut certains produits comme le PEA ou le compte-titres.
 - Le CLI BNP ne fournit pas les positions détaillées. Un PEA ou un compte-titres BNP est valorisé par son solde global.
 - Une position Fortuneo sans ISIN ni ticker conserve le prix fourni par le sidecar et ne peut pas être rafraîchie automatiquement.
-- Les sidecars sont des CLI Python locaux. Ils ne fonctionnent pas dans l'image Docker par défaut.
+- Les sidecars sont disponibles en CLI local ou en conteneurs dédiés (`deploy/sidecars/`, profils Compose `sidecar-bnp`, `sidecar-fortuneo`, `sidecar-bourso`). Ils ne tournent pas dans l'image Docker applicative.
 - Les estimations immobilières sont indicatives. Les départements 57, 67, 68 et 976 ne sont pas couverts par DVF.
 - Les cours de marché, les taux de change et les réponses de l'IA peuvent être indisponibles ou inexacts.
 - Le SSO OIDC conserve son état de connexion en mémoire : il est prévu pour une instance unique, pas pour un cluster multi-réplicas sans session collante. Il ne crée pas de profil automatiquement : le profil MAGE doit exister. Pour un profil avec 2FA active, le SSO seul est refusé (`mfa_required`) afin de ne pas contourner le second facteur.

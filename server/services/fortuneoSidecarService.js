@@ -28,6 +28,14 @@ import {
   runSidecarProcess,
 } from "./sidecarProcess.js";
 import {
+  createSidecarHttpJob,
+  deleteSidecarHttpJob,
+  delay,
+  getSidecarHttpJob,
+  isSidecarHttpConfigured,
+  postSidecarHttpJobInput,
+} from "./sidecarHttp.js";
+import {
   decodeHtmlEntities,
   finiteNumber,
   isEmployeeSavingsLabel,
@@ -99,6 +107,7 @@ export const resolveFortuneoCliPath = () => {
 };
 
 export const isFortuneoCliAvailable = () => {
+  if (isSidecarHttpConfigured("fortuneo")) return true;
   try {
     resolveFortuneoCliPath();
     return true;
@@ -716,6 +725,116 @@ const pruneJobs = () => {
   }
 };
 
+const sendFortuneoRemoteInput = (job, payload, redact = []) => {
+  const remoteJobId = job.remoteJobId;
+  if (!remoteJobId) {
+    return Promise.reject(
+      fortuneoError("Le sidecar Fortuneo n'a pas encore démarré la synchronisation.", {
+        status: 409,
+        code: "JOB_NOT_RUNNING",
+      }),
+    );
+  }
+  return postSidecarHttpJobInput("fortuneo", remoteJobId, payload, {
+    redact,
+  }).then((response) => ({ ...response, jobId: job.id }));
+};
+
+const runFortuneoRemoteExport = async ({ job, login, password, since }) => {
+  const redact = [password, login];
+  const started = await createSidecarHttpJob(
+    "fortuneo",
+    {
+      login,
+      password,
+      since: since || null,
+      otpTimeoutSeconds: FORTUNEO_OTP_TIMEOUT_SECONDS,
+      timeoutMs: FORTUNEO_TIMEOUT_MS,
+    },
+    { redact },
+  );
+  const remoteJobId = String(started?.jobId || "");
+  if (!remoteJobId) {
+    throw fortuneoError("Réponse invalide du sidecar Fortuneo.", {
+      status: 502,
+      code: "FORTUNEO_SIDECAR_BAD_RESPONSE",
+    });
+  }
+  job.remoteJobId = remoteJobId;
+
+  const deadline = Date.now() + FORTUNEO_TIMEOUT_MS + 30_000;
+  let consecutiveFailures = 0;
+  for (;;) {
+    if (job.cancelled) {
+      await deleteSidecarHttpJob("fortuneo", remoteJobId, { redact }).catch(
+        () => {},
+      );
+      throw fortuneoError("Synchronisation Fortuneo annulée.", {
+        status: 409,
+        code: "CANCELLED",
+      });
+    }
+    if (Date.now() > deadline) {
+      await deleteSidecarHttpJob("fortuneo", remoteJobId, { redact }).catch(
+        () => {},
+      );
+      throw fortuneoError("Le sidecar Fortuneo n'a pas répondu à temps.", {
+        status: 504,
+        code: "FORTUNEO_SIDECAR_TIMEOUT",
+      });
+    }
+
+    let remote;
+    try {
+      remote = await getSidecarHttpJob("fortuneo", remoteJobId, { redact });
+      consecutiveFailures = 0;
+    } catch (error) {
+      if (job.cancelled) continue;
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= 3) {
+        await deleteSidecarHttpJob("fortuneo", remoteJobId, {
+          redact,
+        }).catch(() => {});
+        throw error;
+      }
+      await delay(300);
+      continue;
+    }
+
+    job.remoteChallenge = remote?.challenge || null;
+    if (remote?.status === "success") {
+      const payload = remote.result?.payload;
+      if (!payload || typeof payload !== "object") {
+        throw fortuneoError(
+          "Sortie JSON invalide du sidecar Fortuneo (export interrompu ou illisible).",
+          { status: 502, code: "FORTUNEO_INVALID_OUTPUT" },
+        );
+      }
+      return payload;
+    }
+    if (remote?.status === "error") {
+      throw fortuneoError(
+        redactSecrets(
+          String(remote.error || "Échec de la synchronisation Fortuneo."),
+          redact,
+        ),
+        {
+          status: errorStatusForCode(remote.code),
+          code: remote.code || "FORTUNEO_SIDECAR_ERROR",
+          details: remote.details || null,
+        },
+      );
+    }
+    if (remote?.status === "cancelled") {
+      throw fortuneoError("Synchronisation Fortuneo annulée.", {
+        status: 409,
+        code: "CANCELLED",
+      });
+    }
+    await delay(300);
+  }
+};
+
 const executeFortuneoJob = async ({
   job,
   repository,
@@ -733,66 +852,75 @@ const executeFortuneoJob = async ({
   let runFinished = false;
   let secret = password;
   try {
-    const cliPath = resolveFortuneoCliPath();
-    // Le broker garde la même session Woob ouverte entre la demande SMS et la
-    // soumission du code : le code saisi correspond donc à ce SMS précis.
-    const args = [
-      "export",
-      "--password-stdin",
-      "--no-interactive",
-      "--otp-broker-dir",
-      job.dir,
-      "--otp-timeout",
-      String(FORTUNEO_OTP_TIMEOUT_SECONDS),
-    ];
-    if (since) args.push("--since", since);
-
-    const home = path.join(job.dir, "home");
-    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    const env = buildSidecarEnv({
-      extraEnv: { FORTUNEO_LOGIN: login },
-      home,
-    });
-
-    const result = await runSidecarProcess({
-      command: cliPath,
-      args,
-      env,
-      input: `${secret}\n`,
-      timeoutMs: FORTUNEO_TIMEOUT_MS,
-      redact: [secret, login],
-      onSpawn: (child) => {
-        job.child = child;
-      },
-    });
-    secret = "";
-    job.child = null;
-
-    if (result.code !== 0) {
-      const parsed = parseSidecarError(result.stderr);
-      throw fortuneoError(
-        redactSecrets(
-          parsed?.message ||
-            redactSecrets(result.stderr, [login]).trim() ||
-            `fortuneo-sidecar exit ${result.code}`,
-          [password, login],
-        ),
-        {
-          status: errorStatusForCode(parsed?.code),
-          code: parsed?.code || "FORTUNEO_SIDECAR_ERROR",
-          details: parsed?.details || null,
-        },
-      );
-    }
-
     let payload;
-    try {
-      payload = JSON.parse(result.stdout);
-    } catch {
-      throw fortuneoError(
-        "Sortie JSON invalide du sidecar Fortuneo (export interrompu ou illisible).",
-        { status: 502, code: "FORTUNEO_INVALID_OUTPUT" },
-      );
+    if (job.transport === "http") {
+      payload = await runFortuneoRemoteExport({
+        job,
+        login,
+        password,
+        since,
+      });
+    } else {
+      const cliPath = resolveFortuneoCliPath();
+      // Le broker garde la même session Woob ouverte entre la demande SMS et la
+      // soumission du code : le code saisi correspond donc à ce SMS précis.
+      const args = [
+        "export",
+        "--password-stdin",
+        "--no-interactive",
+        "--otp-broker-dir",
+        job.dir,
+        "--otp-timeout",
+        String(FORTUNEO_OTP_TIMEOUT_SECONDS),
+      ];
+      if (since) args.push("--since", since);
+
+      const home = path.join(job.dir, "home");
+      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      const env = buildSidecarEnv({
+        extraEnv: { FORTUNEO_LOGIN: login },
+        home,
+      });
+
+      const result = await runSidecarProcess({
+        command: cliPath,
+        args,
+        env,
+        input: `${secret}\n`,
+        timeoutMs: FORTUNEO_TIMEOUT_MS,
+        redact: [secret, login],
+        onSpawn: (child) => {
+          job.child = child;
+        },
+      });
+      secret = "";
+      job.child = null;
+
+      if (result.code !== 0) {
+        const parsed = parseSidecarError(result.stderr);
+        throw fortuneoError(
+          redactSecrets(
+            parsed?.message ||
+              redactSecrets(result.stderr, [login]).trim() ||
+              `fortuneo-sidecar exit ${result.code}`,
+            [password, login],
+          ),
+          {
+            status: errorStatusForCode(parsed?.code),
+            code: parsed?.code || "FORTUNEO_SIDECAR_ERROR",
+            details: parsed?.details || null,
+          },
+        );
+      }
+
+      try {
+        payload = JSON.parse(result.stdout);
+      } catch {
+        throw fortuneoError(
+          "Sortie JSON invalide du sidecar Fortuneo (export interrompu ou illisible).",
+          { status: 502, code: "FORTUNEO_INVALID_OUTPUT" },
+        );
+      }
     }
 
     const summary = applyFortuneoExport({
@@ -826,6 +954,8 @@ const executeFortuneoJob = async ({
   } finally {
     secret = "";
     job.child = null;
+    job.remoteChallenge = null;
+    job.remoteJobId = null;
     job.updatedAt = nowIso();
     activeFortuneoJobsByUser.delete(userId);
     removePrivateDir(job.dir);
@@ -897,15 +1027,19 @@ export const startFortuneoSidecarSync = ({
     userId,
     connectionId,
   });
+  const transport = isSidecarHttpConfigured("fortuneo") ? "http" : "local";
   const job = {
     id: randomUUID(),
     userId,
     connectionId: connection.id,
     status: "running",
+    transport,
     createdAt: nowIso(),
     updatedAt: nowIso(),
-    dir: createPrivateTempDir("mage-fortuneo-otp-"),
+    dir: transport === "http" ? null : createPrivateTempDir("mage-fortuneo-otp-"),
     child: null,
+    remoteJobId: null,
+    remoteChallenge: null,
     result: null,
     error: null,
     code: null,
@@ -943,8 +1077,12 @@ export const getFortuneoJob = (userId, jobId) => {
   const job = fortuneoJobs.get(String(jobId || ""));
   if (!job || job.userId !== userId) return null;
   const challenge =
-    job.status === "running" && job.dir
-      ? readOtpRequestFile(job.dir)
+    job.status === "running"
+      ? job.transport === "http"
+        ? job.remoteChallenge
+        : job.dir
+          ? readOtpRequestFile(job.dir)
+          : null
       : null;
   return {
     id: job.id,
@@ -966,13 +1104,16 @@ export const submitFortuneoOtp = (userId, jobId, payload = {}) => {
       code: "JOB_NOT_FOUND",
     });
   }
-  if (job.status !== "running" || !job.dir) {
+  if (job.status !== "running" || (job.transport !== "http" && !job.dir)) {
     throw fortuneoError(
       "La synchronisation Fortuneo n'attend plus de code SMS.",
       { status: 409, code: "JOB_NOT_RUNNING" },
     );
   }
-  const challenge = readOtpRequestFile(job.dir);
+  const challenge =
+    job.transport === "http"
+      ? job.remoteChallenge
+      : readOtpRequestFile(job.dir);
   if (!challenge) {
     throw fortuneoError("Aucune demande de code SMS Fortuneo en attente.", {
       status: 409,
@@ -981,12 +1122,15 @@ export const submitFortuneoOtp = (userId, jobId, payload = {}) => {
   }
 
   if (payload.cancel) {
+    job.cancelled = true;
+    if (job.transport === "http") {
+      return sendFortuneoRemoteInput(job, { cancel: true });
+    }
     writeOtpResponseFile(job.dir, {
       schema: OTP_RESPONSE_SCHEMA,
       id: challenge.id,
       cancel: true,
     });
-    job.cancelled = true;
     return { accepted: true, cancelled: true, jobId: job.id };
   }
 
@@ -996,6 +1140,9 @@ export const submitFortuneoOtp = (userId, jobId, payload = {}) => {
       "Le code de validation Fortuneo doit contenir 4 à 8 chiffres.",
       { status: 400, code: "INVALID_OTP_CODE" },
     );
+  }
+  if (job.transport === "http") {
+    return sendFortuneoRemoteInput(job, { code }, [code]);
   }
   writeOtpResponseFile(job.dir, {
     schema: OTP_RESPONSE_SCHEMA,
@@ -1017,6 +1164,13 @@ export const cancelFortuneoJob = (userId, jobId) => {
     return { cancelled: false, status: job.status };
   }
   job.cancelled = true;
+  if (job.transport === "http") {
+    const remoteJobId = job.remoteJobId;
+    if (!remoteJobId) return { cancelled: true, status: job.status };
+    return deleteSidecarHttpJob("fortuneo", remoteJobId, { timeoutMs: 5000 })
+      .catch(() => {})
+      .then(() => ({ cancelled: true, status: job.status }));
+  }
   try {
     const challenge = job.dir ? readOtpRequestFile(job.dir) : null;
     if (challenge) {
@@ -1047,6 +1201,11 @@ export const resetFortuneoJobsForTests = () => {
       job.child?.kill("SIGKILL");
     } catch {
       // Ignore.
+    }
+    if (job.transport === "http" && job.remoteJobId) {
+      deleteSidecarHttpJob("fortuneo", job.remoteJobId, {
+        timeoutMs: 2000,
+      }).catch(() => {});
     }
     removePrivateDir(job.dir);
   }

@@ -124,7 +124,7 @@ La configuration peut aussi se faire dans l'interface. Les valeurs enregistrées
 
 ## Sidecars bancaires
 
-Les sidecars sont des outils Python qui reproduisent le parcours web de la banque. Ils sont facultatifs et ne fonctionnent pas dans l'image Docker par défaut.
+Les sidecars sont des outils Python qui reproduisent le parcours web de la banque. Ils sont facultatifs et fonctionnent soit en CLI local sur l'hôte, soit dans un conteneur Compose dédié par banque (profils `sidecar-bnp`, `sidecar-fortuneo`, `sidecar-bourso`, variables `<BANQUE>_SIDECAR_URL` et `<BANQUE>_SIDECAR_API_KEY`, aucun port publié). Ils ne tournent pas dans l'image Docker applicative. Voir [Déploiement](deployment.md#sidecars-bancaires-optionnel) pour le mode conteneurisé et ses clés API.
 
 ### BoursoBank
 

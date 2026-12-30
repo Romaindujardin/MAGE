@@ -115,7 +115,13 @@ L'URL de retour doit être identique dans le portail Enable Banking et dans l'ap
 
 | Variable | Défaut | Description |
 | :--- | :--- | :--- |
-| `BOURSO_CLI_PATH` | détection automatique | Chemin de `bourso-cli`. |
+| `BOURSO_SIDECAR_URL` | vide | URL HTTP interne du sidecar BoursoBank conteneurisé (ex. `http://sidecar-bourso:8080`). Si définie, le CLI local n'est pas utilisé. |
+| `BOURSO_SIDECAR_API_KEY` | vide | Clé API du sidecar BoursoBank (32 caractères minimum, envoyée en `Authorization: Bearer`). Obligatoire si l'URL est définie. |
+| `BNP_SIDECAR_URL` | vide | URL HTTP interne du sidecar BNP (ex. `http://sidecar-bnp:8080`). |
+| `BNP_SIDECAR_API_KEY` | vide | Clé API du sidecar BNP (32 caractères minimum). Obligatoire si l'URL est définie. |
+| `FORTUNEO_SIDECAR_URL` | vide | URL HTTP interne du sidecar Fortuneo (ex. `http://sidecar-fortuneo:8080`). |
+| `FORTUNEO_SIDECAR_API_KEY` | vide | Clé API du sidecar Fortuneo (32 caractères minimum). Obligatoire si l'URL est définie. |
+| `BOURSO_CLI_PATH` | détection automatique | Chemin de `bourso-cli` en mode CLI local. |
 | `BOURSO_TIMEOUT_MS` | `300000` | Délai maximal d'une synchronisation BoursoBank. |
 | `BOURSO_MAX_OUTPUT_BYTES` | `10485760` | Taille maximale de la sortie du CLI. |
 | `BNP_CLI_PATH` | détection automatique | Chemin de `bnp-direct`. |
@@ -128,6 +134,8 @@ L'URL de retour doit être identique dans le portail Enable Banking et dans l'ap
 | `FORTUNEO_TIMEOUT_MS` | `300000` | Délai maximal d'une synchronisation Fortuneo. |
 
 Les sidecars sont prioritaires sur Enable Banking lorsqu'ils sont configurés pour la même banque.
+
+Deux transports sont possibles par banque : si `<BANQUE>_SIDECAR_URL` est définie, l'application utilise l'API HTTP du conteneur sidecar avec `<BANQUE>_SIDECAR_API_KEY` ; sinon elle utilise le CLI local (`*_CLI_PATH`). Une URL définie sans clé API échoue explicitement (`*_SIDECAR_CONFIG`) et ne bascule pas vers le CLI local. Dans Compose, la clé API du conteneur sidecar est injectée depuis la même variable (`BNP_SIDECAR_API_KEY`, `FORTUNEO_SIDECAR_API_KEY`, `BOURSO_SIDECAR_API_KEY`) ; aucun défaut n'est fourni.
 
 ## Marché et immobilier
 

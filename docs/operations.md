@@ -180,7 +180,7 @@ En Kubernetes : `helm upgrade --install mage charts/mage -f values-production.ya
 
 ### Niveau
 
-Les logs sont des messages console. Il n'y a pas de rotation intégrée pour le serveur local. En Docker, configurez la rotation Docker si nécessaire.
+Les logs sont des messages console. Il n'y a pas de rotation intégrée pour le serveur local : utilisez `logrotate` ou un gestionnaire de journaux. En Docker Compose, la rotation est déjà configurée pour tous les services via `x-logging` (`json-file`, `max-size: 10m`, `max-file: 3`) ; adaptez ces valeurs si nécessaire.
 
 ### Recherche
 
@@ -207,7 +207,9 @@ Le WAL peut grossir si le checkpoint échoue. Un redémarrage propre effectue un
 
 ## Sidecars
 
-### Vérifier la disponibilité
+Deux modes coexistent par banque : CLI local sur l'hôte (sans conteneur) ou conteneur sidecar dédié via Compose (profils `sidecar-bnp`, `sidecar-fortuneo`, `sidecar-bourso`). Si `<BANQUE>_SIDECAR_URL` est définie, l'application utilise le conteneur ; sinon elle utilise le CLI local.
+
+### Vérifier la disponibilité en mode CLI local
 
 ```bash
 which bourso-cli
@@ -216,13 +218,31 @@ which fortuneo-sidecar
 bourso-cli --version
 ```
 
+### Vérifier la disponibilité en mode conteneurisé
+
+```bash
+docker compose --env-file .env.production --profile sidecar-bnp ps
+# Remplacer sidecar-bnp par sidecar-fortuneo ou sidecar-bourso.
+docker compose --env-file .env.production exec sidecar-bnp \
+  python3 -c "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8080/health')))"
+```
+
+Le healthcheck Docker interroge `/health` (banque et disponibilité du CLI, sans authentification). Les autres routes exigent `Authorization: Bearer <BNP_SIDECAR_API_KEY>`. Les journaux se consultent avec `docker compose logs -f sidecar-bnp` ; ils ne contiennent ni identifiants ni clé API. Un conteneur dont `SIDECAR_API_KEY` fait moins de 32 caractères refuse de démarrer.
+
 ### Mettre à jour
 
 ```bash
 pipx upgrade bourso-cli
 ```
 
-Pour les autres, suivez la méthode d'installation utilisée.
+Pour les autres CLI locaux, suivez la méthode d'installation utilisée. Pour les conteneurs, reconstruisez l'image :
+
+```bash
+docker compose --env-file .env.production --profile sidecar-bnp build --pull sidecar-bnp
+docker compose --env-file .env.production --profile sidecar-bnp up -d sidecar-bnp
+```
+
+Les images publiées sont `ghcr.io/romaindujardin/mage-sidecar-bnp`, `mage-sidecar-fortuneo` et `mage-sidecar-bourso` ; surchargez-les avec `MAGE_SIDECAR_<BANQUE>_IMAGE` si nécessaire.
 
 ### Après mise à jour
 

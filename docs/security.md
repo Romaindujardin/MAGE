@@ -73,11 +73,16 @@ Un code d'installation est toujours exigé pour créer un profil. Si `AUTH_SETUP
 
 ### HTTP Basic
 
-En production, `REQUIRE_AUTH=true` est la valeur par défaut. HTTP Basic protège l'interface, l'API et les fichiers statiques. Les routes suivantes restent accessibles sans Basic pour permettre le diagnostic et la collecte CSP :
+En production, `REQUIRE_AUTH=true` est la valeur par défaut. HTTP Basic protège l'interface, l'API et les fichiers statiques. Les exemptions sont limitées aux routes qui ont leur propre contrôle (comparaison insensible à la casse) :
 
-- `/api/health`
-- `/healthz`
-- `/api/csp-report`
+- `/api/health`, `/healthz`, `/api/csp-report` : diagnostic et collecte des violations CSP (rapport limité à 120 par minute et 64 Ko) ;
+- `/api/mcp` : jeton Bearer obligatoire (jeton d'API ou jeton OAuth2 avec portées), limité par IP et par jeton ;
+- `/api/oauth2/*` : enregistrement dynamique des clients, autorisation (session et consentement requis), échange de code `authorization_code` avec PKCE `S256` et révocation ; les jetons émis ouvrent ensuite MCP en Bearer ;
+- `/.well-known/*`, `/api/oidc/*` : métadonnées OAuth2/OIDC et redirections OIDC, liées au cookie `mage_oidc_state` (state/nonce) ; `/api/oidc/link` exige en plus une session ; un profil avec 2FA n'est jamais connecté par OIDC seul ; le préfixe `/api/mage/auth/oidc/*` reste exempté pour compatibilité (aucune route active) ;
+- `GET /api/mage/connections/enable-banking/callback` : retour de redirection bancaire protégé par le paramètre `state` ;
+- `OPTIONS` : préflight CORS sans accès aux données ; la requête réelle reste soumise à l'authentification.
+
+Ces routes ne sont donc pas anonymes au-delà de ce qui est décrit : elles reposent sur Bearer, PKCE, session, état signé ou limiteur. Toute autre route (par exemple `/api/tokens`, les routes `/api/mage/*` protégées et les fichiers statiques) exige Basic lorsque `REQUIRE_AUTH=true`.
 
 Pour désactiver Basic, il faut explicitement `REQUIRE_AUTH=false` et protéger l'accès par un autre moyen : VPN, SSO, proxy authentifiant ou réseau privé.
 
@@ -158,7 +163,7 @@ Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouve
 | En-tête | Valeur |
 | :--- | :--- |
 | `Content-Security-Policy` | Bloquante par défaut en production (`enforce`), `report-only` en développement/test ou avec `CSP_MODE=report-only` |
-| `Cache-Control` | `no-store` sur les réponses API et d'authentification |
+| `Cache-Control` | `no-store` sur les réponses API et d'authentification ; `no-cache` sur `index.html` et `manifest.webmanifest` ; assets Vite hashés en `public, max-age=31536000, immutable` ; autres fichiers publics (icônes, polices, favicons) en `public, max-age=3600, must-revalidate` |
 | `X-Content-Type-Options` | `nosniff` |
 | `X-Frame-Options` | `DENY` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
@@ -169,6 +174,8 @@ Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouve
 | `Origin-Agent-Cluster` | `?1` |
 
 La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème initial est chargé depuis `/theme-init.js`, sans script inline. `style-src` conserve `'unsafe-inline'` pour les styles dynamiques. Les polices Inter sont auto-hébergées sous `/fonts` : aucune origine Google Fonts n'est autorisée. Les images distantes sont limitées à `https://assets.coingecko.com`, `https://coin-images.coingecko.com` (images de marché CoinGecko), `https://enablebanking.com` (logos bancaires) et `https://i.seadn.io` (CDN des images NFT OpenSea), en plus de `'self'`, `data:` et `blob:`. Une image NFT servie par un autre domaine est bloquée et remplacée par le placeholder local. Les logos Enable Banking dynamiques servis par un autre domaine que `enablebanking.com` sont également bloqués. Les connexions sortantes du navigateur sont limitées à `https://api.coingecko.com`, `https://api.binance.com` et `https://api.frankfurter.app` ; les RPC blockchain, OpenSea, Gemini et Enable Banking passent par l'API locale (`'self'`). Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps. En cas de problème urgent, `CSP_MODE=report-only` permet de revenir temporairement à la collecte.
+
+Le cache statique est défini par `server/lib/staticCache.js` et appliqué par Express en production. `index.html` (y compris le repli SPA) et `manifest.webmanifest` sont revalidés à chaque visite (`no-cache`), les fichiers de `/assets/` générés par Vite portent un nom hashé et sont mis en cache un an (`immutable`), et les icônes, polices et favicons sont revalidées après une heure. En développement et en test, le cache est désactivé (`public, max-age=0`, revalidation immédiate).
 
 ### CSRF et CORS
 
@@ -241,6 +248,36 @@ Caddy, Nginx ou Traefik doit :
 - ne pas mettre en cache les réponses API.
 
 Avec Caddy, le profil `tls` du dépôt configure automatiquement Let's Encrypt, ou une autorité de certification interne (`CADDY_CONFIG=Caddyfile.internal`) pour un accès privé sur le réseau local.
+
+### Délais et timeouts
+
+Les connexions sont bornées explicitement des deux côtés :
+
+| Couche | Paramètre | Valeur |
+| :--- | :--- | :--- |
+| Caddy (Caddyfiles public et interne) | `read_header` | 10 s |
+| Caddy | `read_body` | 30 s |
+| Caddy | `write` | 120 s |
+| Caddy | `idle` | 60 s |
+| Node (`server/lib/httpTimeouts.js`) | `headersTimeout` | 15 s |
+| Node | `requestTimeout` | 30 s |
+| Node | `keepAliveTimeout` | 65 s |
+
+Caddy coupe les en-têtes lents avant Node (`read_header` 10 s < 15 s) et ferme les connexions inactives avant son `keepAliveTimeout` (`idle` 60 s < 65 s), ce qui évite qu'une connexion keep-alive réutilisée par le proxy soit fermée par Node. MAGE n'utilise ni WebSocket ni SSE : ces valeurs n'ont pas à être allongées pour un flux long ; les synchronisations bancaires longues passent par des jobs asynchrones avec interrogation périodique. Le délai de réception du corps (30 s) s'applique aussi aux requêtes JSON jusqu'à 10 Mo : un import volumineux sur une liaison très lente peut être interrompu.
+
+### Sidecars bancaires conteneurisés
+
+Les profils Compose `sidecar-bnp`, `sidecar-fortuneo` et `sidecar-bourso` lancent un conteneur par banque, avec sa propre API HTTP privée sur le port interne 8080 :
+
+- aucun `ports:` n'est publié ; l'application est la seule autre participante du réseau Docker dédié à la banque (`sidecar_bnp`, `sidecar_fortuneo`, `sidecar_bourso`) ; les sidecars ne sont pas attachés à `mage_proxy` et ne peuvent pas se joindre entre eux ;
+- chaque sidecar a une clé API distincte (`BNP_SIDECAR_API_KEY`, `FORTUNEO_SIDECAR_API_KEY`, `BOURSO_SIDECAR_API_KEY`), exigée en `Authorization: Bearer` avec comparaison en temps constant ; le conteneur refuse de démarrer si `SIDECAR_API_KEY` fait moins de 32 caractères ; aucune clé par défaut n'est fournie ;
+- l'application n'utilise le transport HTTP que si `<BANQUE>_SIDECAR_URL` est définie ; une URL définie sans clé échoue explicitement (`*_SIDECAR_CONFIG`) et une panne du sidecar ne bascule pas silencieusement vers le CLI local ;
+- les conteneurs tournent en utilisateur non-root (UID 10001), racine en lecture seule, `tmpfs` sur `/tmp`, `cap_drop: ALL`, `no-new-privileges`, avec limites CPU, mémoire et PID ;
+- les requêtes sont limitées à 64 Ko, les tâches concurrentes à 4 par sidecar, les sorties CLI à 10 Mo par défaut et les délais de synchronisation sont bornés ;
+- les identifiants ne sont jamais journalisés ni persistés : seuls les fichiers de validation éphémères (0600) et le répertoire privé de la tâche (0700) sont utilisés dans `/tmp`, puis supprimés ; les erreurs sont rédigées ;
+- le point de santé `/health` est le seul point non authentifié et n'expose que la banque et la disponibilité du CLI ; les autres routes exigent la clé API (401 sinon).
+
+Les réseaux des sidecars ne sont pas `internal` : chaque CLI a besoin d'un accès sortant HTTPS vers sa banque. Le mode CLI local sur l'hôte reste disponible sans conteneur ; il conserve le même filtrage d'environnement, les mêmes délais et la même rédaction des secrets. Les images sidecars sont construites depuis `deploy/sidecars/` (contexte `./deploy`) avec des bases épinglées par digest et des CLI épinglés (`bnp-cli v0.2.0`, `fortuneo-cli v0.2.0`, fork `bourso-api` 0.5.3 au commit `80c3dfc7`). En production, surchargez `MAGE_SIDECAR_<BANQUE>_IMAGE` par une image épinglée par digest ; le défaut Compose pointe sur `:latest`.
 
 ## Données au repos
 

@@ -6,6 +6,20 @@
 # 80 et 443 doivent être accessibles depuis Internet.
 #
 # Mode serveur privé sans domaine public : voir Caddyfile.internal.
+{
+	# Timeouts serveur alignés sur les limites Node (server/lib/httpTimeouts.js) :
+	# Caddy coupe les en-têtes lents avant Node et ferme les connexions inactives
+	# avant son keepAliveTimeout pour éviter les courses keep-alive.
+	servers {
+		timeouts {
+			read_body 30s
+			read_header 10s
+			write 120s
+			idle 60s
+		}
+	}
+}
+
 import Caddyfile.common
 
 {$APP_DOMAIN} {

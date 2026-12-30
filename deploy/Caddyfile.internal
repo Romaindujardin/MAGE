@@ -17,6 +17,15 @@
 	# Le conteneur est en lecture seule : ne pas tenter d'installer la CA dans
 	# le trust store du conteneur. Elle reste dans /data et s'exporte à la main.
 	skip_install_trust
+	# Timeouts serveur identiques au Caddyfile public (server/lib/httpTimeouts.js).
+	servers {
+		timeouts {
+			read_body 30s
+			read_header 10s
+			write 120s
+			idle 60s
+		}
+	}
 }
 
 import Caddyfile.common

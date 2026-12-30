@@ -55,6 +55,11 @@ services:
     # peut joindre l'application sur le réseau Docker par défaut.
     networks:
       - mage_proxy
+      # Réseaux dédiés des sidecars bancaires (profils sidecar-*) : l'app est
+      # la seule autre participante, chaque sidecar reste isolé des autres.
+      - sidecar_bnp
+      - sidecar_fortuneo
+      - sidecar_bourso
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:
@@ -207,6 +212,121 @@ services:
       - ./data:/app/data
     logging: *default-logging
 
+  # ─── Sidecars bancaires conteneurisés (profils optionnels) ───────────────
+  # Images publiées sur GHCR. Surchargez MAGE_SIDECAR_*_IMAGE avec un digest
+  # (ghcr.io/...@sha256:...) pour épingler une version précise. Aucun port
+  # publié ; clé API distincte par sidecar ; réseau dédié par banque.
+  sidecar-bnp:
+    image: ${MAGE_SIDECAR_BNP_IMAGE:-ghcr.io/romaindujardin/mage-sidecar-bnp:latest}
+    restart: unless-stopped
+    profiles: ["sidecar-bnp"]
+    environment:
+      SIDECAR_BANK: bnp
+      SIDECAR_API_KEY: ${BNP_SIDECAR_API_KEY:-}
+      BNP_CLI_PATH: /usr/local/bin/bnp-direct
+      BNP_MFA_TIMEOUT_SECONDS: ${BNP_MFA_TIMEOUT_SECONDS:-180}
+      BNP_TIMEOUT_MS: ${BNP_TIMEOUT_MS:-300000}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    stop_grace_period: 10s
+    networks:
+      - sidecar_bnp
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+
+  sidecar-fortuneo:
+    image: ${MAGE_SIDECAR_FORTUNEO_IMAGE:-ghcr.io/romaindujardin/mage-sidecar-fortuneo:latest}
+    restart: unless-stopped
+    profiles: ["sidecar-fortuneo"]
+    environment:
+      SIDECAR_BANK: fortuneo
+      SIDECAR_API_KEY: ${FORTUNEO_SIDECAR_API_KEY:-}
+      FORTUNEO_CLI_PATH: /usr/local/bin/fortuneo-sidecar
+      FORTUNEO_OTP_TIMEOUT_SECONDS: ${FORTUNEO_OTP_TIMEOUT_SECONDS:-180}
+      FORTUNEO_TIMEOUT_MS: ${FORTUNEO_TIMEOUT_MS:-300000}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    stop_grace_period: 10s
+    networks:
+      - sidecar_fortuneo
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+
+  sidecar-bourso:
+    image: ${MAGE_SIDECAR_BOURSO_IMAGE:-ghcr.io/romaindujardin/mage-sidecar-bourso:latest}
+    restart: unless-stopped
+    profiles: ["sidecar-bourso"]
+    environment:
+      SIDECAR_BANK: bourso
+      SIDECAR_API_KEY: ${BOURSO_SIDECAR_API_KEY:-}
+      BOURSO_CLI_PATH: /usr/local/bin/bourso-cli
+      BOURSO_TIMEOUT_MS: ${BOURSO_TIMEOUT_MS:-300000}
+      BOURSO_MAX_OUTPUT_BYTES: ${BOURSO_MAX_OUTPUT_BYTES:-10485760}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    stop_grace_period: 10s
+    networks:
+      - sidecar_bourso
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+
 volumes:
   caddy_data:
   caddy_config:
@@ -222,3 +342,12 @@ networks:
           # Plage dynamique hors de l'adresse fixe de Caddy (172.30.252.2),
           # y compris si l'application démarre avant Caddy.
           ip_range: 172.30.252.4/30
+  # Réseaux dédiés par banque : l'application est la seule autre participante
+  # et les sidecars ne peuvent pas se joindre entre eux. Non « internal » :
+  # chaque CLI a besoin d'un accès sortant HTTPS vers sa banque.
+  sidecar_bnp:
+    driver: bridge
+  sidecar_fortuneo:
+    driver: bridge
+  sidecar_bourso:
+    driver: bridge

@@ -179,20 +179,97 @@ en base.
 
 ## Sidecars bancaires (optionnel)
 
-Les sidecars BoursoBank, BNP Paribas et Fortuneo sont des CLI Python locaux.
-Ils ne sont pas inclus dans l'image Docker : pour les utiliser, installez-les
-sur la machine hôte et rendez leurs commandes accessibles au processus Node.
+Les sidecars BoursoBank, BNP Paribas et Fortuneo sont des CLI externes. Deux
+modes sont disponibles : conteneurs sidecars dédiés (recommandé avec Docker) ou
+CLI locaux sur l'hôte (mode historique, sans conteneur). Dans les deux cas, le
+sidecar est prioritaire sur Enable Banking dès qu'une connexion sidecar existe
+pour la banque. Le code secret BNP, le code SMS Fortuneo et les mots de passe
+sont demandés à chaque synchronisation et ne sont jamais enregistrés.
+
+### Conteneurs sidecars avec Compose
+
+Chaque banque a son propre service Compose, sous un profil optionnel :
+
+| Banque | Profil | Service | Image GHCR |
+| :--- | :--- | :--- | :--- |
+| BNP Paribas | `sidecar-bnp` | `sidecar-bnp` | `ghcr.io/romaindujardin/mage-sidecar-bnp` |
+| Fortuneo | `sidecar-fortuneo` | `sidecar-fortuneo` | `ghcr.io/romaindujardin/mage-sidecar-fortuneo` |
+| BoursoBank | `sidecar-bourso` | `sidecar-bourso` | `ghcr.io/romaindujardin/mage-sidecar-bourso` |
+
+Les images embarquent les CLI épinglés (`bnp-cli v0.2.0`, `fortuneo-cli v0.2.0`,
+fork `bourso-api` 0.5.3 au commit `80c3dfc7`) et une API HTTP privée (port 8080
+interne) protégée par une clé API distincte par sidecar. Aucun port n'est publié
+sur l'hôte : l'application est la seule autre participante du réseau Docker dédié
+à la banque (`sidecar_bnp`, `sidecar_fortuneo`, `sidecar_bourso`). Les sidecars ne
+partagent pas `mage_proxy` et ne peuvent pas se joindre entre eux. Leur accès
+sortant HTTPS reste nécessaire pour joindre les sites bancaires.
+
+Générez une clé différente par banque (32 caractères minimum) :
+
+```bash
+openssl rand -hex 24   # BNP_SIDECAR_API_KEY
+openssl rand -hex 24   # FORTUNEO_SIDECAR_API_KEY
+openssl rand -hex 24   # BOURSO_SIDECAR_API_KEY
+```
+
+Dans `.env.production`, renseignez la clé et l'URL interne du sidecar pour chaque
+banque à activer :
+
+```bash
+BNP_SIDECAR_URL=http://sidecar-bnp:8080
+BNP_SIDECAR_API_KEY=une-cle-distincte-pour-bnp
+FORTUNEO_SIDECAR_URL=http://sidecar-fortuneo:8080
+FORTUNEO_SIDECAR_API_KEY=une-cle-distincte-pour-fortuneo
+BOURSO_SIDECAR_URL=http://sidecar-bourso:8080
+BOURSO_SIDECAR_API_KEY=une-cle-distincte-pour-bourso
+```
+
+Démarrez ensuite l'application avec les profils des banques voulues (en local
+avec build, ou en production avec les images GHCR) :
+
+```bash
+docker compose --env-file .env.production --profile tls \
+  --profile sidecar-bnp --profile sidecar-fortuneo up -d --build
+
+# Production (images publiées ; surchargez MAGE_SIDECAR_*_IMAGE avec un digest
+# ghcr.io/...@sha256:... pour épingler une version précise)
+docker compose --env-file .env.production --env-file .env.caddy \
+  -f docker-compose.prod.yml --profile tls --profile sidecar-bourso up -d
+```
+
+Si `*_SIDECAR_URL` est vide ou absente pour une banque, l'application conserve le
+mode CLI local pour cette banque. Si l'URL est définie sans clé API, la requête
+échoue explicitement (`*_SIDECAR_CONFIG`). Le sidecar refuse de démarrer si
+`SIDECAR_API_KEY` fait moins de 32 caractères. Une URL définie mais un sidecar
+arrêté produit une erreur `*_SIDECAR_UNAVAILABLE` ; l'application ne bascule pas
+silencieusement vers le CLI local. Vérifiez la santé et les journaux :
+
+```bash
+docker compose --env-file .env.production ps
+docker compose --env-file .env.production logs -f sidecar-bnp
+```
+
+Chaque sidecar tourne en lecture seule, sans privilèges (`cap_drop: ALL`,
+`no-new-privileges`), avec `/tmp` en `tmpfs` et des limites CPU/mémoire/PID. Les
+identifiants ne sont jamais journalisés ni persistés : seuls les fichiers de
+validation éphémères (0600) et le répertoire privé de la tâche sont utilisés,
+puis supprimés. Le `.dockerignore` racine n'affecte pas les images sidecars, qui
+utilisent le contexte `./deploy`.
+
+### CLI locaux sur l'hôte (mode historique)
+
+Pour utiliser les CLI installés directement sur la machine (hors Docker) :
 
 ```bash
 # BNP Paribas
 pipx install "git+https://github.com/Romaindujardin/bnp-cli.git@v0.2.0"
-pipx inject bnp-cli curl-cffi
+pipx inject bnp-sidecar curl-cffi
 
 # Fortuneo
 pipx install "git+https://github.com/Romaindujardin/fortuneo-cli.git@v0.2.0"
 ```
 
-Puis dans `.env.production` :
+Puis dans `.env.production` (sans les variables `*_SIDECAR_URL`) :
 
 ```bash
 BOURSO_CLI_PATH=/home/mage/.local/bin/bourso-cli
@@ -210,13 +287,7 @@ Le CLI BoursoBank doit exposer la commande `summary` (fork 0.5.3 ou plus) : elle
 
 Les trois sidecars détectent aussi leur commande dans `~/.local/bin` et dans le `PATH`. Le CLI BNP ne fournit pas de positions détaillées : un PEA ou un compte-titres BNP est valorisé par son solde global. Une position Fortuneo sans ISIN ni ticker garde le prix du sidecar et ne peut pas être rafraîchie par le service de marché.
 
-La synchronisation BoursoBank est asynchrone : le serveur renvoie un `jobId`, attend la validation mobile (`mfa_required`) et expose l'annulation du job. `BOURSO_TIMEOUT_MS` doit rester supérieur au délai de validation mobile du CLI (300 000 ms par défaut). Le dashboard affiche le QR code quand le CLI le demande.
-
-Avec Docker, montez les binaires et leurs dépendances dans le conteneur, ou
-lancez l'application directement avec `npm start` sur l'hôte. Le sidecar est
-prioritaire sur Enable Banking dès qu'une connexion sidecar existe pour la
-banque. Le code secret BNP et le mot de passe Fortuneo sont demandés à chaque
-synchronisation et ne sont jamais enregistrés.
+La synchronisation BoursoBank est asynchrone : le serveur renvoie un `jobId`, attend la validation mobile (`mfa_required`) et expose l'annulation du job. `BOURSO_TIMEOUT_MS` doit rester supérieur au délai de validation mobile du CLI (300 000 ms par défaut). Le dashboard affiche le QR code quand le CLI le demande. En mode conteneurisé, les mêmes jobs, délais, validation MFA/OTP, QR code et annulation sont conservés ; l'application garde la base, le chiffrement des identifiants et la rédaction des erreurs.
 
 ## 4. Lancer
 
@@ -469,7 +540,10 @@ navigateur. Si elle indique « Installation impossible sans HTTPS approuvé »,
 le certificat n'est pas encore reconnu ou la page est ouverte en HTTP.
 
 MAGE n'enregistre aucun service worker : l'application installée n'a pas de
-cache hors ligne et a toujours besoin d'accéder au serveur.
+cache hors ligne et a toujours besoin d'accéder au serveur. Après un
+déploiement, `index.html` et le manifeste sont revalidés immédiatement
+(`Cache-Control: no-cache`), les fichiers hashés de `/assets/` restent en cache
+un an (`immutable`) et les icônes sont revalidées après une heure.
 
 Ne redirigez pas les ports `80` et `443` depuis la box : ce mode est prévu pour
 le réseau local. Si vous voulez un accès à distance sans ouvrir de port, utilisez

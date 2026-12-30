@@ -12,6 +12,10 @@ import {
 } from "../server/lib/securityHeaders.js";
 import { parseTrustProxy, resolveTrustProxy } from "../server/lib/trustProxy.js";
 import { createCorsOriginChecker } from "../server/lib/corsOrigins.js";
+import {
+  applyHttpTimeouts,
+  HTTP_TIMEOUTS,
+} from "../server/lib/httpTimeouts.js";
 
 const applyHeaders = (
   env: Record<string, string>,
@@ -128,6 +132,31 @@ describe("TRUST_PROXY ciblé", () => {
     expect(parseTrustProxy(undefined)).toBeNull();
     expect(parseTrustProxy("   ")).toBeNull();
     expect(resolveTrustProxy({ TRUST_PROXY: "  " })).toBe(false);
+  });
+});
+
+describe("Timeouts HTTP explicites", () => {
+  it("applique des délais bornés et alignés sur Caddy", () => {
+    expect(HTTP_TIMEOUTS).toEqual({
+      headersTimeoutMs: 15_000,
+      requestTimeoutMs: 30_000,
+      keepAliveTimeoutMs: 65_000,
+    });
+    expect(HTTP_TIMEOUTS.headersTimeoutMs).toBeLessThanOrEqual(
+      HTTP_TIMEOUTS.requestTimeoutMs,
+    );
+    // Caddy ferme les connexions inactives à 60 s : Node doit garder les
+    // siennes ouvertes plus longtemps pour éviter une course keep-alive.
+    expect(HTTP_TIMEOUTS.keepAliveTimeoutMs).toBeGreaterThan(60_000);
+
+    const target: Record<string, number> = {};
+    const returned = applyHttpTimeouts(target as never);
+    expect(returned).toBe(target);
+    expect(target).toEqual({
+      headersTimeout: 15_000,
+      requestTimeout: 30_000,
+      keepAliveTimeout: 65_000,
+    });
   });
 });
 

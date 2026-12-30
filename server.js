@@ -17,6 +17,8 @@ import {
   createRateLimiter,
 } from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
+import { staticCacheControl } from "./server/lib/staticCache.js";
+import { applyHttpTimeouts } from "./server/lib/httpTimeouts.js";
 import { resolveTrustProxy } from "./server/lib/trustProxy.js";
 import { resolveCorsPolicy } from "./server/lib/corsOrigins.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
@@ -1692,17 +1694,29 @@ app.use("/api", (req, res) => {
 // C'est ce qui permet d'utiliser des URLs relatives côté navigateur et
 // d'éviter les problèmes de CORS/mixed-content sur mobile.
 const indexHtmlPath = path.join(DIST_DIR, "index.html");
+const isProduction = process.env.NODE_ENV === "production";
 if (SERVE_STATIC && fs.existsSync(indexHtmlPath)) {
   app.use(
     express.static(DIST_DIR, {
       index: false,
-      maxAge: process.env.NODE_ENV === "production" ? "1h" : 0,
+      setHeaders: (res, filePath) => {
+        res.setHeader(
+          "Cache-Control",
+          staticCacheControl(path.relative(DIST_DIR, filePath), {
+            production: isProduction,
+          }),
+        );
+      },
     }),
   );
   app.use((req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     if (req.path === "/api" || req.path.startsWith("/api/")) return next();
-    return res.sendFile(indexHtmlPath);
+    res.setHeader(
+      "Cache-Control",
+      staticCacheControl("index.html", { production: isProduction }),
+    );
+    return res.sendFile(indexHtmlPath, { cacheControl: false });
   });
   console.log(`🖥️  Frontend servi depuis ${DIST_DIR}`);
 } else if (SERVE_STATIC) {
@@ -1725,7 +1739,7 @@ app.use((err, req, res, next) => {
   return res.status(500).json({ error: "Internal server error" });
 });
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   const displayHost = HOST === "0.0.0.0" ? "localhost" : HOST;
   console.log(`🚀 Server running on http://${displayHost}:${PORT}`);
   console.log(`📊 Database: SQLite initialized`);
@@ -1761,3 +1775,4 @@ app.listen(PORT, HOST, () => {
     }`,
   );
 });
+applyHttpTimeouts(server);

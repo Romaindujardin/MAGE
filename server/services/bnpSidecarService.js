@@ -31,6 +31,14 @@ import {
   runSidecarProcess,
 } from "./sidecarProcess.js";
 import {
+  createSidecarHttpJob,
+  deleteSidecarHttpJob,
+  delay,
+  getSidecarHttpJob,
+  isSidecarHttpConfigured,
+  postSidecarHttpJobInput,
+} from "./sidecarHttp.js";
+import {
   decodeHtmlEntities,
   finiteNumber,
   isEmployeeSavingsLabel,
@@ -95,6 +103,7 @@ export const resolveBnpCliPath = () => {
 };
 
 export const isBnpCliAvailable = () => {
+  if (isSidecarHttpConfigured("bnp")) return true;
   try {
     resolveBnpCliPath();
     return true;
@@ -606,6 +615,110 @@ const pruneJobs = () => {
   }
 };
 
+const sendBnpRemoteInput = (job, payload, redact = []) => {
+  const remoteJobId = job.remoteJobId;
+  if (!remoteJobId) {
+    return Promise.reject(
+      bnpError("Le sidecar BNP n'a pas encore démarré la synchronisation.", {
+        status: 409,
+        code: "JOB_NOT_RUNNING",
+      }),
+    );
+  }
+  return postSidecarHttpJobInput("bnp", remoteJobId, payload, {
+    redact,
+  }).then((response) => ({ ...response, jobId: job.id }));
+};
+
+const runBnpRemoteExport = async ({ job, customerId, password, since }) => {
+  const redact = [password, customerId];
+  const started = await createSidecarHttpJob(
+    "bnp",
+    {
+      customerId,
+      password,
+      since: since || null,
+      mfaTimeoutSeconds: BNP_MFA_TIMEOUT_SECONDS,
+      timeoutMs: BNP_TIMEOUT_MS,
+    },
+    { redact },
+  );
+  const remoteJobId = String(started?.jobId || "");
+  if (!remoteJobId) {
+    throw bnpError("Réponse invalide du sidecar BNP.", {
+      status: 502,
+      code: "BNP_SIDECAR_BAD_RESPONSE",
+    });
+  }
+  job.remoteJobId = remoteJobId;
+
+  const deadline = Date.now() + BNP_TIMEOUT_MS + 30_000;
+  let consecutiveFailures = 0;
+  for (;;) {
+    if (job.cancelled) {
+      await deleteSidecarHttpJob("bnp", remoteJobId, { redact }).catch(() => {});
+      throw bnpError("Synchronisation BNP annulée.", {
+        status: 409,
+        code: "CANCELLED",
+      });
+    }
+    if (Date.now() > deadline) {
+      await deleteSidecarHttpJob("bnp", remoteJobId, { redact }).catch(() => {});
+      throw bnpError("Le sidecar BNP n'a pas répondu à temps.", {
+        status: 504,
+        code: "BNP_SIDECAR_TIMEOUT",
+      });
+    }
+
+    let remote;
+    try {
+      remote = await getSidecarHttpJob("bnp", remoteJobId, { redact });
+      consecutiveFailures = 0;
+    } catch (error) {
+      if (job.cancelled) continue;
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= 3) {
+        await deleteSidecarHttpJob("bnp", remoteJobId, { redact }).catch(() => {});
+        throw error;
+      }
+      await delay(300);
+      continue;
+    }
+
+    job.remoteChallenge = remote?.challenge || null;
+    if (remote?.status === "success") {
+      const payload = remote.result?.payload;
+      if (!payload || typeof payload !== "object") {
+        throw bnpError(
+          "Sortie JSON invalide du sidecar BNP (export interrompu ou illisible).",
+          { status: 502, code: "BNP_INVALID_OUTPUT" },
+        );
+      }
+      return payload;
+    }
+    if (remote?.status === "error") {
+      throw bnpError(
+        redactSecrets(
+          String(remote.error || "Échec de la synchronisation BNP."),
+          redact,
+        ),
+        {
+          status: remote.code === "AUTH_FAILED" ? 401 : 502,
+          code: remote.code || "BNP_SIDECAR_ERROR",
+          details: remote.details || null,
+        },
+      );
+    }
+    if (remote?.status === "cancelled") {
+      throw bnpError("Synchronisation BNP annulée.", {
+        status: 409,
+        code: "CANCELLED",
+      });
+    }
+    await delay(300);
+  }
+};
+
 const executeBnpJob = async ({
   job,
   repository,
@@ -619,63 +732,72 @@ const executeBnpJob = async ({
   let runFinished = false;
   let secret = password;
   try {
-    const cliPath = resolveBnpCliPath();
-    const args = [
-      "export",
-      "--password-stdin",
-      "--mfa-dir",
-      job.dir,
-      "--mfa-timeout",
-      String(BNP_MFA_TIMEOUT_SECONDS),
-    ];
-    if (since) args.push("--since", since);
-
-    const home = path.join(job.dir, "home");
-    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-    const env = buildSidecarEnv({
-      extraEnv: { BNP_CUSTOMER_ID: customerId },
-      home,
-    });
-
-    const result = await runSidecarProcess({
-      command: cliPath,
-      args,
-      env,
-      input: `${secret}\n`,
-      timeoutMs: BNP_TIMEOUT_MS,
-      redact: [secret, customerId],
-      onSpawn: (child) => {
-        job.child = child;
-      },
-    });
-    secret = "";
-    job.child = null;
-
-    if (result.code !== 0) {
-      const parsed = parseSidecarError(result.stderr);
-      throw bnpError(
-        redactSecrets(
-          parsed?.message ||
-            redactSecrets(result.stderr, [customerId]).trim() ||
-            `bnp-direct exit ${result.code}`,
-          [password, customerId],
-        ),
-        {
-          status: parsed?.code === "AUTH_FAILED" ? 401 : 502,
-          code: parsed?.code || "BNP_SIDECAR_ERROR",
-          details: parsed?.details || null,
-        },
-      );
-    }
-
     let payload;
-    try {
-      payload = JSON.parse(result.stdout);
-    } catch {
-      throw bnpError(
-        "Sortie JSON invalide du sidecar BNP (export interrompu ou illisible).",
-        { status: 502, code: "BNP_INVALID_OUTPUT" },
-      );
+    if (job.transport === "http") {
+      payload = await runBnpRemoteExport({
+        job,
+        customerId,
+        password,
+        since,
+      });
+    } else {
+      const cliPath = resolveBnpCliPath();
+      const args = [
+        "export",
+        "--password-stdin",
+        "--mfa-dir",
+        job.dir,
+        "--mfa-timeout",
+        String(BNP_MFA_TIMEOUT_SECONDS),
+      ];
+      if (since) args.push("--since", since);
+
+      const home = path.join(job.dir, "home");
+      fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+      const env = buildSidecarEnv({
+        extraEnv: { BNP_CUSTOMER_ID: customerId },
+        home,
+      });
+
+      const result = await runSidecarProcess({
+        command: cliPath,
+        args,
+        env,
+        input: `${secret}\n`,
+        timeoutMs: BNP_TIMEOUT_MS,
+        redact: [secret, customerId],
+        onSpawn: (child) => {
+          job.child = child;
+        },
+      });
+      secret = "";
+      job.child = null;
+
+      if (result.code !== 0) {
+        const parsed = parseSidecarError(result.stderr);
+        throw bnpError(
+          redactSecrets(
+            parsed?.message ||
+              redactSecrets(result.stderr, [customerId]).trim() ||
+              `bnp-direct exit ${result.code}`,
+            [password, customerId],
+          ),
+          {
+            status: parsed?.code === "AUTH_FAILED" ? 401 : 502,
+            code: parsed?.code || "BNP_SIDECAR_ERROR",
+            details: parsed?.details || null,
+          },
+        );
+      }
+
+      try {
+        payload = JSON.parse(result.stdout);
+      } catch {
+        throw bnpError(
+          "Sortie JSON invalide du sidecar BNP (export interrompu ou illisible).",
+          { status: 502, code: "BNP_INVALID_OUTPUT" },
+        );
+      }
     }
 
     const summary = applyBnpExport({
@@ -707,6 +829,8 @@ const executeBnpJob = async ({
   } finally {
     secret = "";
     job.child = null;
+    job.remoteChallenge = null;
+    job.remoteJobId = null;
     job.updatedAt = nowIso();
     activeJobsByUser.delete(userId);
     removePrivateDir(job.dir);
@@ -787,15 +911,19 @@ export const startBnpSidecarSync = ({
   }
 
   const connection = ensureBnpConnection({ repository, userId, connectionId });
+  const transport = isSidecarHttpConfigured("bnp") ? "http" : "local";
   const job = {
     id: randomUUID(),
     userId,
     connectionId: connection.id,
     status: "running",
+    transport,
     createdAt: nowIso(),
     updatedAt: nowIso(),
-    dir: createPrivateTempDir("mage-bnp-mfa-"),
+    dir: transport === "http" ? null : createPrivateTempDir("mage-bnp-mfa-"),
     child: null,
+    remoteJobId: null,
+    remoteChallenge: null,
     result: null,
     error: null,
     code: null,
@@ -833,8 +961,12 @@ export const getBnpJob = (userId, jobId) => {
   const job = bnpJobs.get(String(jobId || ""));
   if (!job || job.userId !== userId) return null;
   const challenge =
-    job.status === "running" && job.dir
-      ? readMfaRequestFile(job.dir)
+    job.status === "running"
+      ? job.transport === "http"
+        ? job.remoteChallenge
+        : job.dir
+          ? readMfaRequestFile(job.dir)
+          : null
       : null;
   return {
     id: job.id,
@@ -856,13 +988,16 @@ export const submitBnpMfa = (userId, jobId, payload = {}) => {
       code: "JOB_NOT_FOUND",
     });
   }
-  if (job.status !== "running" || !job.dir) {
+  if (job.status !== "running" || (job.transport !== "http" && !job.dir)) {
     throw bnpError("La synchronisation BNP n'attend plus de validation.", {
       status: 409,
       code: "JOB_NOT_RUNNING",
     });
   }
-  const challenge = readMfaRequestFile(job.dir);
+  const challenge =
+    job.transport === "http"
+      ? job.remoteChallenge
+      : readMfaRequestFile(job.dir);
   if (!challenge) {
     throw bnpError("Aucune demande de validation BNP en attente.", {
       status: 409,
@@ -871,12 +1006,15 @@ export const submitBnpMfa = (userId, jobId, payload = {}) => {
   }
 
   if (payload.cancel) {
+    job.cancelled = true;
+    if (job.transport === "http") {
+      return sendBnpRemoteInput(job, { cancel: true });
+    }
     writeMfaResponseFile(job.dir, {
       schema: MFA_RESPONSE_SCHEMA,
       id: challenge.id,
       cancel: true,
     });
-    job.cancelled = true;
     return { accepted: true, cancelled: true, jobId: job.id };
   }
 
@@ -887,6 +1025,9 @@ export const submitBnpMfa = (userId, jobId, payload = {}) => {
         "Le code de validation BNP doit contenir 4 à 10 chiffres.",
         { status: 400, code: "INVALID_MFA_CODE" },
       );
+    }
+    if (job.transport === "http") {
+      return sendBnpRemoteInput(job, { code }, [code]);
     }
     writeMfaResponseFile(job.dir, {
       schema: MFA_RESPONSE_SCHEMA,
@@ -905,6 +1046,9 @@ export const submitBnpMfa = (userId, jobId, payload = {}) => {
         status: 400,
         code: "INVALID_MFA_ACTION",
       });
+    }
+    if (job.transport === "http") {
+      return sendBnpRemoteInput(job, { action: payload.action });
     }
     writeMfaResponseFile(job.dir, {
       schema: MFA_RESPONSE_SCHEMA,
@@ -932,6 +1076,13 @@ export const cancelBnpJob = (userId, jobId) => {
     return { cancelled: false, status: job.status };
   }
   job.cancelled = true;
+  if (job.transport === "http") {
+    const remoteJobId = job.remoteJobId;
+    if (!remoteJobId) return { cancelled: true, status: job.status };
+    return deleteSidecarHttpJob("bnp", remoteJobId, { timeoutMs: 5000 })
+      .catch(() => {})
+      .then(() => ({ cancelled: true, status: job.status }));
+  }
   try {
     const challenge = job.dir ? readMfaRequestFile(job.dir) : null;
     if (challenge) {
@@ -962,6 +1113,11 @@ export const resetBnpJobsForTests = () => {
       job.child?.kill("SIGKILL");
     } catch {
       // Ignore.
+    }
+    if (job.transport === "http" && job.remoteJobId) {
+      deleteSidecarHttpJob("bnp", job.remoteJobId, { timeoutMs: 2000 }).catch(
+        () => {},
+      );
     }
     removePrivateDir(job.dir);
   }
