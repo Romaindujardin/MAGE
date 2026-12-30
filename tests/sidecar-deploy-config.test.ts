@@ -40,6 +40,9 @@ describe("configuration de déploiement des sidecars", () => {
     }
     const app = composeSection(compose, "app");
     expect(app).toContain("- mage_proxy");
+    expect(app).toContain(
+      '- "127.0.0.1:${MAGE_HOST_PORT:-3001}:3001"',
+    );
     for (const bank of ["bnp", "fortuneo", "bourso"]) {
       expect(app).toContain(`- sidecar_${bank}`);
       expect(compose).toContain(`  sidecar_${bank}:\n    driver: bridge`);
@@ -48,6 +51,7 @@ describe("configuration de déploiement des sidecars", () => {
 
   it("publie des images GHCR surchargeables en production", () => {
     const prod = read("docker-compose.prod.yml");
+    expect(prod).toContain('- "127.0.0.1:${MAGE_HOST_PORT:-3001}:3001"');
     for (const bank of ["bnp", "fortuneo", "bourso"]) {
       const service = composeSection(prod, `sidecar-${bank}`);
       expect(service).toContain(

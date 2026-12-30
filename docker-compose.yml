@@ -64,7 +64,7 @@ services:
     ports:
       # Utile pour un reverse proxy déjà présent sur l'hôte (Nginx, Traefik…).
       # Non exposé sur Internet : uniquement loopback.
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:${MAGE_HOST_PORT:-3001}:3001"
     healthcheck:
       test:
         [

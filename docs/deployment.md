@@ -237,6 +237,10 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls --profile sidecar-bourso up -d
 ```
 
+Si le port `3001` est déjà utilisé sur l'hôte, définissez `MAGE_HOST_PORT=3002`
+dans `.env.production` : Compose publie alors l'application sur
+`127.0.0.1:3002` sans changer le port interne du conteneur.
+
 Si `*_SIDECAR_URL` est vide ou absente pour une banque, l'application conserve le
 mode CLI local pour cette banque. Si l'URL est définie sans clé API, la requête
 échoue explicitement (`*_SIDECAR_CONFIG`). Le sidecar refuse de démarrer si

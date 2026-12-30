@@ -61,7 +61,7 @@ services:
       - sidecar_fortuneo
       - sidecar_bourso
     ports:
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:${MAGE_HOST_PORT:-3001}:3001"
     healthcheck:
       test:
         [

@@ -152,6 +152,7 @@ Deux transports sont possibles par banque : si `<BANQUE>_SIDECAR_URL` est défin
 | `CADDY_CONFIG` | Caddyfile utilisé par le service Caddy : `Caddyfile` (Let's Encrypt, défaut) ou `Caddyfile.internal` (autorité de certification interne, serveur privé). |
 | `CORS_ORIGINS` | Origines frontend supplémentaires autorisées en production (les origines locales y sont refusées par défaut). |
 | `TRUST_PROXY` | `172.30.252.2` par défaut avec le Caddy intégré ; `127.0.0.1` pour un proxy sur l'hôte (Nginx, Traefik, Tailscale Serve, Funnel, Cloudflare Tunnel). |
+| `MAGE_HOST_PORT` | Port publié sur `127.0.0.1` par Compose (défaut `3001`, par exemple `3002` si un serveur local occupe déjà `3001`). |
 
 En production Docker avec Caddy :
 
