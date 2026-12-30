@@ -380,6 +380,17 @@ docker compose exec app wget -qO- http://127.0.0.1:3001/api/health
 
 Vérifiez que le port interne est 3001 et que l'application a démarré.
 
+### Le journal d'audit montre la passerelle Docker ou HSTS manque
+
+MAGE tourne dans Docker et `TRUST_PROXY` vaut `127.0.0.1` : le conteneur voit la
+connexion d'un proxy sur l'hôte arriver depuis la passerelle du réseau Docker,
+pas depuis la boucle locale. Relevez l'adresse de la passerelle (paragraphe
+« Proxy sur l'hôte : mode hôte ou mode conteneur » de
+[Déploiement](deployment.md#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur)),
+mettez-la dans `TRUST_PROXY`, puis recréez `app`. Sinon `X-Forwarded-For` et
+`X-Forwarded-Proto` sont ignorés : l'IP auditée est la passerelle et HSTS n'est
+pas émis. Sans Docker, `TRUST_PROXY=127.0.0.1` reste correct.
+
 ### Caddy ne délivre pas de certificat
 
 - Le DNS doit pointer vers le serveur.

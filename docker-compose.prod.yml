@@ -33,8 +33,9 @@ services:
       BACKUP_DIR: /app/data/backups
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
       # Seul Caddy (adresse fixe sur le réseau dédié mage_proxy) est cru pour
-      # X-Forwarded-For / X-Forwarded-Proto. Surchargez avec TRUST_PROXY si un
-      # proxy tourne sur l'hôte (127.0.0.1) ou sans Caddy.
+      # X-Forwarded-For / X-Forwarded-Proto. Avec un proxy sur l'hôte, utilisez
+      # l'IP exacte de la passerelle Docker (pas 127.0.0.1) ; sans Docker,
+      # 127.0.0.1 convient. Voir docs/deployment.md, « Proxy sur l'hôte ».
       TRUST_PROXY: "${TRUST_PROXY:-172.30.252.2}"
       REQUIRE_AUTH: "true"
     read_only: true

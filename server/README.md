@@ -21,7 +21,7 @@ Le serveur écoute par défaut sur `127.0.0.1:3001`.
 ## Ordre des middlewares
 
 1. Chargement de `.env` si `process.loadEnvFile` est disponible.
-2. `trust proxy` selon `TRUST_PROXY` (IP exacte ou liste ; `loopback` par défaut en production).
+2. `trust proxy` selon `TRUST_PROXY` (IP exacte ou liste ; `loopback` par défaut en production). Dans Docker, un proxy sur l'hôte arrive depuis la passerelle du réseau Docker : utiliser son IP exacte, pas `127.0.0.1` (voir [Déploiement](../docs/deployment.md#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur)).
 3. En-têtes de sécurité et CSP.
 4. CORS avec origines locales et `APP_URL`.
 5. HTTP Basic si configuré.

@@ -19,7 +19,11 @@ import {
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import { staticCacheControl } from "./server/lib/staticCache.js";
 import { applyHttpTimeouts } from "./server/lib/httpTimeouts.js";
-import { resolveTrustProxy } from "./server/lib/trustProxy.js";
+import {
+  isInContainer,
+  isLoopbackOnlyTrustProxy,
+  resolveTrustProxy,
+} from "./server/lib/trustProxy.js";
 import { resolveCorsPolicy } from "./server/lib/corsOrigins.js";
 import { isBasicAuthExempt } from "./server/lib/basicAuth.js";
 import {
@@ -75,9 +79,22 @@ const DIST_DIR = path.resolve(process.cwd(), "dist");
 // Derrière Caddy/Nginx/Traefik, les en-têtes X-Forwarded-* doivent être pris
 // en compte uniquement depuis le proxy de confiance. En Docker Compose,
 // TRUST_PROXY vaut l'adresse exacte de Caddy sur le réseau dédié ; un proxy
-// sur l'hôte utilise 127.0.0.1 (ou loopback). trust proxy = 1 reste accepté
-// pour compatibilité mais ne doit pas être utilisé sur un réseau partagé.
+// sur l'hôte utilise 127.0.0.1 (ou loopback) lorsque MAGE tourne sans Docker,
+// et l'adresse exacte de la passerelle du réseau Docker (pas 127.0.0.1) dans
+// un conteneur. trust proxy = 1 reste accepté pour compatibilité mais ne doit
+// pas être utilisé sur un réseau partagé.
 const trustProxy = resolveTrustProxy(process.env);
+if (
+  process.env.NODE_ENV === "production" &&
+  isInContainer() &&
+  isLoopbackOnlyTrustProxy(trustProxy)
+) {
+  console.warn(
+    "⚠️  TRUST_PROXY fait confiance à la boucle locale alors que MAGE tourne dans un conteneur. " +
+      "Un proxy sur l'hôte arrive depuis la passerelle du réseau Docker, pas depuis 127.0.0.1. " +
+      "Définissez TRUST_PROXY avec l'adresse exacte de la passerelle (voir docs/deployment.md, « Proxy sur l'hôte »).",
+  );
+}
 if (trustProxy) {
   app.set("trust proxy", trustProxy);
 }

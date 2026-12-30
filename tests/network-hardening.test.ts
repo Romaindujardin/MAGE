@@ -10,7 +10,12 @@ import {
   createSecurityHeaders,
   isHstsEnabled,
 } from "../server/lib/securityHeaders.js";
-import { parseTrustProxy, resolveTrustProxy } from "../server/lib/trustProxy.js";
+import {
+  isInContainer,
+  isLoopbackOnlyTrustProxy,
+  parseTrustProxy,
+  resolveTrustProxy,
+} from "../server/lib/trustProxy.js";
 import { createCorsOriginChecker } from "../server/lib/corsOrigins.js";
 import {
   applyHttpTimeouts,
@@ -132,6 +137,33 @@ describe("TRUST_PROXY ciblé", () => {
     expect(parseTrustProxy(undefined)).toBeNull();
     expect(parseTrustProxy("   ")).toBeNull();
     expect(resolveTrustProxy({ TRUST_PROXY: "  " })).toBe(false);
+  });
+
+  it("détecte une confiance limitée à la boucle locale dans un conteneur Docker", () => {
+    for (const value of [
+      "loopback",
+      "127.0.0.1",
+      "::1",
+      "127.0.0.1, ::1",
+      " loopback , 127.0.0.1 ",
+    ]) {
+      expect(isLoopbackOnlyTrustProxy(value), value).toBe(true);
+    }
+    for (const value of [
+      "172.30.252.4",
+      "172.30.252.2",
+      "127.0.0.1, 172.30.252.4",
+      "loopback, 10.0.0.2",
+      1,
+      false,
+      null,
+      "",
+    ]) {
+      expect(isLoopbackOnlyTrustProxy(value), String(value)).toBe(false);
+    }
+    expect(isInContainer((path) => path === "/.dockerenv")).toBe(true);
+    expect(isInContainer((path) => path === "/run/.containerenv")).toBe(true);
+    expect(isInContainer(() => false)).toBe(false);
   });
 });
 

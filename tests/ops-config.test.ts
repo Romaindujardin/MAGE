@@ -644,6 +644,78 @@ describe("sauvegarde planifiée et documentation P2", () => {
   });
 });
 
+describe("documentation TRUST_PROXY hôte et conteneur Docker", () => {
+  it("distingue le mode hôte du mode conteneur, donne la passerelle et la vérification", () => {
+    const deployment = read("docs/deployment.md");
+    const configuration = read("docs/configuration.md");
+    const security = read("docs/security.md");
+    const troubleshooting = read("docs/troubleshooting.md");
+    const compose = read("docker-compose.yml");
+    const composeProd = read("docker-compose.prod.yml");
+
+    for (const expected of [
+      "Proxy sur l'hôte : mode hôte ou mode conteneur",
+      "docker inspect -f",
+      "NetworkSettings.Networks",
+      "mage_proxy",
+      "se termine par `mage_proxy`",
+      "172.30.252.4",
+      "ip_range: 172.30.252.4/30",
+      "passerelle du réseau Docker",
+      "pas `127.0.0.1`",
+      "Journal d'audit",
+      "strict-transport-security",
+      "avertissement au démarrage",
+    ]) {
+      expect(deployment, `docs/deployment.md ${expected}`).toContain(expected);
+    }
+    expect(deployment).not.toContain("TRUST_PROXY=172.30.252.1");
+    for (const obsolete of [
+      "TRUST_PROXY=127.0.0.1` dans `.env.production` : Funnel joint",
+      "TRUST_PROXY=127.0.0.1` (le tunnel joint",
+      "TRUST_PROXY=127.0.0.1` (seul le proxy local",
+      "et `TRUST_PROXY=127.0.0.1` indique que seul le",
+    ]) {
+      expect(deployment, `docs/deployment.md ne doit plus contenir ${obsolete}`)
+        .not.toContain(obsolete);
+    }
+
+    for (const expected of [
+      "Proxy sur l'hôte, avec ou sans Docker",
+      "docker inspect -f",
+      "se termine par `mage_proxy`",
+      "172.30.252.4",
+      "passerelle du réseau Docker",
+      "pas `127.0.0.1`",
+      "Journal d'audit",
+      "strict-transport-security",
+    ]) {
+      expect(configuration, `docs/configuration.md ${expected}`).toContain(
+        expected,
+      );
+    }
+    expect(configuration).not.toContain("TRUST_PROXY=172.30.252.1");
+    expect(configuration).not.toContain(
+      "`TRUST_PROXY=127.0.0.1`\ndans `.env.production`",
+    );
+    expect(security).toContain("passerelle du réseau Docker");
+    expect(security).not.toContain("(ou `127.0.0.1` s'il tourne sur l'hôte)");
+    expect(troubleshooting).toContain("passerelle du réseau Docker");
+
+    for (const [name, composeFile] of [
+      ["docker-compose.yml", compose],
+      ["docker-compose.prod.yml", composeProd],
+    ]) {
+      expect(composeFile, `${name} commentaire TRUST_PROXY`).toContain(
+        "passerelle Docker",
+      );
+      expect(composeFile, `${name} commentaire obsolète`).not.toContain(
+        "proxy tourne sur l'hôte (127.0.0.1)",
+      );
+    }
+  });
+});
+
 describe("durcissement HTTP et documentation P3", () => {
   it("applique les timeouts Node et la politique de cache statique dans server.js", () => {
     const server = read("server.js");

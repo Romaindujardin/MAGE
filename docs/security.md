@@ -217,7 +217,7 @@ Les événements sensibles (connexion, échec de connexion, 2FA, Remember Me, cr
 | API marché | 120 par minute |
 | Rapport CSP | 120 par minute |
 
-Les compteurs sont en mémoire. Un redémarrage les réinitialise. Derrière un proxy, `TRUST_PROXY` doit contenir l'adresse IP exacte du proxy (ou `127.0.0.1` s'il tourne sur l'hôte) pour utiliser l'adresse réelle du client ; éviter `1` sur un réseau partagé. La limitation Caddy s'applique au profil `tls`, à l'edge, avant le proxy inverse ; l'image officielle ne contenant pas le module, elle est construite depuis `deploy/caddy.Dockerfile` et publiée sous `ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit`. Les routes publiques hors connexion (santé, OAuth2/MCP/OIDC) restent bornées par ces limiteurs et par leurs propres contrôles.
+Les compteurs sont en mémoire. Un redémarrage les réinitialise. Derrière un proxy, `TRUST_PROXY` doit contenir l'adresse IP exacte du pair qui joint MAGE : `127.0.0.1` (ou `loopback`) pour un proxy sur l'hôte lorsque MAGE tourne sans Docker, ou l'adresse exacte de la passerelle du réseau Docker (pas `127.0.0.1`) lorsque MAGE tourne dans un conteneur ; voir [Proxy sur l'hôte](deployment.md#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur). Éviter `1` sur un réseau partagé. La limitation Caddy s'applique au profil `tls`, à l'edge, avant le proxy inverse ; l'image officielle ne contenant pas le module, elle est construite depuis `deploy/caddy.Dockerfile` et publiée sous `ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit`. Les routes publiques hors connexion (santé, OAuth2/MCP/OIDC) restent bornées par ces limiteurs et par leurs propres contrôles.
 
 ### Taille des requêtes
 

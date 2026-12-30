@@ -39,7 +39,7 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `HOST` | `127.0.0.1` | Interface d'écoute. Utiliser `0.0.0.0` uniquement dans Docker ou derrière un proxy. |
 | `APP_URL` | `https://localhost:5173` | Origine publique de l'application. Sert aux callbacks OAuth, aux redirections et au CORS/CSRF. En production, définissez-la explicitement : les origines locales ne sont pas autorisées. |
 | `SERVE_STATIC` | `true` si `NODE_ENV=production` | Sert le build Vite depuis `dist/`. |
-| `TRUST_PROXY` | `loopback` en production | Proxy(s) de confiance pour `X-Forwarded-*` : IP ou sous-réseau exact (recommandé), liste séparée par des virgules, `loopback`, nombre de sauts (`1`, à éviter sur un réseau partagé) ou `false`. En Docker Compose : `172.30.252.2` par défaut (Caddy sur le réseau dédié). |
+| `TRUST_PROXY` | `loopback` en production (mode hôte) | Proxy(s) de confiance pour `X-Forwarded-*` : IP ou sous-réseau exact (recommandé), liste séparée par des virgules, `loopback`, nombre de sauts (`1`, à éviter sur un réseau partagé) ou `false`. En Docker Compose avec Caddy : `172.30.252.2` par défaut (réseau dédié). En Docker avec un proxy sur l'hôte : IP exacte de la passerelle du réseau Docker, jamais `127.0.0.1` (voir Réseau et reverse proxy). |
 | `CORS_ORIGINS` | vide | Origines supplémentaires autorisées (CORS et CSRF), séparées par des virgules. Les origines `localhost`/`127.0.0.1` ne sont autorisées qu'hors production. |
 | `CSP_MODE` | `enforce` en production, `report-only` sinon | `enforce` bloque les violations CSP ; `report-only` les signale seulement sur `/api/csp-report`. |
 | `HSTS_ENABLED` | `false` | Émet `Strict-Transport-Security` uniquement sur les requêtes HTTPS. Réservé aux certificats publiquement approuvés ; le Caddyfile public l'émet déjà. Jamais avec la CA interne. |
@@ -151,7 +151,7 @@ Deux transports sont possibles par banque : si `<BANQUE>_SIDECAR_URL` est défin
 | `APP_DOMAIN` | Domaine public utilisé par le Caddyfile, sans `https://`. En mode serveur privé, IP LAN ou nom DNS privé résolu par les appareils. |
 | `CADDY_CONFIG` | Caddyfile utilisé par le service Caddy : `Caddyfile` (Let's Encrypt, défaut) ou `Caddyfile.internal` (autorité de certification interne, serveur privé). |
 | `CORS_ORIGINS` | Origines frontend supplémentaires autorisées en production (les origines locales y sont refusées par défaut). |
-| `TRUST_PROXY` | `172.30.252.2` par défaut avec le Caddy intégré ; `127.0.0.1` pour un proxy sur l'hôte (Nginx, Traefik, Tailscale Serve, Funnel, Cloudflare Tunnel). |
+| `TRUST_PROXY` | `172.30.252.2` par défaut avec le Caddy intégré. Sans Docker, `127.0.0.1` (ou `loopback`) pour un proxy sur l'hôte (Nginx, Traefik, Tailscale Serve, Funnel, Cloudflare Tunnel). Dans Docker avec un proxy sur l'hôte : IP exacte de la passerelle du réseau Docker, jamais `127.0.0.1` ; voir ci-dessous. |
 | `MAGE_HOST_PORT` | Port publié sur `127.0.0.1` par Compose (défaut `3001`, par exemple `3002` si un serveur local occupe déjà `3001`). |
 
 En production Docker avec Caddy :
@@ -167,11 +167,47 @@ sur un réseau Docker dédié `mage_proxy` (sous-réseau `172.30.252.0/29`). Cad
 y reçoit l'adresse fixe `172.30.252.2` et l'application ne fait confiance qu'à
 cette adresse pour `X-Forwarded-For`/`X-Forwarded-Proto` (`TRUST_PROXY`). Un
 processus local ou un autre conteneur qui contacte `127.0.0.1:3001` ne peut donc
-pas usurper l'IP client. Pour un proxy sur l'hôte, démarrez l'application avec
-`docker compose --env-file .env.production up -d app` et `TRUST_PROXY=127.0.0.1`
-dans `.env.production`. Le fichier `.env.production` n'alimente l'interpolation
-Compose que si vous passez `--env-file .env.production` (ou copiez la valeur
-dans `.env` à la racine) ; sinon l'adresse par défaut de Caddy s'applique.
+pas usurper l'IP client.
+
+**Proxy sur l'hôte, avec ou sans Docker :**
+
+- **MAGE lancé sans Docker** (`npm run start:prod`) : il écoute sur
+  `127.0.0.1:3001` sur la machine hôte ; Tailscale Serve, Funnel, Cloudflare
+  Tunnel, Nginx ou Traefik arrive depuis la boucle locale.
+  `TRUST_PROXY=127.0.0.1` (ou `loopback`, défaut en production) est correct.
+- **MAGE lancé dans Docker Compose** : le port `127.0.0.1:${MAGE_HOST_PORT:-3001}`
+  est publié sur l'hôte, mais le conteneur voit la connexion arriver avec
+  l'adresse de la **passerelle du réseau Docker** (`172.30.252.4` pour
+  `mage_proxy`, à cause de l'`ip_range: 172.30.252.4/30`), jamais `127.0.0.1`.
+  Mettez `TRUST_PROXY` à cette adresse exacte, pas `127.0.0.1`. Sinon
+  `X-Forwarded-*` est ignoré : l'IP cliente est la passerelle, `req.secure`
+  reste faux et HSTS n'est pas émis.
+
+Pour obtenir l'adresse exacte, avec l'application démarrée :
+
+```bash
+docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}' "$(docker compose ps -q app)"
+
+# Avec l'image préconstruite, ajoutez le fichier Compose :
+docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}' "$(docker compose -f docker-compose.prod.yml ps -q app)"
+```
+
+Lisez la ligne dont le nom se termine par `mage_proxy` (par exemple
+`mage_mage_proxy`) : sa deuxième colonne est l'adresse à utiliser (normalement
+`172.30.252.4`). Reportez-la dans `.env.production`
+(`TRUST_PROXY=172.30.252.4`, à remplacer par la valeur affichée), puis recréez
+`app` avec votre commande `docker compose ... up -d app` (adaptez `-f` et les
+`--env-file` à votre commande). Le fichier
+`.env.production` n'alimente l'interpolation Compose que si vous passez
+`--env-file .env.production` (ou copiez la valeur dans `.env` à la racine) ;
+sinon l'adresse par défaut de Caddy s'applique.
+
+Vérifiez avec `docker compose exec app printenv TRUST_PROXY`, puis dans
+`Paramètres > Journal d'audit` (l'IP doit être celle de l'appareil, pas la
+passerelle). Avec `HSTS_ENABLED=true` et un certificat public,
+`curl -sI https://votre-adresse/ | grep -i strict-transport-security` doit
+renvoyer l'en-tête. Voir le détail dans
+[Proxy sur l'hôte](deployment.md#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur).
 
 Le Caddyfile public ajoute HSTS ; le Caddyfile interne (CA interne) retire tout
 en-tête HSTS, y compris celui qu'Express pourrait émettre si `HSTS_ENABLED=true`

@@ -553,6 +553,68 @@ Ne redirigez pas les ports `80` et `443` depuis la box : ce mode est prévu pour
 le réseau local. Si vous voulez un accès à distance sans ouvrir de port, utilisez
 Tailscale Serve ci-dessous.
 
+## Proxy sur l'hôte : mode hôte ou mode conteneur
+
+`TRUST_PROXY` indique à Express quelle adresse de pair peut fixer
+`X-Forwarded-For` et `X-Forwarded-Proto`. La bonne valeur dépend de l'endroit où
+tourne MAGE, pas seulement du proxy :
+
+| Emplacement de MAGE | Accès du proxy sur l'hôte | Valeur `TRUST_PROXY` |
+| :--- | :--- | :--- |
+| Sans Docker (`npm run start:prod`) | Tailscale Serve/Funnel, Cloudflare Tunnel, Nginx ou Traefik joint `127.0.0.1:3001` | `127.0.0.1` (ou `loopback`, défaut en production) |
+| Docker Compose avec Caddy intégré (profil `tls`) | Caddy joint `app:3001` sur `mage_proxy` | `172.30.252.2` (défaut, IP fixe de Caddy) |
+| Docker Compose avec un proxy sur l'hôte | Le proxy joint `127.0.0.1:${MAGE_HOST_PORT:-3001}` publié par Docker | IP exacte de la passerelle du réseau Docker, **pas `127.0.0.1`** |
+
+Dans un conteneur, `127.0.0.1` désigne le conteneur lui-même, jamais la machine
+hôte. La connexion d'un proxy sur l'hôte arrive donc avec l'adresse de la
+passerelle du réseau Docker : avec le Compose fourni, `172.30.252.4` pour
+`mage_proxy` (`172.30.252.0/29`, `ip_range: 172.30.252.4/30`) : Docker prend la
+passerelle dans cette plage d'allocation, pas `172.30.252.1`. Si
+`TRUST_PROXY=127.0.0.1` est utilisé dans le
+conteneur, `X-Forwarded-For` et `X-Forwarded-Proto` sont ignorés : le journal
+d'audit et les limiteurs voient la passerelle, `req.secure` reste faux et HSTS
+n'est pas émis. En production dans un conteneur, MAGE journalise aussi un
+avertissement au démarrage lorsque `TRUST_PROXY` ne contient que des valeurs de
+boucle locale.
+
+Pour obtenir l'adresse exacte vue par le conteneur, avec l'application démarrée :
+
+```bash
+docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}' "$(docker compose ps -q app)"
+
+# Avec l'image préconstruite, ajoutez le fichier Compose :
+docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}' "$(docker compose -f docker-compose.prod.yml ps -q app)"
+```
+
+Lisez la ligne dont le nom se termine par `mage_proxy` (par exemple
+`mage_mage_proxy`) : sa deuxième colonne est l'adresse à utiliser (normalement
+`172.30.252.4`). Reportez la valeur affichée dans `.env.production` :
+
+```bash
+TRUST_PROXY=172.30.252.4   # remplacez par l'adresse affichée
+```
+
+Recréez le conteneur `app` avec la même commande `docker compose ... up -d app`
+que votre déploiement (adaptez `-f` et les `--env-file` à votre commande).
+`TRUST_PROXY` doit être transmis à Compose par `--env-file .env.production` (ou
+recopié dans `.env`) pour remplacer le défaut `172.30.252.2`. Vérifiez ensuite :
+
+```bash
+docker compose exec app printenv TRUST_PROXY
+```
+
+La valeur affichée doit être la passerelle, pas `127.0.0.1`. Après connexion,
+`Paramètres > Journal d'audit` doit montrer l'IP de votre appareil, pas
+l'adresse de la passerelle Docker. Si `HSTS_ENABLED=true` avec un certificat
+public, `curl -sI https://votre-adresse/ | grep -i strict-transport-security`
+doit renvoyer l'en-tête ; sinon la requête n'est pas vue comme HTTPS
+(`X-Forwarded-Proto` ignoré).
+
+Avec Tailscale Serve ou Funnel, le plus simple est de lancer MAGE **sans Docker**
+sur la machine qui héberge Tailscale : `TRUST_PROXY=127.0.0.1` est alors correct.
+En Docker, utilisez la passerelle comme ci-dessus, ou le Caddy intégré si le
+serveur est sur le LAN ou un VPS.
+
 ## Sans domaine : Tailscale Serve (privé)
 
 Tailscale Serve publie l'application sur votre réseau Tailscale privé, sans
@@ -588,6 +650,10 @@ MagicDNS).
    `BACKUP_DIR=/app/data/backups` de `.env.production.example` : gardez les
    valeurs par défaut.
 
+   `TRUST_PROXY=127.0.0.1` est la valeur du mode hôte (sans Docker). Si MAGE
+   tourne dans Docker, mettez l'adresse exacte de la passerelle Docker (voir
+   [Proxy sur l'hôte : mode hôte ou mode conteneur](#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur)).
+
 2. Construisez l'interface, puis lancez l'application en production :
 
    ```bash
@@ -596,11 +662,13 @@ MagicDNS).
    ```
 
    Express sert l'interface (`dist/`) et l'API sur `127.0.0.1:3001`. En Docker,
-   `docker compose --env-file .env.production up -d app` suffit : le port `3001`
-   est déjà publié sur `127.0.0.1`, et `TRUST_PROXY=127.0.0.1` indique que seul le
-   proxy local (Tailscale Serve) est cru pour `X-Forwarded-*`. `npm start` ne
-   convient pas ici : Vite sert l'interface sur `https://localhost:5173`, et le
-   port `3001` n'y expose que l'API.
+   `docker compose --env-file .env.production up -d app` publie le port sur
+   `127.0.0.1:${MAGE_HOST_PORT:-3001}`, mais le proxy sur l'hôte est vu par le conteneur avec
+   l'adresse de la passerelle Docker, pas `127.0.0.1` : remplacez `TRUST_PROXY`
+   par cette adresse (voir la section précédente) ou, plus simplement, lancez
+   MAGE hors Docker avec Tailscale Serve. `npm start` ne convient pas ici : Vite
+   sert l'interface sur `https://localhost:5173`, et le port `3001` n'y expose
+   que l'API.
 
 3. Publiez le port avec Tailscale Serve, puis vérifiez :
 
@@ -647,12 +715,14 @@ fixe du type `https://machine.tailnet.ts.net`, sans ouvrir de ports.
 4. Récupérez l'URL affichée par `tailscale funnel status`.
 5. Utilisez cette URL pour `APP_URL` et l'URL de retour Enable Banking.
 
-Avec Docker, lancez l'application par
-`docker compose --env-file .env.production up -d app` et mettez
-`TRUST_PROXY=127.0.0.1` dans `.env.production` : Funnel joint le port local
-`127.0.0.1:3001` et doit être cru pour `X-Forwarded-*` (sinon `req.secure` reste
-faux et HSTS n'est jamais émis). Sans Docker, `TRUST_PROXY=127.0.0.1` convient
-aussi (`loopback` est la valeur par défaut en production).
+Sans Docker, `TRUST_PROXY=127.0.0.1` convient (`loopback` est la valeur par
+défaut en production). Avec Docker, lancez l'application par
+`docker compose --env-file .env.production up -d app` et mettez dans
+`.env.production` l'adresse exacte de la passerelle Docker, **pas
+`127.0.0.1`** : Funnel joint le port publié sur `127.0.0.1:3001`, mais le
+conteneur voit la passerelle (sinon `X-Forwarded-*` est ignoré, `req.secure`
+reste faux et HSTS n'est jamais émis). Voir
+[Proxy sur l'hôte : mode hôte ou mode conteneur](#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur).
 
 La machine doit rester allumée et connectée à Tailscale. Funnel est accessible
 depuis Internet : garder impérativement la protection Basic auth. Ajoutez
@@ -680,8 +750,11 @@ Principe :
 
 Cloudflare termine le HTTPS. Garder la protection Basic auth de l'application,
 puisque le tunnel est public. Dans `.env.production`, mettre
-`TRUST_PROXY=127.0.0.1` (le tunnel joint `127.0.0.1:3001`) et
-`HSTS_ENABLED=true` (certificat public Cloudflare).
+`HSTS_ENABLED=true` (certificat public Cloudflare) et `TRUST_PROXY` :
+
+- sans Docker, `127.0.0.1` ;
+- avec Docker, l'adresse exacte de la passerelle Docker, **pas `127.0.0.1`**
+  (voir [Proxy sur l'hôte : mode hôte ou mode conteneur](#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur)).
 
 ## Reverse proxy existant
 
@@ -692,10 +765,15 @@ docker compose --env-file .env.production up -d app
 ```
 
 Faire pointer le proxy vers `127.0.0.1:3001`. Dans `.env.production`, mettre
-`TRUST_PROXY=127.0.0.1` (seul le proxy local est cru pour les en-têtes
-`X-Forwarded-*`) et `APP_URL=https://...`. Ajoutez `HSTS_ENABLED=true` si le
-certificat du proxy est publiquement approuvé ; ne l'activez pas avec une CA
-interne. Dans ce cas, ne pas démarrer le profil `tls`.
+`APP_URL=https://...` et `TRUST_PROXY` :
+
+- sans Docker, `127.0.0.1` (seul le proxy local est cru pour `X-Forwarded-*`) ;
+- avec Docker, l'adresse exacte de la passerelle Docker, **pas `127.0.0.1`**
+  (voir [Proxy sur l'hôte : mode hôte ou mode conteneur](#proxy-sur-lhôte--mode-hôte-ou-mode-conteneur)).
+
+Ajoutez `HSTS_ENABLED=true` si le certificat du proxy est publiquement approuvé ;
+ne l'activez pas avec une CA interne. Dans ce cas, ne pas démarrer le profil
+`tls`.
 
 ## Sécurité et comptes
 
@@ -738,8 +816,9 @@ ports 80/443 ouverts, Ingress public) :
   reverse proxy authentifiant, en plus de Basic.
 - [ ] `CSP_MODE=enforce`, HSTS émis uniquement avec un certificat publiquement
   approuvé (`HSTS_ENABLED=true` ou Caddyfile public) ; jamais avec la CA interne.
-- [ ] `TRUST_PROXY` égal à l'IP exacte du proxy ou du contrôleur Ingress ; jamais
-  `1` sur un réseau partagé.
+- [ ] `TRUST_PROXY` égal à l'IP exacte du proxy, de la passerelle Docker si MAGE
+  tourne en conteneur, ou du contrôleur Ingress ; jamais `127.0.0.1` dans un
+  conteneur, jamais `1` sur un réseau partagé.
 - [ ] Aucun port applicatif `3001` publié sur Internet ; ports 80/443 filtrés en
   IPv4 et IPv6, et non redirigés en mode CA interne ; CA interne jamais exposée.
 - [ ] Limite de débit edge active (Caddy dérivé avec `rate_limit`, ou limiteur
