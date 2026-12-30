@@ -79,9 +79,18 @@ config:
   databasePath: /app/data/mage.db
   backupDir: /app/data/backups
   backupRetentionDays: 30
-  # IP, sous-réseau, « loopback » ou nombre de sauts crus pour X-Forwarded-*.
-  # true = 1 saut (Ingress) ; préférer l'IP exacte du contrôleur si connue.
-  trustProxy: true
+  # IP exacte ou CIDR des pods du contrôleur Ingress pour X-Forwarded-* :
+  # le contrôleur se connecte au pod avec son IP de pod, pas le ClusterIP
+  # du Service. Exemple ingress-nginx :
+  #   kubectl get pods -n ingress-nginx \
+  #     -l app.kubernetes.io/component=controller \
+  #     -o jsonpath='{.items[*].status.podIP}'
+  # puis reportez cette IP (ou un CIDR qui ne couvre que ces pods) ici ou
+  # avec --set config.trustProxy=<IP-ou-CIDR>.
+  # Accepte aussi une liste séparée par des virgules, "loopback", un nombre
+  # de sauts ("1" = valeur par défaut historique) ou "false".
+  # Ne laissez pas "1" sur un réseau partagé : tout pod pourrait usurper XFF.
+  trustProxy: "1"
   requireAuth: true
   cspMode: enforce
   # HSTS envoyé par l'application uniquement si true et requête HTTPS.

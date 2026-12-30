@@ -180,9 +180,11 @@ Le format est détecté automatiquement : séparateur, décimales, format de dat
 
 ```bash
 cp .env.production.example .env.production
+cp .env.caddy.example .env.caddy
+chmod 600 .env.production .env.caddy
 ```
 
-Renseignez au minimum :
+Renseignez au minimum `.env.production` :
 
 ```bash
 BASIC_AUTH_USER=admin
@@ -192,24 +194,26 @@ APP_URL=https://votre-domaine
 REQUIRE_AUTH=true
 ```
 
+Dans `.env.caddy`, définissez `APP_DOMAIN=votre-domaine` (sans `https://` ni slash final) et `CADDY_CONFIG=Caddyfile`. Pour un accès local sans domaine public avec l'autorité de certification interne, utilisez `CADDY_CONFIG=Caddyfile.internal` et une IP ou un nom DNS privé comme `APP_DOMAIN` (voir [Déploiement](deployment.md#sans-domaine-public--serveur-privé-avec-caddy-et-ca-interne)). Sans les deux `--env-file`, Compose ignorerait `.env.caddy` et Caddy prendrait les valeurs par défaut `mage.localhost` et `Caddyfile`.
+
 ### Démarrage HTTPS
 
 ```bash
 npm run db:prepare-docker
-docker compose --profile tls up -d --build
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
 ```
 
 ### Démarrage HTTP local
 
 ```bash
-docker compose up -d --build
+docker compose --env-file .env.production up -d --build
 ```
 
 L'application est alors accessible sur `http://localhost:3001`.
 
 ### Données
 
-Au démarrage, le service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 utilisé par l'application et applique les modes `0700`/`0600`. Sur un montage réseau qui refuse `chown` (CIFS/SMB), montez-le avec `uid=1000,gid=1000`, corrigez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true`.
+Au démarrage, le service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 utilisé par l'application et applique les modes `0700`/`0600`. Sur un montage réseau qui refuse `chown` (CIFS/SMB), montez-le avec `uid=1000,gid=1000`, corrigez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true`. Le service `backup` crée une sauvegarde SQLite quotidienne dans `data/backups/` (intervalle `BACKUP_INTERVAL_HOURS`, 24 h par défaut) et applique `BACKUP_RETENTION_DAYS`.
 
 Le volume Docker conserve :
 
@@ -237,7 +241,7 @@ Redémarrez ensuite le serveur. En Docker :
 
 ```bash
 git pull
-docker compose --profile tls up -d --build
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
 ```
 
 Avant toute mise à jour, créez une sauvegarde :

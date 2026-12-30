@@ -8,8 +8,10 @@
 // Le thème initial est chargé par `/theme-init.js` : aucun script inline n'est
 // nécessaire, donc `script-src` se limite à `'self'`. Les polices sont
 // auto-hébergées sous `/fonts` : aucune origine Google Fonts n'est autorisée.
-// Les appels réseau sortants (cours, RPC blockchain, taux) sont autorisés en
-// HTTPS.
+// Les appels navigateur sortants sont limités aux origines externes réellement
+// utilisées : marchés (CoinGecko, Binance), taux Frankfurter et logos bancaires
+// Enable Banking. Les RPC blockchain, OpenSea, Gemini et Enable Banking passent
+// par l'API locale (`'self'`).
 
 export const CSP_REPORT_PATH = "/api/csp-report";
 
@@ -22,8 +24,21 @@ export const CSP_DIRECTIVES = {
   "script-src": ["'self'"],
   "style-src": ["'self'", "'unsafe-inline'"],
   "font-src": ["'self'", "data:"],
-  "img-src": ["'self'", "data:", "blob:", "https:"],
-  "connect-src": ["'self'", "https:"],
+  "img-src": [
+    "'self'",
+    "data:",
+    "blob:",
+    "https://assets.coingecko.com",
+    "https://coin-images.coingecko.com",
+    "https://enablebanking.com",
+    "https://i.seadn.io",
+  ],
+  "connect-src": [
+    "'self'",
+    "https://api.coingecko.com",
+    "https://api.binance.com",
+    "https://api.frankfurter.app",
+  ],
   "report-uri": [CSP_REPORT_PATH],
   "report-to": ["csp-endpoint"],
 };

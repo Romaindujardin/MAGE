@@ -276,9 +276,9 @@ L'image applicative GHCR est épinglée par digest par défaut dans `docker-comp
 docker buildx imagetools inspect ghcr.io/romaindujardin/mage:1.0.0 --format '{{json .Manifest.Digest}}'
 ```
 
-Les images de base Node et Caddy sont épinglées par digest dans le `Dockerfile` et les fichiers Compose. Les migrations de schéma sont appliquées automatiquement au démarrage.
+L'image Node et les images de base de l'image Caddy dérivée (`deploy/caddy.Dockerfile`, module `caddy-ratelimit`) sont épinglées par digest ; l'image Caddy locale est construite depuis ce fichier, et sa variante préconstruite est publiée sur GHCR sous `ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit` (surchargez `MAGE_CADDY_IMAGE` pour épingler un digest). Cette image applique dans Caddy 600 requêtes par minute et par IP, et 120 requêtes par minute et par IP sous `/api/*`, avec réponse 429 et `Retry-After`. Le tag GHCR `2.10-ratelimit` est mis à jour par la CI ; après publication, épinglez son digest en production via `MAGE_CADDY_IMAGE=ghcr.io/romaindujardin/mage-caddy@sha256:...`. Les migrations de schéma sont appliquées automatiquement au démarrage.
 
-Au démarrage, le service one-shot `data-permissions` attribue `./data` et `./secrets` à l'UID/GID 1000 (`chown -R 1000:1000`) et applique les modes `0700` aux dossiers et `0600` aux fichiers de `secrets/` avant de lancer l'application. Aucun `sudo chown` manuel n'est nécessaire sur un système de fichiers Linux local ; sur un montage réseau qui refuse `chown` (CIFS/SMB), montez le volume avec `uid=1000,gid=1000`, appliquez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true` pour neutraliser ce service.
+Au démarrage, le service one-shot `data-permissions` attribue `./data` et `./secrets` à l'UID/GID 1000 (`chown -R 1000:1000`) et applique les modes `0700` aux dossiers et `0600` aux fichiers de `secrets/` avant de lancer l'application. Aucun `sudo chown` manuel n'est nécessaire sur un système de fichiers Linux local ; sur un montage réseau qui refuse `chown` (CIFS/SMB), montez le volume avec `uid=1000,gid=1000`, appliquez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true` pour neutraliser ce service. Le service `backup` démarre avec la pile, exécute une sauvegarde SQLite immédiatement puis toutes les `BACKUP_INTERVAL_HOURS` heures (24 h par défaut) dans `data/backups`, sans réseau, et applique `BACKUP_RETENTION_DAYS`.
 
 ### Kubernetes (Helm)
 
@@ -291,8 +291,19 @@ helm upgrade --install mage charts/mage \
   --set ingress.enabled=true \
   --set ingress.hosts[0].host=mage.tondomaine.fr \
   --set config.appUrl=https://mage.tondomaine.fr \
+  --set config.trustProxy=10.0.0.10 \
   --set config.hstsEnabled=true
 ```
+
+`config.trustProxy` vaut `"1"` par défaut (un saut, compatibilité avec l'Ingress). En production, renseignez l'IP exacte ou le CIDR stable des **pods** du contrôleur Ingress : le contrôleur se connecte au pod applicatif avec son IP de pod, jamais avec le ClusterIP de son Service. Pour ingress-nginx :
+
+```bash
+kubectl get pods -n ingress-nginx \
+  -l app.kubernetes.io/component=controller \
+  -o jsonpath='{.items[*].status.podIP}'
+```
+
+Reportez cette IP (ou un CIDR qui ne couvre que ces pods) dans `config.trustProxy`, à la place de `10.0.0.10` dans les exemples. Si les pods du contrôleur changent d'IP, utilisez un CIDR dédié à ces pods ; à défaut, conservez la NetworkPolicy stricte. Sans Ingress, adaptez la valeur au proxy qui précède le Service. Ne laissez pas `"1"` sur un réseau partagé : tout pod pourrait usurper `X-Forwarded-For`.
 
 Ou directement depuis GHCR OCI, avec la version publiée. Pour le tag `v1.0.0`, le workflow publie le chart en version `1.0.0` (sans le préfixe `v`) et l'image avec le tag `1.0.0` :
 
@@ -305,6 +316,7 @@ helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage \
   --set ingress.enabled=true \
   --set ingress.hosts[0].host=mage.tondomaine.fr \
   --set config.appUrl=https://mage.tondomaine.fr \
+  --set config.trustProxy=10.0.0.10 \
   --set config.hstsEnabled=true
 ```
 
@@ -567,7 +579,8 @@ aussi (`loopback` est la valeur par défaut en production).
 La machine doit rester allumée et connectée à Tailscale. Funnel est accessible
 depuis Internet : garder impérativement la protection Basic auth. Ajoutez
 `HSTS_ENABLED=true` dans `.env.production` (certificat public Tailscale) pour
-que l'application émette HSTS.
+que l'application émette HSTS, et validez la check-list d'exposition publique
+ci-dessous avant ouverture.
 
 ## Sans IP publique : tunnel Cloudflare nommé
 
@@ -635,6 +648,32 @@ générés en `0600`. Ne les exposez jamais et sauvegardez-les avec la base.
 Le port `3001` est publié uniquement sur `127.0.0.1` par Docker Compose. Ne pas
 le changer en `0.0.0.0:3001` : tout passage depuis Internet doit rester derrière
 Caddy, Cloudflare, Tailscale Serve ou le reverse proxy TLS.
+
+### Check-list avant exposition publique
+
+À valider avant tout accès depuis Internet (Tailscale Funnel, tunnel Cloudflare,
+ports 80/443 ouverts, Ingress public) :
+
+- [ ] `REQUIRE_AUTH=true` avec un mot de passe Basic long et unique, et 2FA TOTP
+  activée sur tous les profils ; utiliser OIDC en complément si disponible.
+- [ ] Accès protégé par Cloudflare Access, un VPN (Tailscale/WireGuard) ou un
+  reverse proxy authentifiant, en plus de Basic.
+- [ ] `CSP_MODE=enforce`, HSTS émis uniquement avec un certificat publiquement
+  approuvé (`HSTS_ENABLED=true` ou Caddyfile public) ; jamais avec la CA interne.
+- [ ] `TRUST_PROXY` égal à l'IP exacte du proxy ou du contrôleur Ingress ; jamais
+  `1` sur un réseau partagé.
+- [ ] Aucun port applicatif `3001` publié sur Internet ; ports 80/443 filtrés en
+  IPv4 et IPv6, et non redirigés en mode CA interne ; CA interne jamais exposée.
+- [ ] Limite de débit edge active (Caddy dérivé avec `rate_limit`, ou limiteur
+  Cloudflare/Ingress) ; vérifier qu'un excès renvoie 429 et `Retry-After`.
+- [ ] Journaux Caddy, Cloudflare et application activés et surveillés ; alertes
+  sur les échecs d'authentification, les 5xx, le healthcheck et les sauvegardes
+  manquantes.
+- [ ] Sauvegarde planifiée active (service Compose `backup` ou CronJob Helm),
+  copie hors site chiffrée, et test de restauration périodique documenté.
+- [ ] `AUTH_SETUP_TOKEN`, `BASIC_AUTH_PASSWORD` et les secrets de `.env*`
+  aléatoires et en mode `0600` ; images mises à jour avec leurs digests.
+- [ ] Tailscale Funnel, tunnel Cloudflare ou règle Serve inutilisés désactivés.
 
 ## Sauvegardes
 

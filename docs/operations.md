@@ -54,7 +54,7 @@ docker compose logs --tail=100 app
 docker inspect --format='{{json .State.Health}}' mage-app-1
 ```
 
-Le healthcheck appelle `/api/health` toutes les 30 secondes.
+Le healthcheck de l'application appelle `/api/health` toutes les 30 secondes. Caddy utilise son API admin (`127.0.0.1:2019/config/`).
 
 ### Signes d'alerte
 
@@ -74,7 +74,9 @@ npm run db:backup
 
 ### Planifiée
 
-Exemple de cron quotidien à 3 h :
+Avec Docker Compose, le service `backup` exécute `scripts/backup-scheduler.js` : il crée une sauvegarde au démarrage puis toutes les `BACKUP_INTERVAL_HOURS` heures (24 h par défaut) dans `data/backups/`, applique `BACKUP_RETENTION_DAYS` et réessaie après `BACKUP_RETRY_MINUTES` minutes en cas d'échec. Vérifiez les sauvegardes avec `docker compose logs backup` et surveillez l'âge du dernier fichier `mage-backup-*.db` (alerte si aucune sauvegarde récente). Le service ne démarre qu'une fois `app` saine et n'a aucun accès réseau. Le healthcheck HTTP hérité de l'image applicative est désactivé (`healthcheck.disable: true`) : le service n'expose aucun port.
+
+Sans Docker Compose, exemple de cron quotidien à 3 h :
 
 ```cron
 0 3 * * * cd /opt/mage && /usr/bin/npm run db:backup >> /var/log/mage-backup.log 2>&1

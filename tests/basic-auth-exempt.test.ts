@@ -98,6 +98,8 @@ describe("serveur derrière Basic Auth (SEC-06)", () => {
         REQUIRE_AUTH: "true",
         BASIC_AUTH_USER: BASIC_USER,
         BASIC_AUTH_PASSWORD: BASIC_PASSWORD,
+        BASIC_AUTH_MAX_FAILURES: "3",
+        BASIC_AUTH_FAILURE_WINDOW_MS: "60000",
         AUTH_SETUP_TOKEN: "test-setup-token-0123456789abcdef",
       },
       stdio: ["ignore", logFd, logFd],
@@ -250,5 +252,26 @@ describe("serveur derrière Basic Auth (SEC-06)", () => {
     });
     expect(goodBasic.status).not.toBe(401);
     assertNotBasicChallenge(goodBasic);
+  });
+
+  it("bride les échecs Basic par IP avec 429 et Retry-After", async () => {
+    const wrong = `Basic ${Buffer.from(`${BASIC_USER}:wrong-password`).toString("base64")}`;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const failed = await fetch(`${baseUrl}/api/test`, {
+        headers: { Authorization: wrong },
+      });
+      expect(failed.status).toBe(401);
+    }
+    const blocked = await fetch(`${baseUrl}/api/test`, {
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${BASIC_USER}:${BASIC_PASSWORD}`).toString("base64")}`,
+      },
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(blocked.headers.get("www-authenticate")).toBeNull();
+    // Les routes exemptées restent joignables malgré le blocage Basic.
+    const health = await fetch(`${baseUrl}/api/health`);
+    expect(health.status).toBe(200);
   });
 });

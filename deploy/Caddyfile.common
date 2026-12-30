@@ -4,6 +4,26 @@
 # Aucun secret applicatif n'est transmis à Caddy.
 (mage_common) {
 	encode zstd gzip
+	# Limitation de débit à l'edge, par IP cliente, avant le proxy inverse.
+	# L'image Caddy est construite avec github.com/mholt/caddy-ratelimit
+	# (deploy/caddy.Dockerfile) : l'image officielle ne fournit pas ce module.
+	# Deux zones cumulées : 600 requêtes/min toutes routes et 120/min sur
+	# /api/*. Au-delà, Caddy répond 429 avec Retry-After.
+	rate_limit {
+		zone global {
+			key {remote_host}
+			events 600
+			window 1m
+		}
+		zone api {
+			match {
+				path /api/*
+			}
+			key {remote_host}
+			events 120
+			window 1m
+		}
+	}
 	# app n'est joignable que sur le réseau Docker dédié mage_proxy ; Caddy y a
 	# l'adresse fixe 172.30.252.2, seule adresse crue par l'application pour
 	# X-Forwarded-For / X-Forwarded-Proto.

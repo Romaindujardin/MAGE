@@ -48,6 +48,8 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `MAGE_BACKUP_KEY` | vide | Phrase secrète de chiffrement des archives de release `.magebak`. |
 | `MAGE_BACKUP_KEY_FILE` | vide | Fichier contenant la clé de sauvegarde (alternative à `MAGE_BACKUP_KEY`). |
 | `BACKUP_RETENTION_DAYS` | `30` | Durée de conservation des sauvegardes. `0` purge toutes les sauvegardes. |
+| `BACKUP_INTERVAL_HOURS` | `24` | Intervalle du planificateur du service Compose `backup`. |
+| `BACKUP_RETRY_MINUTES` | `15` | Délai avant nouvel essai après l'échec d'une sauvegarde planifiée. |
 | `SOURCE_DATABASE_PATH` | `./mage.db` | Source de `npm run db:prepare-docker`. |
 | `DOCKER_DATABASE_PATH` | `./data/mage.db` | Destination de `npm run db:prepare-docker`. |
 
@@ -58,6 +60,8 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `AUTH_SETUP_TOKEN` | vide | Jeton de création de profil, 16 caractères minimum. S'il est absent ou trop court, un code temporaire est généré au démarrage et affiché dans les journaux (jamais par l'API). Définir un jeton fixe en production. |
 | `BASIC_AUTH_USER` | vide | Utilisateur HTTP Basic. |
 | `BASIC_AUTH_PASSWORD` | vide | Mot de passe HTTP Basic. La valeur d'exemple est refusée au démarrage. |
+| `BASIC_AUTH_MAX_FAILURES` | `10` | Nombre d'échecs d'identifiants Basic par IP avant blocage temporaire (429 et `Retry-After`). |
+| `BASIC_AUTH_FAILURE_WINDOW_MS` | `900000` (15 min) | Fenêtre de comptage des échecs Basic. |
 | `REQUIRE_AUTH` | `true` en production | Exige HTTP Basic. Peut être mis à `false` uniquement si un proxy authentifie déjà l'accès. |
 | `ADMIN_USERS` | premier profil | Liste de profils autorisés à modifier la configuration Enable Banking globale. |
 | `MAGE_SESSION_SECRET` | fichier local | Secret HMAC des cookies de session. Une valeur explicite remplace le fichier. |

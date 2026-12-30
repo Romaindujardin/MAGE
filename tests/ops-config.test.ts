@@ -41,6 +41,11 @@ describe("configuration Docker Compose", () => {
       const dataPermissions = sectionBetween(
         content,
         "\n  data-permissions:",
+        "\n  backup:",
+      );
+      const backupSection = sectionBetween(
+        content,
+        "\n  backup:",
         "\nvolumes:",
       );
 
@@ -121,6 +126,8 @@ describe("configuration Docker Compose", () => {
       expect(dataPermissions).toContain("chmod 700 /app/data /app/secrets");
       expect(dataPermissions).toContain("chmod 600");
       expect(dataPermissions).toContain('restart: "no"');
+      // One-shot sans port : healthcheck HTTP hérité de l'image désactivé.
+      expect(dataPermissions).toMatch(/healthcheck:\s*\n\s+disable: true/);
       expect(dataPermissions).toContain('network_mode: "none"');
       expect(dataPermissions).toContain("- ./data:/app/data");
       expect(dataPermissions).toContain("- ./secrets:/app/secrets");
@@ -129,10 +136,55 @@ describe("configuration Docker Compose", () => {
       expect(dataPermissions).toContain("- CHOWN");
       expect(dataPermissions).toContain("- DAC_OVERRIDE");
       expect(dataPermissions).toContain("- FOWNER");
-      // Caddy est épinglé par digest dans les deux fichiers Compose.
-      expect(caddySection).toContain(
-        "image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
+      // Sauvegarde planifiée : image applicative, sans réseau, rétention incluse.
+      expect(backupSection).toContain('network_mode: "none"');
+      expect(backupSection).toContain(
+        'command: ["node", "scripts/backup-scheduler.js"]',
       );
+      // Le HEALTHCHECK HTTP de l'image applicative ne s'applique pas à ce
+      // service sans port : il doit être désactivé explicitement.
+      expect(backupSection).toMatch(/healthcheck:\s*\n\s+disable: true/);
+      expect(backupSection).toContain("app:");
+      expect(backupSection).toContain("condition: service_healthy");
+      expect(backupSection).toContain("DATABASE_PATH: /app/data/mage.db");
+      expect(backupSection).toContain("BACKUP_DIR: /app/data/backups");
+      expect(backupSection).toContain(
+        "BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}",
+      );
+      expect(backupSection).toContain(
+        "BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}",
+      );
+      expect(backupSection).toContain(
+        "BACKUP_RETRY_MINUTES: ${BACKUP_RETRY_MINUTES:-15}",
+      );
+      expect(backupSection).toContain("- ./data:/app/data");
+      expect(backupSection).not.toContain(".env.production");
+      expect(backupSection).not.toContain("ports:");
+      for (const expected of [
+        "read_only: true",
+        "no-new-privileges:true",
+        "cap_drop:",
+        "- ALL",
+        "mem_limit:",
+        "cpus:",
+        "pids_limit:",
+        "tmpfs:",
+      ]) {
+        expect(backupSection, `${name} backup ${expected}`).toContain(expected);
+      }
+      // Caddy local : image construite avec le module rate_limit. Production :
+      // image dérivée publiée sur GHCR, sans build local.
+      if (name === "docker-compose.yml") {
+        expect(caddySection).toContain("dockerfile: deploy/caddy.Dockerfile");
+        expect(caddySection).toContain(
+          "image: ${MAGE_CADDY_IMAGE:-mage-caddy:2.10-ratelimit}",
+        );
+      } else {
+        expect(caddySection).not.toContain("build:");
+        expect(caddySection).toContain(
+          "image: ${MAGE_CADDY_IMAGE:-ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit}",
+        );
+      }
       expect(caddySection).toContain("mage_proxy:");
       expect(caddySection).toContain("ipv4_address: 172.30.252.2");
       expect(caddySection).not.toMatch(/^\s+default:\s*$/m);
@@ -157,9 +209,16 @@ describe("configuration Docker Compose", () => {
     const prodPermissions = sectionBetween(
       prodCompose,
       "\n  data-permissions:",
-      "\nvolumes:",
+      "\n  backup:",
     );
     expect(prodPermissions).toContain(prodImage);
+    const prodBackup = sectionBetween(
+      prodCompose,
+      "\n  backup:",
+      "\nvolumes:",
+    );
+    expect(prodBackup).toContain(prodImage);
+    expect(prodBackup).not.toContain("build:");
     expect(compose).toContain("build:");
     expect(compose).toContain("image: ${MAGE_IMAGE:-mage:latest}");
   });
@@ -226,6 +285,31 @@ describe("configuration Caddy et autorité interne", () => {
         /^\s*Content-Security-Policy/m,
       );
     }
+  });
+
+  it("applique un rate limit par IP global et API dans le socle commun", () => {
+    expect(common).toContain("rate_limit {");
+    expect(common).toContain("key {remote_host}");
+    expect(common).toContain("window 1m");
+    expect(common).toContain("events 600");
+    expect(common).toContain("events 120");
+    expect(common).toContain("path /api/*");
+    expect(common).toContain("reverse_proxy app:3001");
+  });
+
+  it("construit une image Caddy dédiée avec le module rate_limit épinglé", () => {
+    const dockerfile = read("deploy/caddy.Dockerfile");
+    expect(dockerfile).toContain(
+      "FROM caddy:2.10-builder-alpine@sha256:4cff3ae272ea05842adb4546e35961e4947aeea65f80fa1eb62a35b960e84971 AS builder",
+    );
+    expect(dockerfile).toContain(
+      "FROM caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
+    );
+    expect(dockerfile).toContain("xcaddy build v2.10.0");
+    expect(dockerfile).toContain("github.com/mholt/caddy-ratelimit@v0.1.0");
+    expect(dockerfile).toContain(
+      "COPY --from=builder /usr/bin/caddy /usr/bin/caddy",
+    );
   });
 
   it("garde le mode public Let's Encrypt par défaut", () => {
@@ -327,6 +411,9 @@ describe("GitHub Actions", () => {
       "docker compose -f docker-compose.yml config",
       "docker compose -f docker-compose.prod.yml config",
       "push: false",
+      "deploy/caddy.Dockerfile",
+      "http.handlers.rate_limit",
+      "caddy validate --config /etc/caddy/Caddyfile",
     ]) {
       expect(ci).toContain(expected);
     }
@@ -352,6 +439,8 @@ describe("GitHub Actions", () => {
       "linux/amd64,linux/arm64",
       "push: true",
       "cache-from: type=gha",
+      "mage-caddy",
+      "deploy/caddy.Dockerfile",
     ]) {
       expect(publish).toContain(expected);
     }
@@ -396,6 +485,7 @@ describe("chart Helm", () => {
       "path: /api/health",
       "networkPolicy:",
       "backup:",
+      'trustProxy: "1"',
     ]) {
       expect(values).toContain(expected);
     }
@@ -438,6 +528,12 @@ describe("chart Helm", () => {
       if (expected === "readOnlyRootFilesystem") continue;
       expect(deployment).toContain(expected);
     }
+    expect(deployment).toContain(
+      "value: {{ .Values.config.trustProxy | quote }}",
+    );
+    expect(deployment).not.toContain(
+      'ternary "1" "0" .Values.config.trustProxy',
+    );
 
     const helpers = read("charts/mage/templates/_helpers.tpl");
     expect(helpers).toContain('define "mage.image"');
@@ -459,5 +555,73 @@ describe("chart Helm", () => {
     const secret = read("charts/mage/templates/secret.yaml");
     expect(secret).toContain("BASIC_AUTH_PASSWORD");
     expect(secret).toContain("AUTH_SETUP_TOKEN");
+  });
+});
+
+describe("sauvegarde planifiée et documentation P2", () => {
+  it("fournit un planificateur de sauvegarde robuste pour Compose", () => {
+    const scheduler = read("scripts/backup-scheduler.js");
+    expect(scheduler).toContain('path.join(__dirname, "backup-database.js")');
+    expect(scheduler).toContain("BACKUP_INTERVAL_HOURS");
+    expect(scheduler).toContain("BACKUP_RETRY_MINUTES");
+    expect(scheduler).toContain("SIGTERM");
+    expect(scheduler).toContain("SIGINT");
+  });
+
+  it("aligne docs/installation.md sur les fichiers d'environnement Compose", () => {
+    const doc = read("docs/installation.md");
+    expect(doc).toContain("cp .env.caddy.example .env.caddy");
+    expect(doc).toContain("chmod 600 .env.production .env.caddy");
+    expect(doc).toContain(
+      "docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build",
+    );
+    expect(doc).toContain("CADDY_CONFIG=Caddyfile.internal");
+    expect(doc).not.toContain("docker compose --profile tls up -d --build");
+  });
+
+  it("documente la CSP, le rate limiting, la checklist publique et TRUST_PROXY", () => {
+    const security = read("docs/security.md");
+    for (const expected of [
+      "https://api.coingecko.com",
+      "https://api.binance.com",
+      "https://api.frankfurter.app",
+      "https://assets.coingecko.com",
+      "https://coin-images.coingecko.com",
+      "https://enablebanking.com",
+      "https://i.seadn.io",
+      "BASIC_AUTH_MAX_FAILURES",
+      "caddy-ratelimit",
+    ]) {
+      expect(security, `docs/security.md ${expected}`).toContain(expected);
+    }
+
+    const deployment = read("docs/deployment.md");
+    for (const expected of [
+      "Check-list avant exposition publique",
+      "config.trustProxy",
+      "app.kubernetes.io/component=controller",
+      "status.podIP",
+      "- [ ]",
+      "BACKUP_INTERVAL_HOURS",
+      "mage-caddy:2.10-ratelimit",
+    ]) {
+      expect(deployment, `docs/deployment.md ${expected}`).toContain(expected);
+    }
+
+    const configuration = read("docs/configuration.md");
+    for (const expected of [
+      "BASIC_AUTH_MAX_FAILURES",
+      "BASIC_AUTH_FAILURE_WINDOW_MS",
+      "BACKUP_INTERVAL_HOURS",
+      "BACKUP_RETRY_MINUTES",
+    ]) {
+      expect(configuration, `docs/configuration.md ${expected}`).toContain(
+        expected,
+      );
+    }
+
+    const operations = read("docs/operations.md");
+    expect(operations).toContain("service `backup`");
+    expect(operations).toContain("backup-scheduler.js");
   });
 });

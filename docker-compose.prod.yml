@@ -72,7 +72,9 @@ services:
     logging: *default-logging
 
   caddy:
-    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    # Image dérivée publiée par la CI avec le module rate_limit (absent de
+    # l'image officielle). Surchargez MAGE_CADDY_IMAGE pour épingler un digest.
+    image: ${MAGE_CADDY_IMAGE:-ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit}
     restart: unless-stopped
     profiles: ["tls"]
     depends_on:
@@ -148,6 +150,10 @@ services:
         for f in /app/secrets/* /app/secrets/.*; do
         if [ -f "$$f" ]; then chmod 600 "$$f"; fi; done
     command: []
+    # One-shot sans port : le HEALTHCHECK HTTP hérité de l'image applicative
+    # ne s'applique pas et le signalerait unhealthy.
+    healthcheck:
+      disable: true
     restart: "no"
     network_mode: "none"
     read_only: true
@@ -162,6 +168,43 @@ services:
     volumes:
       - ./data:/app/data
       - ./secrets:/app/secrets
+    logging: *default-logging
+
+  # Même service de sauvegarde planifiée que dans docker-compose.yml, avec
+  # l'image GHCR épinglée par digest appliquée aussi à l'application.
+  backup:
+    image: ${MAGE_IMAGE:-ghcr.io/romaindujardin/mage@sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11}
+    restart: unless-stopped
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+    environment:
+      DATABASE_PATH: /app/data/mage.db
+      BACKUP_DIR: /app/data/backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETRY_MINUTES: ${BACKUP_RETRY_MINUTES:-15}
+    command: ["node", "scripts/backup-scheduler.js"]
+    # L'image applicative embarque un HEALTHCHECK HTTP (/api/health) ; ce
+    # service n'expose aucun port et serait signalé unhealthy en boucle.
+    healthcheck:
+      disable: true
+    network_mode: "none"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: 0.25
+    pids_limit: 64
+    stop_grace_period: 30s
+    volumes:
+      - ./data:/app/data
     logging: *default-logging
 
 volumes:

@@ -168,7 +168,7 @@ Sans la clé d'origine, les secrets sont illisibles. Il faut les saisir de nouve
 | `Strict-Transport-Security` | Désactivé par défaut ; émis par le Caddyfile public sur HTTPS, ou par l'application si `HSTS_ENABLED=true` et requête HTTPS. Jamais avec la CA interne. |
 | `Origin-Agent-Cluster` | `?1` |
 
-La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème initial est chargé depuis `/theme-init.js`, sans script inline. Les polices Inter sont auto-hébergées sous `/fonts` : aucune origine Google Fonts n'est autorisée. Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps. En cas de problème urgent, `CSP_MODE=report-only` permet de revenir temporairement à la collecte.
+La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème initial est chargé depuis `/theme-init.js`, sans script inline. `style-src` conserve `'unsafe-inline'` pour les styles dynamiques. Les polices Inter sont auto-hébergées sous `/fonts` : aucune origine Google Fonts n'est autorisée. Les images distantes sont limitées à `https://assets.coingecko.com`, `https://coin-images.coingecko.com` (images de marché CoinGecko), `https://enablebanking.com` (logos bancaires) et `https://i.seadn.io` (CDN des images NFT OpenSea), en plus de `'self'`, `data:` et `blob:`. Une image NFT servie par un autre domaine est bloquée et remplacée par le placeholder local. Les logos Enable Banking dynamiques servis par un autre domaine que `enablebanking.com` sont également bloqués. Les connexions sortantes du navigateur sont limitées à `https://api.coingecko.com`, `https://api.binance.com` et `https://api.frankfurter.app` ; les RPC blockchain, OpenSea, Gemini et Enable Banking passent par l'API locale (`'self'`). Les violations sont envoyées à `/api/csp-report`, limité à 120 rapports par minute et 64 Ko par corps. En cas de problème urgent, `CSP_MODE=report-only` permet de revenir temporairement à la collecte.
 
 ### CSRF et CORS
 
@@ -189,6 +189,8 @@ Les événements sensibles (connexion, échec de connexion, 2FA, Remember Me, cr
 | :--- | :--- |
 | Connexion par profil | 12 tentatives par 5 minutes |
 | Connexion par IP | 200 tentatives par 15 minutes |
+| Échecs HTTP Basic par IP | 10 échecs par 15 minutes (`BASIC_AUTH_MAX_FAILURES`, `BASIC_AUTH_FAILURE_WINDOW_MS`), puis 429 avec `Retry-After` |
+| Requêtes Caddy par IP | 600 par minute toutes routes ; 120 par minute sous `/api/*` (image Caddy dérivée avec `caddy-ratelimit`, 429 avec `Retry-After`) |
 | Validation MFA de connexion | 12 par 5 minutes |
 | Configuration / 2FA | 15 par minute |
 | Gestion des sessions | 60 par minute |
@@ -208,7 +210,7 @@ Les événements sensibles (connexion, échec de connexion, 2FA, Remember Me, cr
 | API marché | 120 par minute |
 | Rapport CSP | 120 par minute |
 
-Les compteurs sont en mémoire. Un redémarrage les réinitialise. Derrière un proxy, `TRUST_PROXY` doit contenir l'adresse IP exacte du proxy (ou `127.0.0.1` s'il tourne sur l'hôte) pour utiliser l'adresse réelle du client ; éviter `1` sur un réseau partagé.
+Les compteurs sont en mémoire. Un redémarrage les réinitialise. Derrière un proxy, `TRUST_PROXY` doit contenir l'adresse IP exacte du proxy (ou `127.0.0.1` s'il tourne sur l'hôte) pour utiliser l'adresse réelle du client ; éviter `1` sur un réseau partagé. La limitation Caddy s'applique au profil `tls`, à l'edge, avant le proxy inverse ; l'image officielle ne contenant pas le module, elle est construite depuis `deploy/caddy.Dockerfile` et publiée sous `ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit`. Les routes publiques hors connexion (santé, OAuth2/MCP/OIDC) restent bornées par ces limiteurs et par leurs propres contrôles.
 
 ### Taille des requêtes
 

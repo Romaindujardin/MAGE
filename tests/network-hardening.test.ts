@@ -2,7 +2,7 @@
 // - HSTS désactivé par défaut, émis seulement si HSTS_ENABLED et requête HTTPS ;
 // - résolution ciblée de TRUST_PROXY (IP exacte, loopback, désactivation) ;
 // - CORS localhost limité au développement ;
-// - CSP sans origine Google Fonts.
+// - CSP sans origine Google Fonts et restreinte aux origines externes utiles.
 import "./shims";
 import { describe, expect, it } from "vitest";
 import {
@@ -75,6 +75,26 @@ describe("CSP sans Google Fonts", () => {
     expect(CSP_DIRECTIVES["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
     expect(JSON.stringify(CSP_DIRECTIVES)).not.toContain("fonts.googleapis");
     expect(JSON.stringify(CSP_DIRECTIVES)).not.toContain("fonts.gstatic");
+  });
+
+  it("restreint connect-src et img-src aux origines externes réellement utilisées", () => {
+    expect(CSP_DIRECTIVES["connect-src"]).toEqual([
+      "'self'",
+      "https://api.coingecko.com",
+      "https://api.binance.com",
+      "https://api.frankfurter.app",
+    ]);
+    expect(CSP_DIRECTIVES["img-src"]).toEqual([
+      "'self'",
+      "data:",
+      "blob:",
+      "https://assets.coingecko.com",
+      "https://coin-images.coingecko.com",
+      "https://enablebanking.com",
+      "https://i.seadn.io",
+    ]);
+    expect(CSP_DIRECTIVES["connect-src"]).not.toContain("https:");
+    expect(CSP_DIRECTIVES["img-src"]).not.toContain("https:");
   });
 });
 

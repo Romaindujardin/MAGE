@@ -247,9 +247,9 @@ docker compose --env-file .env.production --env-file .env.caddy \
   -f docker-compose.prod.yml --profile tls up -d
 ```
 
-L'image applicative GHCR est épinglée par digest par défaut (surchargez `MAGE_IMAGE` pour un tag publié, par exemple `ghcr.io/romaindujardin/mage:1.0.0`) ; les images Node et Caddy sont épinglées par digest. Un service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 et applique les modes `0700`/`0600` avant le démarrage.
+L'image applicative GHCR est épinglée par digest par défaut (surchargez `MAGE_IMAGE` pour un tag publié, par exemple `ghcr.io/romaindujardin/mage:1.0.0`) ; l'image Node et les images de base de l'image Caddy dérivée (`deploy/caddy.Dockerfile`, module `rate_limit`) sont épinglées par digest. Un service one-shot `data-permissions` attribue `data/` et `secrets/` à l'UID/GID 1000 et applique les modes `0700`/`0600` avant le démarrage. Un service `backup` sans réseau crée une sauvegarde SQLite quotidienne dans `data/backups` et applique `BACKUP_RETENTION_DAYS`.
 
-Caddy ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG`, jamais `.env.production` ni les secrets applicatifs. Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Pour un accès limité au réseau local sans domaine public, définissez `CADDY_CONFIG=Caddyfile.internal` dans `.env.caddy`, puis installez le certificat racine de la CA interne sur chaque appareil (voir [Déploiement](docs/deployment.md#sans-domaine-public--serveur-privé-avec-caddy-et-ca-interne)). Un chart Helm (`charts/mage`) est fourni pour Kubernetes ; il est publié sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`) à chaque tag de version `v*`.
+Caddy ne reçoit que `APP_DOMAIN` et `CADDY_CONFIG`, jamais `.env.production` ni les secrets applicatifs. Il applique aussi une limite de débit par IP (600 requêtes/min, 120/min sous `/api/*`). Le service applicatif tourne en lecture seule, sans privilèges, avec des limites CPU/mémoire/PID et un volume de sauvegardes `/app/data/backups`. Pour un accès limité au réseau local sans domaine public, définissez `CADDY_CONFIG=Caddyfile.internal` dans `.env.caddy`, puis installez le certificat racine de la CA interne sur chaque appareil (voir [Déploiement](docs/deployment.md#sans-domaine-public--serveur-privé-avec-caddy-et-ca-interne)). Un chart Helm (`charts/mage`) est fourni pour Kubernetes ; il est publié sur GHCR OCI (`oci://ghcr.io/romaindujardin/charts/mage`) à chaque tag de version `v*`.
 
 Le guide complet se trouve dans [Déploiement](docs/deployment.md).
 
@@ -274,7 +274,7 @@ Les variables d'environnement et les réglages sont détaillés dans [Configurat
 - Le second facteur TOTP est disponible par profil, avec codes de secours hachés ; les secrets TOTP sont chiffrés avec AES-256-GCM.
 - Le schéma SQLite est versionné par migrations (`server/db/migrations`, table `schema_migrations`, commande `npm run db:migrate`).
 - Les calculs Tricount utilisent une arithmétique décimale exacte en centimes entiers (`BigInt`) sans flottants.
-- Les sauvegardes SQLite se créent avec `npm run db:backup` dans `BACKUP_DIR` (y compris `/app/data/backups` en Docker) et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut.
+- Les sauvegardes SQLite se créent avec `npm run db:backup` dans `BACKUP_DIR` (y compris `/app/data/backups` en Docker) et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut. En Docker Compose, le service `backup` planifie cette sauvegarde toutes les 24 h par défaut.
 - Les archives de release `.magebak` sont chiffrées (AES-256-GCM + scrypt), vérifiables et restaurables avec `npm run release:create`, `release:verify` et `release:restore`.
 - La suppression d'un profil efface ses données, ses secrets et ses sauvegardes accessibles.
 

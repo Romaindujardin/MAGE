@@ -8,7 +8,7 @@
   "apiHeaders": {
     "cache-control": "no-store",
     "pragma": "no-cache",
-    "content-security-policy-report-only": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https:; report-uri /api/csp-report; report-to csp-endpoint",
+    "content-security-policy-report-only": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://assets.coingecko.com https://coin-images.coingecko.com https://enablebanking.com https://i.seadn.io; connect-src 'self' https://api.coingecko.com https://api.binance.com https://api.frankfurter.app; report-uri /api/csp-report; report-to csp-endpoint",
     "reporting-endpoints": "csp-endpoint=\"/api/csp-report\"",
     "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
     "cross-origin-opener-policy": "same-origin",

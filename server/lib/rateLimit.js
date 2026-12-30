@@ -46,3 +46,58 @@ export const createRateLimiter = ({
 };
 
 export const resetRateLimits = () => buckets.clear();
+
+// Compteur d'échecs (ex. identifiants HTTP Basic invalides) : seuls les échecs
+// sont enregistrés, et non toutes les requêtes. Une fois `max` échecs atteints
+// dans la fenêtre, `check` bloque la clé jusqu'à l'expiration de celle-ci.
+// Le stockage reste en mémoire, comme les autres limiteurs (mono-instance).
+export const createFailureLimiter = ({
+  windowMs = 15 * 60 * 1000,
+  max = 10,
+  keyPrefix = "fail",
+  keyGenerator = (req) => req.ip || req.socket?.remoteAddress || "unknown",
+} = {}) => {
+  const failures = new Map();
+
+  const prune = (now) => {
+    if (failures.size < 5000) return;
+    for (const [key, bucket] of failures) {
+      if (bucket.resetAt <= now) failures.delete(key);
+    }
+  };
+
+  const bucketKey = (req) => `${keyPrefix}:${keyGenerator(req)}`;
+
+  return {
+    max,
+    windowMs,
+    check(req) {
+      const now = Date.now();
+      prune(now);
+      const bucket = failures.get(bucketKey(req));
+      if (!bucket || bucket.resetAt <= now || bucket.count < max) {
+        return { blocked: false, retryAfter: 0 };
+      }
+      return {
+        blocked: true,
+        retryAfter: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
+      };
+    },
+    recordFailure(req) {
+      const now = Date.now();
+      prune(now);
+      const key = bucketKey(req);
+      let bucket = failures.get(key);
+      if (!bucket || bucket.resetAt <= now) {
+        bucket = { count: 0, resetAt: now + windowMs };
+        failures.set(key, bucket);
+      }
+      bucket.count += 1;
+      return bucket.count;
+    },
+    reset(req) {
+      if (req === undefined) failures.clear();
+      else failures.delete(bucketKey(req));
+    },
+  };
+};

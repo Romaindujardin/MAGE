@@ -85,18 +85,21 @@ jobs:
           test -s /tmp/mage-default.yaml
           grep -q "kind: CronJob" /tmp/mage-default.yaml
           grep -q "@sha256:" /tmp/mage-default.yaml
+          grep -q 'value: "1"' /tmp/mage-default.yaml
       - name: Rendu avec Ingress et sauvegarde planifiée
         run: |
           helm template mage charts/mage \
             --set ingress.enabled=true \
             --set ingress.hosts[0].host=mage.example.test \
             --set config.appUrl=https://mage.example.test \
+            --set config.trustProxy=10.0.0.10 \
             --set backup.enabled=true \
             --set secret.basicAuthPassword=ci-password \
             --set secret.authSetupToken=ci-setup-token-0123456789abcdef \
             > /tmp/mage-ingress.yaml
           grep -q "kind: Ingress" /tmp/mage-ingress.yaml
           grep -q "name: APP_URL" /tmp/mage-ingress.yaml
+          grep -q 'value: "10.0.0.10"' /tmp/mage-ingress.yaml
           grep -q "kind: CronJob" /tmp/mage-ingress.yaml
       - name: Refus de plusieurs répliques
         run: |
@@ -147,6 +150,24 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3001/api/health
           docker logs mage-ci
+      - name: Build image Caddy dérivée (sans push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/caddy.Dockerfile
+          push: false
+          load: true
+          tags: mage-caddy:ci
+      - name: Vérifier le module rate_limit
+        run: docker run --rm mage-caddy:ci caddy list-modules | grep -q "^http.handlers.rate_limit$"
+      - name: Valider les Caddyfiles
+        run: |
+          docker run --rm -e APP_DOMAIN=mage.example.test \
+            -v "$PWD/deploy:/etc/caddy:ro" mage-caddy:ci \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker run --rm -e APP_DOMAIN=192.168.1.20 \
+            -v "$PWD/deploy:/etc/caddy:ro" mage-caddy:ci \
+            caddy validate --config /etc/caddy/Caddyfile.internal --adapter caddyfile
 
   ci-ok:
     name: CI OK

@@ -12,7 +12,10 @@ import { createAdminAccountsRouter } from "./server/routes/adminAccounts.js";
 import { createSharingRouter } from "./server/routes/sharing.js";
 import { createBudgetHouseholdRouter } from "./server/routes/budgetHousehold.js";
 import { createBudgetBackupsRouter } from "./server/routes/budgetBackups.js";
-import { createRateLimiter } from "./server/lib/rateLimit.js";
+import {
+  createFailureLimiter,
+  createRateLimiter,
+} from "./server/lib/rateLimit.js";
 import { createSecurityHeaders } from "./server/lib/securityHeaders.js";
 import { resolveTrustProxy } from "./server/lib/trustProxy.js";
 import { resolveCorsPolicy } from "./server/lib/corsOrigins.js";
@@ -179,9 +182,32 @@ const safeEqual = (left, right) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+const positiveInteger = (value, fallback) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+};
+// Bride les échecs HTTP Basic par IP : 10 échecs par défaut sur 15 minutes,
+// puis 429 avec Retry-After jusqu'à la fin de la fenêtre. Les requêtes avec un
+// en-tête absent ne sont pas comptées (invite du navigateur), seuls les
+// identifiants fournis et invalides le sont.
+const basicAuthFailures = createFailureLimiter({
+  windowMs: positiveInteger(
+    process.env.BASIC_AUTH_FAILURE_WINDOW_MS,
+    15 * 60 * 1000,
+  ),
+  max: positiveInteger(process.env.BASIC_AUTH_MAX_FAILURES, 10),
+  keyPrefix: "basic-auth",
+});
+
 if (authEnabled) {
   app.use((req, res, next) => {
     if (isBasicAuthExempt(req)) return next();
+
+    const failureState = basicAuthFailures.check(req);
+    if (failureState.blocked) {
+      res.set("Retry-After", String(failureState.retryAfter));
+      return res.status(429).send("Trop de tentatives. Réessayez plus tard.");
+    }
 
     const header = String(req.headers.authorization || "");
     if (!header.startsWith("Basic ")) {
@@ -194,9 +220,11 @@ if (authEnabled) {
     const user = separator >= 0 ? decoded.slice(0, separator) : "";
     const password = separator >= 0 ? decoded.slice(separator + 1) : "";
     if (safeEqual(user, BASIC_AUTH_USER) && safeEqual(password, BASIC_AUTH_PASSWORD)) {
+      basicAuthFailures.reset(req);
       return next();
     }
 
+    basicAuthFailures.recordFailure(req);
     res.set("WWW-Authenticate", 'Basic realm="MAGE", charset="UTF-8"');
     return res.status(401).send("Identifiants invalides");
   });
