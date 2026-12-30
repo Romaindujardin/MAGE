@@ -980,6 +980,8 @@ def submit_job_input(job, data):
                 )
                 raise ApiError(400, error_code, invalid_message)
             payload = {"schema": schema, "id": challenge["id"], "code": code}
+            if code not in job.secrets:
+                job.secrets.append(code)
         try:
             write_private_json(job.dir, response_file, payload)
         except (OSError, ValueError):

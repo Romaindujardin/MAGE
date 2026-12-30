@@ -235,7 +235,12 @@ process.stdin.on("end", () => {
     if (!fs.existsSync(responsePath)) return setTimeout(wait, 30);
     const response = JSON.parse(fs.readFileSync(responsePath, "utf8"));
     if (response.id !== "req-e2e") return setTimeout(wait, 30);
-    if (response.code !== "123456") return fail("AUTH_FAILED", "code incorrect");
+    if (response.code !== "123456") {
+      return fail(
+        "AUTH_FAILED",
+        "Code " + response.code + " refuse pour " + process.env.BNP_CUSTOMER_ID + " (secret " + password + ")"
+      );
+    }
     process.stdout.write(JSON.stringify({
       schema: "bnp-sidecar/export/v1",
       source: "direct",
@@ -337,10 +342,11 @@ process.stdin.on("end", () => {
 });
 `;
 
-const fakeBoursoCli = (releaseMarkerPath: string) => `#!/usr/bin/env node
+const fakeBoursoCli = (releaseMarkerPath: string, pidFilePath: string) => `#!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
 const releaseMarker = ${JSON.stringify(releaseMarkerPath)};
+const pidFile = ${JSON.stringify(pidFilePath)};
 const command = process.argv[2];
 const fail = (code, message) => {
   console.error(JSON.stringify({ error: { code, message } }));
@@ -357,6 +363,7 @@ if (settings.clientId !== "12345678" || settings.password !== "mot-de-passe-bour
   fail("SETTINGS_INVALID", "identifiants absents");
 }
 if (command === "accounts") {
+  fs.writeFileSync(pidFile, String(process.pid));
   process.stderr.write("To validate your identity, please open the BoursoBank app and validate the login request.\\n");
   const deadline = Date.now() + 8000;
   const wait = () => {
@@ -577,12 +584,13 @@ describe.runIf(PYTHON_AVAILABLE)(
       async () => {
         const directory = makeTempDir();
         const releaseMarker = path.join(directory, "release-accounts");
+        const pidFile = path.join(directory, "bourso-notify.pid");
         const bridge = await startBridge(
           "bourso",
           writeCli(
             directory,
             "bourso-cli",
-            fakeBoursoCli(releaseMarker),
+            fakeBoursoCli(releaseMarker, pidFile),
           ),
         );
         setEnv({
@@ -665,6 +673,155 @@ describe.runIf(PYTHON_AVAILABLE)(
         expect(logs).not.toContain(BOURSO_CUSTOMER);
       },
       20000,
+    );
+
+    it(
+      "propage une erreur CLI BNP et rédige les secrets via le pont",
+      async () => {
+        const directory = makeTempDir();
+        const bridge = await startBridge(
+          "bnp",
+          writeCli(directory, "bnp-direct", fakeBnpCli),
+        );
+        setEnv({
+          BNP_SIDECAR_URL: bridge.baseUrl,
+          BNP_SIDECAR_API_KEY: API_KEY,
+          BNP_CLI_PATH: "/chemin/inexistant/bnp-direct",
+        });
+        const repository = createRepository();
+        const userId = "E2eBnpErrorHttp";
+        const started = startBnpSidecarSync({
+          repository,
+          userId,
+          customerId: BNP_CUSTOMER,
+          password: BNP_PASSWORD,
+          saveCustomerId: false,
+        });
+
+        await waitFor(
+          () => getBnpJob(userId, started.jobId)?.status === "mfa_required",
+          8000,
+          "challenge BNP avant erreur CLI",
+        );
+        const submitted = await submitBnpMfa(userId, started.jobId, {
+          code: "000000",
+        });
+        expect(submitted).toMatchObject({
+          accepted: true,
+          jobId: started.jobId,
+        });
+
+        await waitFor(
+          () => {
+            const status = getBnpJob(userId, started.jobId)?.status;
+            return status === "success" || status === "error";
+          },
+          8000,
+          "erreur CLI BNP via le pont",
+        );
+        const failed = getBnpJob(userId, started.jobId);
+        expect(failed?.status).toBe("error");
+        expect(failed?.code).toBe("AUTH_FAILED");
+        expect(failed?.error).toContain("***");
+        expect(failed?.error?.match(/\*\*\*/g)?.length).toBeGreaterThanOrEqual(3);
+        expect(failed?.error).not.toContain(BNP_PASSWORD);
+        expect(failed?.error).not.toContain(BNP_CUSTOMER);
+        expect(failed?.error).not.toContain("000000");
+        expect(repository.listAccounts(userId)).toHaveLength(0);
+
+        await bridge.stop();
+        const logs = bridge.logs();
+        expect(logs).not.toContain(API_KEY);
+        expect(logs).not.toContain(BNP_PASSWORD);
+        expect(logs).not.toContain(BNP_CUSTOMER);
+      },
+      15000,
+    );
+
+    it(
+      "annule une synchronisation BoursoBank en attente et arrête le CLI via le pont",
+      async () => {
+        const directory = makeTempDir();
+        const releaseMarker = path.join(directory, "jamais-libere");
+        const pidFile = path.join(directory, "bourso-cancel.pid");
+        const bridge = await startBridge(
+          "bourso",
+          writeCli(
+            directory,
+            "bourso-cli",
+            fakeBoursoCli(releaseMarker, pidFile),
+          ),
+        );
+        setEnv({
+          BOURSO_SIDECAR_URL: bridge.baseUrl,
+          BOURSO_SIDECAR_API_KEY: API_KEY,
+          BOURSO_CLI_PATH: "/chemin/inexistant/bourso-cli",
+        });
+        const repository = createRepository();
+        const userId = "E2eBoursoCancelHttp";
+        const started = startBoursoSidecarSync({
+          repository,
+          userId,
+          customerId: BOURSO_CUSTOMER,
+          password: BOURSO_PASSWORD,
+          saveCustomerId: false,
+          pages: 1,
+        });
+        activeBoursoJobId = started.jobId;
+
+        await waitFor(
+          () =>
+            getBoursoJob(userId, started.jobId)?.status === "mfa_required",
+          8000,
+          "attente BoursoBank avant annulation",
+        );
+        await waitFor(
+          () => fs.existsSync(pidFile),
+          3000,
+          "démarrage du CLI BoursoBank",
+        );
+        const cliPid = Number(fs.readFileSync(pidFile, "utf8").trim());
+        expect(Number.isInteger(cliPid) && cliPid > 0).toBe(true);
+
+        expect(cancelBoursoJob(userId, started.jobId)).toEqual({
+          accepted: true,
+          cancelled: true,
+        });
+        await waitFor(
+          () => {
+            const status = getBoursoJob(userId, started.jobId)?.status;
+            return status === "cancelled" || status === "error";
+          },
+          5000,
+          "job BoursoBank annulé",
+        );
+        const finished = getBoursoJob(userId, started.jobId);
+        activeBoursoJobId = null;
+        expect(finished?.status).toBe("cancelled");
+        expect(finished?.code).toBe("CANCELLED");
+        expect(finished?.error).toContain("annulée");
+
+        await waitFor(
+          () => {
+            try {
+              process.kill(cliPid, 0);
+              return false;
+            } catch (error) {
+              return (error as { code?: string }).code === "ESRCH";
+            }
+          },
+          5000,
+          "arrêt du CLI BoursoBank après annulation",
+        );
+        expect(repository.listAccounts(userId)).toHaveLength(0);
+
+        await bridge.stop();
+        const logs = bridge.logs();
+        expect(logs).not.toContain(API_KEY);
+        expect(logs).not.toContain(BOURSO_PASSWORD);
+        expect(logs).not.toContain(BOURSO_CUSTOMER);
+      },
+      15000,
     );
   },
 );
