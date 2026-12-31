@@ -170,8 +170,11 @@ networkPolicy:
     - 169.254.0.0/16
     - 100.64.0.0/10
 
-# Sauvegarde planifiée SQLite dans le même volume /app/data, activée par défaut.
-# Requiert persistence.enabled=true ; désactiver avec backup.enabled=false.
+# Sauvegarde SQLite dans le même volume /app/data, activée par défaut :
+# planifiée (CronJob quotidien, backup.enabled) et avant chaque mise à jour
+# Helm (hook pre-upgrade, backup.preUpgrade.enabled). Requièrent
+# persistence.enabled=true ; désactiver avec backup.enabled=false ou
+# backup.preUpgrade.enabled=false.
 backup:
   enabled: true
   schedule: "0 3 * * *"
@@ -187,6 +190,14 @@ backup:
     limits:
       cpu: 500m
       memory: 512Mi
+  # Sauvegarde automatique avant chaque mise à jour Helm (hook pre-upgrade).
+  # Requiert persistence.enabled=true. Si la sauvegarde ou son contrôle de
+  # fraîcheur échoue, Helm arrête la mise à jour avant de modifier les
+  # ressources. Désactiver avec backup.preUpgrade.enabled=false.
+  preUpgrade:
+    enabled: true
+    backoffLimit: 0
+    activeDeadlineSeconds: 600
 
 extraVolumes: []
 extraVolumeMounts: []

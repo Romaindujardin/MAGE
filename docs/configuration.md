@@ -50,6 +50,7 @@ Ne versionnez jamais `.env`, `.env.production`, `data/` ou `secrets/`.
 | `BACKUP_RETENTION_DAYS` | `30` | Durée de conservation des sauvegardes. `0` purge toutes les sauvegardes. |
 | `BACKUP_INTERVAL_HOURS` | `24` | Intervalle du planificateur du service Compose `backup`. |
 | `BACKUP_RETRY_MINUTES` | `15` | Délai avant nouvel essai après l'échec d'une sauvegarde planifiée. |
+| `BACKUP_MAX_AGE_HOURS` | `24` | Âge maximal de la dernière sauvegarde pour `npm run db:check-backup` et les sauvegardes pré-upgrade (Compose et Helm). |
 | `SOURCE_DATABASE_PATH` | `./mage.db` | Source de `npm run db:prepare-docker`. |
 | `DOCKER_DATABASE_PATH` | `./data/mage.db` | Destination de `npm run db:prepare-docker`. |
 

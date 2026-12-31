@@ -178,6 +178,9 @@ services:
 
   # Même service de sauvegarde planifiée que dans docker-compose.yml, avec
   # l'image GHCR épinglée par digest appliquée aussi à l'application.
+  # Avant une mise à jour, scripts/compose-update.sh lance d'abord une
+  # sauvegarde one-shot dans ce service (backup-database.js + contrôle de
+  # fraîcheur) puis pull et up -d ; il s'arrête si la sauvegarde échoue.
   backup:
     image: ${MAGE_IMAGE:-ghcr.io/romaindujardin/mage@sha256:7e8aa73b65b01dc721b75618b7117670c8ba388dba0be4a5e0593005bcb54f11}
     restart: unless-stopped

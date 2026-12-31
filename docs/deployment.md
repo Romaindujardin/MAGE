@@ -331,18 +331,23 @@ identique, caractère pour caractère, à `ENABLE_BANKING_REDIRECT_URI`.
 
 ## 6. Mise à jour
 
+La sauvegarde avant mise à jour est automatique avec `scripts/compose-update.sh` : le script crée une sauvegarde SQLite et vérifie sa fraîcheur dans un conteneur `backup` one-shot, puis exécute `docker compose pull` et `docker compose up -d`. Si la sauvegarde échoue, la mise à jour n'est pas lancée ; si la base est absente, la sauvegarde est ignorée. Un `docker compose up -d` direct ne lance pas de sauvegarde : utilisez ce script pour une mise à jour.
+
 ```bash
 git pull
-docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
+scripts/compose-update.sh --build --env-file .env.production --env-file .env.caddy --profile tls
 ```
+
+`--build` reconstruit les images locales sans `pull` ; `--no-pull` saute le `pull` ; les autres options sont transmises à `docker compose`.
 
 ### Image préconstruite (GHCR)
 
 Le workflow `ci.yml` teste et construit l'application ; après le succès de `ci-ok`, il appelle le workflow réutilisable `docker-publish.yml` pour publier une image multi-arch (`linux/amd64`, `linux/arm64`) sur GHCR. Pour l'utiliser sans build local :
 
 ```bash
-docker compose --env-file .env.production --env-file .env.caddy \
-  -f docker-compose.prod.yml --profile tls up -d
+git pull
+scripts/compose-update.sh -f docker-compose.prod.yml \
+  --env-file .env.production --env-file .env.caddy --profile tls
 ```
 
 L'image applicative GHCR est épinglée par digest par défaut dans `docker-compose.prod.yml` (digest de la dernière image publiée). Pour déployer une version précise, surchargez `MAGE_IMAGE=ghcr.io/romaindujardin/mage:1.0.0` (pour un tag Git `v1.0.0`, l'image est publiée sous `1.0.0`, sans le préfixe `v`) ; ne déployez pas `latest` en production. Après chaque release, mettez à jour le digest dans `docker-compose.prod.yml` et `charts/mage/values.yaml` :
@@ -353,7 +358,7 @@ docker buildx imagetools inspect ghcr.io/romaindujardin/mage:1.0.0 --format '{{j
 
 L'image Node et les images de base de l'image Caddy dérivée (`deploy/caddy.Dockerfile`, module `caddy-ratelimit`) sont épinglées par digest ; l'image Caddy locale est construite depuis ce fichier, et sa variante préconstruite est publiée sur GHCR sous `ghcr.io/romaindujardin/mage-caddy:2.10-ratelimit` (surchargez `MAGE_CADDY_IMAGE` pour épingler un digest). Cette image applique dans Caddy 600 requêtes par minute et par IP, et 120 requêtes par minute et par IP sous `/api/*`, avec réponse 429 et `Retry-After`. Le tag GHCR `2.10-ratelimit` est mis à jour par la CI ; après publication, épinglez son digest en production via `MAGE_CADDY_IMAGE=ghcr.io/romaindujardin/mage-caddy@sha256:...`. Les migrations de schéma sont appliquées automatiquement au démarrage.
 
-Au démarrage, le service one-shot `data-permissions` attribue `./data` et `./secrets` à l'UID/GID 1000 (`chown -R 1000:1000`) et applique les modes `0700` aux dossiers et `0600` aux fichiers de `secrets/` avant de lancer l'application. Aucun `sudo chown` manuel n'est nécessaire sur un système de fichiers Linux local ; sur un montage réseau qui refuse `chown` (CIFS/SMB), montez le volume avec `uid=1000,gid=1000`, appliquez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true` pour neutraliser ce service. Le service `backup` démarre avec la pile, exécute une sauvegarde SQLite immédiatement puis toutes les `BACKUP_INTERVAL_HOURS` heures (24 h par défaut) dans `data/backups`, sans réseau, et applique `BACKUP_RETENTION_DAYS`.
+Au démarrage, le service one-shot `data-permissions` attribue `./data` et `./secrets` à l'UID/GID 1000 (`chown -R 1000:1000`) et applique les modes `0700` aux dossiers et `0600` aux fichiers de `secrets/` avant de lancer l'application. Aucun `sudo chown` manuel n'est nécessaire sur un système de fichiers Linux local ; sur un montage réseau qui refuse `chown` (CIFS/SMB), montez le volume avec `uid=1000,gid=1000`, appliquez les permissions côté serveur et définissez `SKIP_DATA_PERMISSIONS=true` pour neutraliser ce service. Le service `backup` démarre avec la pile, exécute une sauvegarde SQLite immédiatement puis toutes les `BACKUP_INTERVAL_HOURS` heures (24 h par défaut) dans `data/backups`, sans réseau, et applique `BACKUP_RETENTION_DAYS`. Le script `scripts/compose-update.sh` réutilise ce service pour créer la sauvegarde avant mise à jour ; il fonctionne avec l'image encore en service avant reconstruction ou `pull`.
 
 ### Kubernetes (Helm)
 
@@ -379,6 +384,8 @@ kubectl get pods -n ingress-nginx \
 ```
 
 Reportez cette IP (ou un CIDR qui ne couvre que ces pods) dans `config.trustProxy`, à la place de `10.0.0.10` dans les exemples. Si les pods du contrôleur changent d'IP, utilisez un CIDR dédié à ces pods ; à défaut, conservez la NetworkPolicy stricte. Sans Ingress, laissez `config.trustProxy` vide ; pour un proxy qui précède le Service, indiquez son IP ou son CIDR exact.
+
+Avant chaque `helm upgrade`, un hook `pre-upgrade` (`Job <release>-backup-pre-upgrade`, mêmes sécurité et volume que l'application) crée une sauvegarde SQLite dans `/app/data/backups` et contrôle sa fraîcheur avec un script shell autonome (fichier `mage-backup-*.db` non vide de moins d'une heure), sans dépendre d'un nouveau script embarqué dans l'image. Si la sauvegarde échoue, Helm arrête la mise à jour avant de modifier les ressources. Si la base est absente, le hook ignore la sauvegarde et la mise à jour continue. Le hook est activé par défaut (`backup.preUpgrade.enabled=true`), exige `persistence.enabled=true` et se désactive avec `--set backup.preUpgrade.enabled=false`. La première installation (`helm install`) n'exécute pas de hook `pre-upgrade` : la base n'existe pas encore.
 
 Ou directement depuis GHCR OCI, avec la version publiée. Pour le tag `v1.0.0`, le workflow publie le chart en version `1.0.0` (sans le préfixe `v`) et l'image avec le tag `1.0.0` :
 
@@ -858,6 +865,14 @@ npm run db:prune-backups -- --days 7 --dry-run
 `BACKUP_RETENTION_DAYS` permet de modifier la rétention. La purge est aussi
 exécutée après chaque sauvegarde réussie, et supprime les fichiers annexes
 `-wal`/`-shm` des sauvegardes retirées.
+
+Contrôle de fraîcheur de la dernière sauvegarde (échoue si elle est absente,
+vide ou trop ancienne) :
+
+```bash
+npm run db:check-backup
+npm run db:check-backup -- --max-age-hours 12
+```
 
 Archive de release chiffrée (AES-256-GCM + scrypt, vérifiable et restaurable) :
 

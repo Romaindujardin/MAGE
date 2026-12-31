@@ -191,6 +191,9 @@ services:
 
   # Sauvegarde SQLite planifiée (quotidienne par défaut) dans ./data/backups.
   # Utilise l'image applicative, sans réseau, avec rétention automatique.
+  # Avant une mise à jour, scripts/compose-update.sh lance d'abord une
+  # sauvegarde one-shot dans ce service (backup-database.js + contrôle de
+  # fraîcheur) puis pull et up -d ; il s'arrête si la sauvegarde échoue.
   backup:
     image: ${MAGE_IMAGE:-mage:latest}
     restart: unless-stopped

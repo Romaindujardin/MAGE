@@ -237,14 +237,14 @@ npm install
 npm run build
 ```
 
-Redémarrez ensuite le serveur. En Docker :
+Redémarrez ensuite le serveur. En Docker, la sauvegarde avant mise à jour est automatique :
 
 ```bash
 git pull
-docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
+scripts/compose-update.sh --build --env-file .env.production --env-file .env.caddy --profile tls
 ```
 
-Avant toute mise à jour, créez une sauvegarde :
+Le script sauvegarde la base, contrôle sa fraîcheur, puis récupère et relance la pile ; il s'arrête si la sauvegarde échoue. En local (hors Docker), créez une sauvegarde avant la mise à jour :
 
 ```bash
 npm run db:backup

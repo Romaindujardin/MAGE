@@ -74,7 +74,7 @@ npm run db:backup
 
 ### Planifiée
 
-Avec Docker Compose, le service `backup` exécute `scripts/backup-scheduler.js` : il crée une sauvegarde au démarrage puis toutes les `BACKUP_INTERVAL_HOURS` heures (24 h par défaut) dans `data/backups/`, applique `BACKUP_RETENTION_DAYS` et réessaie après `BACKUP_RETRY_MINUTES` minutes en cas d'échec. Vérifiez les sauvegardes avec `docker compose logs backup` et surveillez l'âge du dernier fichier `mage-backup-*.db` (alerte si aucune sauvegarde récente). Le service ne démarre qu'une fois `app` saine et n'a aucun accès réseau. Le healthcheck HTTP hérité de l'image applicative est désactivé (`healthcheck.disable: true`) : le service n'expose aucun port.
+Avec Docker Compose, le service `backup` exécute `scripts/backup-scheduler.js` : il crée une sauvegarde au démarrage puis toutes les `BACKUP_INTERVAL_HOURS` heures (24 h par défaut) dans `data/backups/`, applique `BACKUP_RETENTION_DAYS` et réessaie après `BACKUP_RETRY_MINUTES` minutes en cas d'échec. Vérifiez les sauvegardes avec `docker compose logs backup` et surveillez l'âge du dernier fichier `mage-backup-*.db` (alerte si aucune sauvegarde récente). Le service ne démarre qu'une fois `app` saine et n'a aucun accès réseau. Le healthcheck HTTP hérité de l'image applicative est désactivé (`healthcheck.disable: true`) : le service n'expose aucun port. Avant une mise à jour, `scripts/compose-update.sh` crée une sauvegarde one-shot et vérifie sa fraîcheur ; le hook Helm `pre-upgrade` fait de même en Kubernetes (voir [Mise à jour](#mise-à-jour)).
 
 Sans Docker Compose, exemple de cron quotidien à 3 h :
 
@@ -135,21 +135,32 @@ Redémarrez ensuite le serveur.
 
 ### Docker
 
+La sauvegarde avant mise à jour est automatique avec `scripts/compose-update.sh` : il exécute `scripts/backup-database.js` dans un conteneur `backup` one-shot, contrôle qu'une sauvegarde `mage-backup-*.db` non vide a moins d'une heure, puis `docker compose pull` et `docker compose up -d`. Si la sauvegarde échoue, la mise à jour n'est pas lancée ; si la base est absente (installation initiale), la sauvegarde est ignorée. Un `docker compose up -d` direct ne lance pas de sauvegarde : utilisez ce script pour une mise à jour.
+
 ```bash
-docker compose exec app node scripts/backup-database.js
-docker compose exec app node scripts/migrate-database.js
 git pull
-docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
+scripts/compose-update.sh --build --env-file .env.production --env-file .env.caddy --profile tls
 ```
 
 Avec l'image préconstruite GHCR :
 
 ```bash
-docker compose --env-file .env.production --env-file .env.caddy \
-  -f docker-compose.prod.yml --profile tls up -d
+git pull
+scripts/compose-update.sh -f docker-compose.prod.yml --env-file .env.production --env-file .env.caddy --profile tls
 ```
 
-En Kubernetes : `helm upgrade --install mage charts/mage -f values-production.yaml`. Le chart publié sur GHCR OCI s'utilise avec `helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage --version <version> -f values-production.yaml`. Les migrations de schéma sont appliquées automatiquement au démarrage de l'application.
+`--build` reconstruit les images locales sans `pull` ; `--no-pull` saute le `pull`. Les autres options sont transmises à `docker compose`. Le script exige une base existante : pour une première installation, utilisez `docker compose ... up -d`.
+
+Équivalent manuel :
+
+```bash
+docker compose run --rm --no-deps -T backup sh -c \
+  "node scripts/backup-database.js && find /app/data/backups -maxdepth 1 -type f -name 'mage-backup-*.db' -mmin -60 -size +0c | grep -q ."
+git pull
+docker compose --env-file .env.production --env-file .env.caddy --profile tls up -d --build
+```
+
+En Kubernetes : `helm upgrade --install mage charts/mage -f values-production.yaml`. Avant chaque upgrade, un hook `pre-upgrade` (`Job <release>-backup-pre-upgrade`) exécute la sauvegarde SQLite et un contrôle de fraîcheur autonome (fichier `mage-backup-*.db` non vide de moins d'une heure) ; s'ils échouent, Helm arrête la mise à jour avant de modifier les ressources. Si la base est absente, le hook ignore la sauvegarde et la mise à jour continue. Le hook est activé par défaut (`backup.preUpgrade.enabled=true`), exige `persistence.enabled=true` et se désactive avec `--set backup.preUpgrade.enabled=false` (déconseillé sans sauvegarde externe récente). La première installation (`helm install`) n'exécute pas de hook `pre-upgrade`. Le chart publié sur GHCR OCI s'utilise avec `helm upgrade --install mage oci://ghcr.io/romaindujardin/charts/mage --version <version> -f values-production.yaml`. Les migrations de schéma sont appliquées au démarrage de l'application.
 
 ### Après mise à jour
 
@@ -410,6 +421,7 @@ Adaptez la rétention aux obligations qui vous concernent. L'application n'impos
 - [ ] Permissions de `data/` et `secrets/` attribuées à l'UID/GID 1000 (`data-permissions` ou montage adapté).
 - [ ] Sauvegarde initiale créée.
 - [ ] CronJob Helm de sauvegarde actif (activé par défaut) ou sauvegarde planifiée équivalente.
+- [ ] Sauvegarde pré-upgrade opérationnelle (script Compose `scripts/compose-update.sh`, hook Helm `pre-upgrade`).
 - [ ] Restauration testée.
 - [ ] Archive `.magebak` créée, vérifiée et restaurée sur une copie.
 - [ ] `MAGE_BACKUP_KEY` conservée hors du serveur.

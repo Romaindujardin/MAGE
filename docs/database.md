@@ -219,6 +219,15 @@ npm run db:prune-backups -- --days 7 --dry-run
 
 `BACKUP_RETENTION_DAYS=0` purge toutes les sauvegardes. Utilisez cette valeur avec prudence.
 
+### Contrôle de fraîcheur
+
+```bash
+npm run db:check-backup
+npm run db:check-backup -- --max-age-hours 12
+```
+
+Le contrôle échoue si `BACKUP_DIR` ne contient aucune sauvegarde `mage-backup-*.db`, si la plus récente est vide, ou si elle dépasse `BACKUP_MAX_AGE_HOURS` (24 h par défaut ; `--max-age-hours` est prioritaire). `scripts/compose-update.sh` et le hook Helm `pre-upgrade` appliquent le même critère (fichier `mage-backup-*.db` non vide de moins d'une heure) dans leur conteneur ou Job, sans dépendre d'un script de l'image cible.
+
 ### Sauvegarde à froid
 
 Pour une copie manuelle :
@@ -305,7 +314,7 @@ Le script copie `mage.db` vers `data/mage.db` avec vérification d'intégrité. 
 docker compose exec app node scripts/backup-database.js
 ```
 
-`BACKUP_DIR=/app/data/backups` est défini par Compose : la sauvegarde est écrite dans le volume persistant `./data` (et non dans `/app/backups`, hors volume).
+`BACKUP_DIR=/app/data/backups` est défini par Compose : la sauvegarde est écrite dans le volume persistant `./data` (et non dans `/app/backups`, hors volume). Avant une mise à jour, `scripts/compose-update.sh` crée cette sauvegarde automatiquement et refuse de continuer si elle échoue.
 
 ### Restaurer dans Docker
 

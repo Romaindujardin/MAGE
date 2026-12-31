@@ -64,6 +64,9 @@ describe("workflow CI", () => {
       "config.trustProxy",
       "Refus d'un trustProxy absent ou invalide",
       "ingress.enabled=true sans config.trustProxy doit échouer",
+      "Sauvegarde pré-upgrade Helm",
+      "-mmin -60 -size +0c",
+      "backup.preUpgrade.enabled=false",
     ]) {
       expect(ci).toContain(expected);
     }

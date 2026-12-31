@@ -402,6 +402,10 @@ pas émis. Sans Docker, `TRUST_PROXY=127.0.0.1` reste correct.
 
 Le volume `./data` n'est pas monté ou `data/mage.db` est vide. Arrêtez le conteneur et vérifiez le volume avant toute manipulation.
 
+### La sauvegarde avant mise à jour échoue
+
+`scripts/compose-update.sh` s'arrête avant `pull`/`up` et `helm upgrade` échoue sur le hook `pre-upgrade` quand la sauvegarde SQLite ou son contrôle de fraîcheur échoue. Vérifiez que la base existe (`data/mage.db` en Compose, `config.databasePath` dans le PVC en Helm), que le volume est inscriptible et que le disque n'est pas plein. Consultez `docker compose run --rm --no-deps -T backup node scripts/backup-database.js` ou `kubectl logs job/<release>-backup-pre-upgrade`. Le hook Helm se désactive avec `--set backup.preUpgrade.enabled=false`, uniquement si une sauvegarde récente existe ailleurs.
+
 ## Performance
 
 ### L'application est lente

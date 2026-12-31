@@ -1,0 +1,83 @@
+{{- if and .Values.backup.preUpgrade.enabled .Values.persistence.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "mage.fullname" . }}-backup-pre-upgrade
+  labels:
+    {{- include "mage.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup-pre-upgrade
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.backup.preUpgrade.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.backup.preUpgrade.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "mage.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: backup-pre-upgrade
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: backup
+          image: "{{ include "mage.image" . }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          # Shell autonome (backup-database.js et find sont présents dans toutes
+          # les images publiées) : le hook fonctionne avant la reconstruction ou
+          # le pull de la nouvelle image. Il échoue si la sauvegarde échoue ou
+          # si aucun fichier mage-backup-*.db récent et non vide n'existe.
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              if [ ! -f "$DATABASE_PATH" ]; then
+                echo "Base absente ($DATABASE_PATH) : sauvegarde pré-upgrade ignorée."
+                exit 0
+              fi
+              node scripts/backup-database.js
+              if [ -z "$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'mage-backup-*.db' -mmin -60 -size +0c -print -quit)" ]; then
+                echo "Aucune sauvegarde récente et non vide dans $BACKUP_DIR" >&2
+                exit 1
+              fi
+          env:
+            - name: DATABASE_PATH
+              value: {{ .Values.config.databasePath | quote }}
+            - name: BACKUP_DIR
+              value: {{ .Values.config.backupDir | quote }}
+            - name: BACKUP_RETENTION_DAYS
+              value: {{ .Values.config.backupRetentionDays | quote }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.backup.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "mage.pvcName" . }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -24,6 +24,7 @@
     "db:init": "node src/utils/database/init.js",
     "db:migrate": "node scripts/migrate-database.js",
     "db:backup": "node scripts/backup-database.js",
+    "db:check-backup": "node scripts/check-backup-freshness.js",
     "db:prune-backups": "node scripts/prune-backups.js",
     "db:prepare-docker": "node scripts/prepare-docker-data.js",
     "db:restore": "node restore-database.js",

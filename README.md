@@ -274,7 +274,7 @@ Les variables d'environnement et les réglages sont détaillés dans [Configurat
 - Le second facteur TOTP est disponible par profil, avec codes de secours hachés ; les secrets TOTP sont chiffrés avec AES-256-GCM.
 - Le schéma SQLite est versionné par migrations (`server/db/migrations`, table `schema_migrations`, commande `npm run db:migrate`).
 - Les calculs Tricount utilisent une arithmétique décimale exacte en centimes entiers (`BigInt`) sans flottants.
-- Les sauvegardes SQLite se créent avec `npm run db:backup` dans `BACKUP_DIR` (y compris `/app/data/backups` en Docker) et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut. En Docker Compose, le service `backup` planifie cette sauvegarde toutes les 24 h par défaut.
+- Les sauvegardes SQLite se créent avec `npm run db:backup` dans `BACKUP_DIR` (y compris `/app/data/backups` en Docker) et se purgent selon `BACKUP_RETENTION_DAYS`, 30 jours par défaut. En Docker Compose, le service `backup` planifie cette sauvegarde toutes les 24 h par défaut. Avant une mise à jour, `scripts/compose-update.sh` sauvegarde la base automatiquement en Compose et le hook Helm `pre-upgrade` fait de même en Kubernetes ; `npm run db:check-backup` contrôle la fraîcheur de la dernière sauvegarde.
 - Les archives de release `.magebak` sont chiffrées (AES-256-GCM + scrypt), vérifiables et restaurables avec `npm run release:create`, `release:verify` et `release:restore`.
 - La suppression d'un profil efface ses données, ses secrets et ses sauvegardes accessibles.
 

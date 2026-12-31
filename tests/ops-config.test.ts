@@ -481,6 +481,7 @@ describe("chart Helm", () => {
       "serviceaccount.yaml",
       "networkpolicy.yaml",
       "cronjob.yaml",
+      "backup-pre-upgrade.yaml",
       "NOTES.txt",
     ];
     for (const template of templates) {
@@ -567,6 +568,13 @@ describe("chart Helm", () => {
     expect(helpers).toContain("config.trustProxy est obligatoire");
     expect(helpers).toContain("config.trustProxy invalide");
     expect(helpers).toContain('default "loopback" $value');
+
+    // Le Service ne sélectionne que l'application, jamais les Jobs de
+    // sauvegarde (CronJob ou hook pre-upgrade) qui partagent les autres labels.
+    const service = read("charts/mage/templates/service.yaml");
+    expect(service).toContain('include "mage.selectorLabels"');
+    expect(service).toContain("app.kubernetes.io/component: app");
+    expect(deployment).toContain("app.kubernetes.io/component: app");
 
     const networkPolicy = read("charts/mage/templates/networkpolicy.yaml");
     expect(networkPolicy).toContain("kind: NetworkPolicy");
@@ -803,5 +811,158 @@ describe("durcissement HTTP et documentation P3", () => {
     const deployment = read("docs/deployment.md");
     expect(deployment).toContain("Cache-Control: no-cache");
     expect(deployment).toContain("immutable");
+  });
+});
+
+describe("sauvegarde avant mise à jour (DOCK-07)", () => {
+  it("automatise la sauvegarde avant mise à jour Compose", () => {
+    const scriptPath = "scripts/compose-update.sh";
+    expect(exists(scriptPath)).toBe(true);
+    const script = read(scriptPath);
+    for (const expected of [
+      "set -euo pipefail",
+      "--build",
+      "--no-pull",
+      "run --rm --no-deps -T backup",
+      "node scripts/backup-database.js",
+      "if [ ! -f \"$DATABASE_PATH\" ]",
+      "Base absente ($DATABASE_PATH) : sauvegarde pré-upgrade ignorée.",
+      "find \"$BACKUP_DIR\" -maxdepth 1 -type f -name \"mage-backup-*.db\" -mmin -60 -size +0c -print -quit",
+      "Aucune sauvegarde récente et non vide dans $BACKUP_DIR",
+      "Échec de la sauvegarde : mise à jour annulée.",
+      "up_args=(up -d)",
+      "up_args+=(--build)",
+    ]) {
+      expect(script, `scripts/compose-update.sh ${expected}`).toContain(expected);
+    }
+    const backupIndex = script.indexOf("compose run --rm --no-deps -T backup");
+    const pullIndex = script.indexOf("\n  compose pull\n");
+    const upIndex = script.indexOf('compose "${up_args[@]}"');
+    expect(backupIndex).toBeGreaterThanOrEqual(0);
+    expect(pullIndex).toBeGreaterThan(backupIndex);
+    expect(upIndex).toBeGreaterThan(pullIndex);
+
+    const pkg = JSON.parse(read("package.json")) as {
+      scripts: Record<string, string>;
+    };
+    expect(pkg.scripts["db:check-backup"]).toBe(
+      "node scripts/check-backup-freshness.js",
+    );
+    const freshness = read("scripts/check-backup-freshness.js");
+    for (const expected of [
+      "BACKUP_MAX_AGE_HOURS",
+      "--max-age-hours",
+      "mage-backup-*.db",
+      "Sauvegarde trop ancienne",
+      "Aucune sauvegarde trouvée",
+      "Dernière sauvegarde vide",
+    ]) {
+      expect(freshness, `check-backup-freshness.js ${expected}`).toContain(
+        expected,
+      );
+    }
+
+    for (const [name, composeFile] of [
+      ["docker-compose.yml", read("docker-compose.yml")],
+      ["docker-compose.prod.yml", read("docker-compose.prod.yml")],
+    ] as const) {
+      expect(composeFile, `${name} commentaire mise à jour`).toContain(
+        "scripts/compose-update.sh",
+      );
+      expect(composeFile).toContain("contrôle de");
+    }
+  });
+
+  it("ajoute un hook Helm pre-upgrade de sauvegarde avec contrôle de fraîcheur", () => {
+    const templatePath = "charts/mage/templates/backup-pre-upgrade.yaml";
+    expect(exists(templatePath)).toBe(true);
+    const hook = read(templatePath);
+    for (const expected of [
+      "backup.preUpgrade.enabled",
+      "persistence.enabled",
+      "kind: Job",
+      '"helm.sh/hook": pre-upgrade',
+      '"helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded',
+      'include "mage.image"',
+      "node scripts/backup-database.js",
+      "if [ ! -f \"$DATABASE_PATH\" ]",
+      "Base absente",
+      "mage-backup-*.db' -mmin -60 -size +0c -print -quit",
+      "Aucune sauvegarde récente et non vide dans $BACKUP_DIR",
+      "persistentVolumeClaim:",
+      "automountServiceAccountToken: false",
+      "podSecurityContext",
+      "securityContext",
+      "backup.resources",
+      "app.kubernetes.io/component: backup-pre-upgrade",
+    ]) {
+      expect(hook, `hook ${expected}`).toContain(expected);
+    }
+    expect(hook).not.toContain("pre-install");
+
+    const values = read("charts/mage/values.yaml");
+    const backupSection = sectionBetween(values, "backup:", "\nextraVolumes:");
+    expect(backupSection).toContain("preUpgrade:");
+    expect(backupSection).toContain("enabled: true");
+    expect(backupSection).toContain("activeDeadlineSeconds: 600");
+
+    const ci = read(".github/workflows/ci.yml");
+    for (const expected of [
+      "Sauvegarde pré-upgrade Helm",
+      "-mmin -60 -size +0c",
+      "backup.preUpgrade.enabled=false",
+      "persistence.enabled=false",
+    ]) {
+      expect(ci, `ci.yml ${expected}`).toContain(expected);
+    }
+  });
+
+  it("documente les sauvegardes avant mise à jour en Compose et en Helm", () => {
+    const operations = read("docs/operations.md");
+    for (const expected of [
+      "scripts/compose-update.sh --build",
+      "scripts/compose-update.sh -f docker-compose.prod.yml",
+      "find /app/data/backups -maxdepth 1 -type f -name 'mage-backup-*.db' -mmin -60 -size +0c",
+      "Un `docker compose up -d` direct ne lance pas de sauvegarde",
+      "hook `pre-upgrade`",
+      "backup.preUpgrade.enabled=false",
+      "Sauvegarde pré-upgrade opérationnelle",
+    ]) {
+      expect(operations, `docs/operations.md ${expected}`).toContain(expected);
+    }
+
+    const deployment = read("docs/deployment.md");
+    for (const expected of [
+      "scripts/compose-update.sh --build",
+      "scripts/compose-update.sh -f docker-compose.prod.yml",
+      "Un `docker compose up -d` direct ne lance pas de sauvegarde",
+      "hook `pre-upgrade`",
+      "fichier `mage-backup-*.db` non vide de moins d'une heure",
+      "backup.preUpgrade.enabled=true",
+      "backup.preUpgrade.enabled=false",
+      "npm run db:check-backup",
+    ]) {
+      expect(deployment, `docs/deployment.md ${expected}`).toContain(expected);
+    }
+
+    const installation = read("docs/installation.md");
+    expect(installation).toContain("scripts/compose-update.sh --build");
+    expect(installation).toContain("npm run db:backup");
+
+    const database = read("docs/database.md");
+    expect(database).toContain("### Contrôle de fraîcheur");
+    expect(database).toContain("npm run db:check-backup");
+    expect(database).toContain("BACKUP_MAX_AGE_HOURS");
+
+    const configuration = read("docs/configuration.md");
+    expect(configuration).toContain("`BACKUP_MAX_AGE_HOURS`");
+
+    const troubleshooting = read("docs/troubleshooting.md");
+    expect(troubleshooting).toContain("La sauvegarde avant mise à jour échoue");
+    expect(troubleshooting).toContain("<release>-backup-pre-upgrade");
+
+    const readme = read("README.md");
+    expect(readme).toContain("scripts/compose-update.sh");
+    expect(readme).toContain("db:check-backup");
   });
 });
