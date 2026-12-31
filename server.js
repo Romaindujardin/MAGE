@@ -130,7 +130,8 @@ app.use(
 
 // Authentification HTTP Basic. Elle est obligatoire par défaut en production
 // et protège aussi les fichiers statiques et l'API, pas seulement la page
-// d'accueil.
+// d'accueil. Exception ciblée : le manifeste et les icônes PWA restent publics
+// pour que iOS crée l'icône de l'écran d'accueil (voir server/lib/basicAuth.js).
 const BASIC_AUTH_USER = String(process.env.BASIC_AUTH_USER || "");
 const BASIC_AUTH_PASSWORD = String(process.env.BASIC_AUTH_PASSWORD || "");
 const authEnabled = Boolean(BASIC_AUTH_USER && BASIC_AUTH_PASSWORD);

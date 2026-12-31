@@ -22,6 +22,14 @@ test.describe("Démarrage de l'application", () => {
       "href",
       "/manifest.webmanifest",
     );
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+      "crossorigin",
+      "use-credentials",
+    );
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+      "href",
+      "/apple-touch-icon.png?v=4",
+    );
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
       "content",
       "#0a0a0a",
@@ -34,9 +42,12 @@ test.describe("Démarrage de l'application", () => {
     expect(html).toContain('<div id="root">');
 
     for (const asset of [
+      "/favicon.ico",
       "/favicon.svg",
       "/mage-entier.svg",
       "/theme-init.js",
+      "/apple-touch-icon.png",
+      "/apple-touch-icon-precomposed.png",
       "/icon-192.png",
       "/icon-512.png",
       "/icon-maskable-512.png",

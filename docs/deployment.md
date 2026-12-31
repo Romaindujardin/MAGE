@@ -556,6 +556,29 @@ déploiement, `index.html` et le manifeste sont revalidés immédiatement
 (`Cache-Control: no-cache`), les fichiers hashés de `/assets/` restent en cache
 un an (`immutable`) et les icônes sont revalidées après une heure.
 
+Le manifeste, les icônes et les favicons PWA sont servis sans HTTP Basic : iOS
+les télécharge sans identifiants quand vous ajoutez la page à l'écran
+d'accueil. Sans cette exception, iOS reçoit un 401 et affiche une icône par
+defaut. Un raccourci déjà installé conserve son ancienne icône : supprimez-le
+puis ajoutez-le de nouveau après la mise à jour.
+
+Sur iPhone et iPad, une application ajoutée à l'écran d'accueil ne peut pas
+afficher le dialogue de connexion HTTP Basic de Safari. Si HTTP Basic est
+actif, l'application reste bloquée avant la page de connexion MAGE. Avec
+Tailscale Serve privé, utilisez l'override fourni qui vide `BASIC_AUTH_USER`
+et `BASIC_AUTH_PASSWORD` et met `REQUIRE_AUTH=false` ; MAGE conserve sa propre
+connexion :
+
+```bash
+docker compose --env-file .env.production \
+  -f docker-compose.yml -f docker-compose.override.example.yml \
+  up -d --build
+```
+
+N'utilisez jamais cet override avec Tailscale Funnel ni sur une exposition
+publique. Dans ces autres cas, gardez HTTP Basic et utilisez MAGE dans Safari :
+l'écran d'accueil iOS n'affiche pas le dialogue Basic.
+
 Ne redirigez pas les ports `80` et `443` depuis la box : ce mode est prévu pour
 le réseau local. Si vous voulez un accès à distance sans ouvrir de port, utilisez
 Tailscale Serve ci-dessous.

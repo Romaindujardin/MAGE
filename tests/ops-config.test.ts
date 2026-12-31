@@ -767,6 +767,19 @@ describe("documentation TRUST_PROXY hôte et conteneur Docker", () => {
   });
 });
 
+describe("override Compose PWA iPhone sur Tailscale privé", () => {
+  it("fournit un exemple qui retire HTTP Basic tout en gardant la connexion MAGE", () => {
+    const override = read("docker-compose.override.example.yml");
+    expect(override).toContain('REQUIRE_AUTH: "false"');
+    expect(override).toContain('BASIC_AUTH_USER: ""');
+    expect(override).toContain('BASIC_AUTH_PASSWORD: ""');
+    expect(override).toContain("Tailscale Serve privé");
+    expect(override).toContain("Funnel");
+    const deployment = read("docs/deployment.md");
+    expect(deployment).toContain("docker-compose.override.example.yml");
+  });
+});
+
 describe("durcissement HTTP et documentation P3", () => {
   it("applique les timeouts Node et la politique de cache statique dans server.js", () => {
     const server = read("server.js");

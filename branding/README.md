@@ -38,10 +38,13 @@ Les versions vectorielles utilisées par l'interface sont dans `public/` :
 | `public/mage-chapeau.svg` | Chapeau seul |
 | `public/mage-chapeau-outline.svg` | Chapeau en contour |
 | `public/favicon.svg`, `public/favicon.png` | Favicon |
-| `public/apple-touch-icon.png` | Icône Apple (écran d'accueil iOS) |
-| `public/icon-192.png`, `public/icon-512.png` | Icônes d'application (manifeste web) |
-| `public/icon-maskable-512.png` | Icône maskable Android (zone de sécurité respectée) |
+| `public/apple-touch-icon.png`, `public/apple-touch-icon-precomposed.png` | Icônes Apple (écran d'accueil iOS), mage entier sur fond sombre |
+| `public/icon-192.png`, `public/icon-512.png` | Icônes d'application (manifeste web), mage entier sur fond sombre |
+| `public/icon-maskable-512.png` | Icône maskable Android (mage entier dans la zone de sécurité) |
 | `public/manifest.webmanifest` | Manifeste de l'application web (mode plein écran) |
 
-Les icônes de production sont dérivées du style pixel art du mage. Toute
-retouche doit rester cohérente avec les originaux ci-dessus.
+Les icônes de production sont dérivées du style pixel art du mage. Les icônes
+PWA et Apple sont rasterisées depuis `public/mage-entier.svg` (mage entier
+centré sur fond `#0a0a0a`, sans transparence) en PNG RGB 8 bits ;
+`public/favicon.ico` reprend le chapeau de `public/favicon.svg`. Toute retouche
+doit rester cohérente avec les originaux ci-dessus.

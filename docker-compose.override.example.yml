@@ -1,0 +1,14 @@
+# Exemple d'override pour tester l'application iPhone (écran d'accueil) sur un
+# Tailscale Serve privé uniquement. iOS n'affiche pas le dialogue HTTP Basic en
+# mode application autonome : on retire donc HTTP Basic et on garde la
+# connexion MAGE (REQUIRE_AUTH ne contrôle que HTTP Basic, pas les sessions).
+# À NE JAMAIS UTILISER avec Tailscale Funnel ni sur une exposition publique.
+#
+#   docker compose --env-file .env.production \
+#     -f docker-compose.yml -f docker-compose.override.example.yml up -d --build
+services:
+  app:
+    environment:
+      REQUIRE_AUTH: "false"
+      BASIC_AUTH_USER: ""
+      BASIC_AUTH_PASSWORD: ""

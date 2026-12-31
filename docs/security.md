@@ -177,6 +177,10 @@ La CSP autorise uniquement les scripts de même origine (`'self'`) : le thème i
 
 Le cache statique est défini par `server/lib/staticCache.js` et appliqué par Express en production. `index.html` (y compris le repli SPA) et `manifest.webmanifest` sont revalidés à chaque visite (`no-cache`), les fichiers de `/assets/` générés par Vite portent un nom hashé et sont mis en cache un an (`immutable`), et les icônes, polices et favicons sont revalidées après une heure. En développement et en test, le cache est désactivé (`public, max-age=0`, revalidation immédiate).
 
+### Authentification HTTP Basic
+
+En production, HTTP Basic protège l'application, l'API et les fichiers statiques. Seules les routes publiques documentées (santé, OAuth2/MCP, OIDC, callback bancaire) et les ressources PWA nécessaires à l'écran d'accueil iOS (manifeste, icônes `apple-touch-icon*.png`, `icon-*.png` et favicons) restent accessibles sans identifiants. Ces fichiers ne contiennent aucune donnée applicative.
+
 ### CSRF et CORS
 
 - `SameSite=Lax` sur les cookies de session et Remember Me.

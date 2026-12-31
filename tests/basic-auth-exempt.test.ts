@@ -1,6 +1,6 @@
 // Tests de non-régression SEC-06 : exemptions ciblées de l'authentification
-// HTTP Basic (santé, OAuth2/MCP, OIDC, callback bancaire) et protection du
-// reste de l'application.
+// HTTP Basic (santé, OAuth2/MCP, OIDC, callback bancaire, ressources PWA
+// publiques) et protection du reste de l'application.
 import "./shims";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -40,6 +40,23 @@ describe("exemptions Basic Auth (SEC-06)", () => {
     ).toBe(true);
     expect(isExempt("OPTIONS", "/api/test")).toBe(true);
 
+    // Manifeste, icônes et favicons PWA téléchargés sans identifiants par iOS.
+    for (const pathname of [
+      "/manifest.webmanifest",
+      "/apple-touch-icon.png",
+      "/apple-touch-icon-precomposed.png",
+      "/favicon.ico",
+      "/favicon.png",
+      "/favicon.svg",
+      "/icon-192.png",
+      "/icon-512.png",
+      "/icon-maskable-512.png",
+    ]) {
+      expect(isExempt("GET", pathname), pathname).toBe(true);
+      expect(isExempt("HEAD", pathname), pathname).toBe(true);
+      expect(isExempt("POST", pathname), pathname).toBe(false);
+    }
+
     // Tout le reste reste protégé.
     expect(isExempt("GET", "/api/test")).toBe(false);
     expect(isExempt("GET", "/api/healthz")).toBe(false);
@@ -51,6 +68,35 @@ describe("exemptions Basic Auth (SEC-06)", () => {
     expect(isExempt("GET", "/api/other")).toBe(false);
     expect(isExempt("GET", "/")).toBe(false);
     expect(isExempt("GET", "")).toBe(false);
+    expect(isExempt("GET", "/apple-touch-icon.png/extra")).toBe(false);
+    expect(isExempt("GET", "/assets/icon-192.png")).toBe(false);
+    expect(isExempt("GET", "/manifest.webmanifest/extra")).toBe(false);
+  });
+
+  it("exempte toutes les icônes déclarées par le manifeste et les balises Apple", () => {
+    const publicDir = path.join(REPO_ROOT, "public");
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"),
+    ) as { icons: { src: string }[] };
+    const html = fs.readFileSync(path.join(REPO_ROOT, "index.html"), "utf8");
+    const applePaths = (html.match(/<link\b[^>]*>/g) || [])
+      .filter((tag) => /rel="apple-touch-icon(?:-precomposed)?"/.test(tag))
+      .map((tag) => new URL(tag.match(/href="([^"]+)"/)?.[1] || "", "https://mage.test").pathname);
+
+    const declared = [
+      ...manifest.icons.map(
+        (icon) => new URL(icon.src, "https://mage.test").pathname,
+      ),
+      ...applePaths,
+    ];
+    expect(declared.length).toBeGreaterThanOrEqual(3);
+    for (const pathname of declared) {
+      expect(isExempt("GET", pathname), pathname).toBe(true);
+      expect(
+        fs.existsSync(path.join(publicDir, pathname.replace(/^\//, ""))),
+        pathname,
+      ).toBe(true);
+    }
   });
 });
 
@@ -84,6 +130,22 @@ describe("serveur derrière Basic Auth (SEC-06)", () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mage-basic-auth-"));
     logPath = path.join(tmpDir, "server.log");
+    const dist = path.join(tmpDir, "dist");
+    fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(path.join(dist, "index.html"), "<!doctype html><title>MAGE</title>");
+    for (const file of [
+      "manifest.webmanifest",
+      "apple-touch-icon.png",
+      "apple-touch-icon-precomposed.png",
+      "favicon.ico",
+      "favicon.png",
+      "favicon.svg",
+      "icon-192.png",
+      "icon-512.png",
+      "icon-maskable-512.png",
+    ]) {
+      fs.writeFileSync(path.join(dist, file), file.endsWith(".png") ? "png" : "public");
+    }
     const port = await getFreePort();
     baseUrl = `http://127.0.0.1:${port}`;
     const logFd = fs.openSync(logPath, "a");
@@ -95,6 +157,7 @@ describe("serveur derrière Basic Auth (SEC-06)", () => {
         HOST: "127.0.0.1",
         NODE_ENV: "test",
         DATABASE_PATH: path.join(tmpDir, "mage-basic.db"),
+        SERVE_STATIC: "true",
         REQUIRE_AUTH: "true",
         BASIC_AUTH_USER: BASIC_USER,
         BASIC_AUTH_PASSWORD: BASIC_PASSWORD,
@@ -213,6 +276,34 @@ describe("serveur derrière Basic Auth (SEC-06)", () => {
     );
     expect(bankCallback.status).not.toBe(401);
     assertNotBasicChallenge(bankCallback);
+  });
+
+  it("sert le manifeste et les icônes PWA sans Basic Auth", async () => {
+    for (const pathname of [
+      "/manifest.webmanifest",
+      "/apple-touch-icon.png",
+      "/apple-touch-icon-precomposed.png",
+      "/favicon.ico",
+      "/favicon.png",
+      "/favicon.svg",
+      "/icon-192.png",
+      "/icon-512.png",
+      "/icon-maskable-512.png",
+    ]) {
+      const response = await fetch(`${baseUrl}${pathname}`);
+      expect(response.status, pathname).toBe(200);
+      assertNotBasicChallenge(response);
+    }
+    for (const [pathname, contentType] of [
+      ["/manifest.webmanifest", "application/manifest+json"],
+      ["/apple-touch-icon.png", "image/png"],
+      ["/icon-192.png", "image/png"],
+    ]) {
+      const response = await fetch(`${baseUrl}${pathname}`);
+      expect(response.headers.get("content-type") || "", pathname).toContain(
+        contentType,
+      );
+    }
   });
 
   it("exige Basic Auth sur les routes applicatives et le callback bancaire POST", async () => {
