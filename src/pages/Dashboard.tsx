@@ -1280,7 +1280,7 @@ const Dashboard: React.FC = () => {
     dashboardVisibility.accountBreakdown || visibleMetricsCount > 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Erreur / chargement des comptes CSV */}
       {accountsError && (
         <div className="card border border-red-500/30 bg-red-500/10 text-red-300 text-sm px-4 py-3">
@@ -1301,7 +1301,7 @@ const Dashboard: React.FC = () => {
 
       {/* ===== FINARY HERO SECTION ===== */}
       {(dashboardVisibility.netWorth || dashboardVisibility.allocation) && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
         {/* Patrimoine Net Card (Span 2) */}
         {dashboardVisibility.netWorth && (
         <div
@@ -1310,9 +1310,9 @@ const Dashboard: React.FC = () => {
           } card flex flex-col justify-between`}
         >
           <div>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-semibold text-[#f5f5f5]">Patrimoine net</span>
+            <div className="mb-3 flex flex-col gap-3 sm:mb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center justify-between gap-2 sm:justify-start">
+                <span className="text-sm font-semibold text-[#f5f5f5] sm:text-base">Patrimoine net</span>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-[rgba(255,255,255,0.06)] text-[#8a8a8a]">
                   Temps réel
                 </span>
@@ -1331,8 +1331,8 @@ const Dashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-2 mb-4">
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#f5f5f5] stat-value">
+            <div className="mb-3 space-y-2 sm:mb-4">
+              <h2 className="break-words text-[30px] font-extrabold leading-tight tracking-tight text-[#f5f5f5] stat-value sm:text-4xl">
                 {formatCurrency(totalWealthAll)}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
@@ -1357,7 +1357,7 @@ const Dashboard: React.FC = () => {
           </div>
 
           {/* Glowing Area Chart */}
-          <div className="h-48 mt-2">
+          <div className="mt-1 h-36 sm:mt-2 sm:h-48">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={wealthChartData}>
                 <defs>
@@ -1417,7 +1417,7 @@ const Dashboard: React.FC = () => {
         >
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-base font-semibold text-[#f5f5f5]">Allocation</h3>
-            <Link to="/patrimoine" className="text-xs text-[#c8a55e] hover:underline">
+            <Link to="/patrimoine" className="inline-flex min-h-10 items-center px-2 -mr-2 text-xs text-[#c8a55e] hover:underline sm:min-h-0 sm:px-0 sm:mr-0">
               Voir tout
             </Link>
           </div>
@@ -1560,7 +1560,7 @@ const Dashboard: React.FC = () => {
 
       {/* Section Répartition (largeur égale aux 2 petites modales réunies) & Métriques de Performance */}
       {showPerformanceSection && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
         {/* Répartition par compte (50% de la largeur totale, équivalent aux 2 petites modales réunies) */}
         {dashboardVisibility.accountBreakdown && (
         <div
@@ -1721,9 +1721,9 @@ const Dashboard: React.FC = () => {
             dashboardVisibility.accountBreakdown
               ? "lg:col-span-6"
               : "lg:col-span-12"
-          } grid grid-cols-1 ${
-            visibleMetricsCount > 1 ? "sm:grid-cols-2" : ""
-          } ${visibleMetricsCount > 2 ? "sm:grid-rows-2" : ""} gap-6 items-stretch`}
+          } grid ${
+            visibleMetricsCount > 1 ? "grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-6" : "grid-cols-1 gap-3 sm:gap-6"
+          } ${visibleMetricsCount > 2 ? "sm:grid-rows-2" : ""} items-stretch`}
         >
           {/* Petite carte : Gain/Perte */}
           {dashboardVisibility.metricGainLoss && (
@@ -1732,7 +1732,7 @@ const Dashboard: React.FC = () => {
               Gain / Perte
             </span>
             <span
-              className={`text-2xl font-bold ${
+              className={`text-lg font-bold sm:text-2xl ${
                 totalGainLoss >= 0 ? "text-[#22c55e]" : "text-[#ef4444]"
               }`}
             >
@@ -1755,7 +1755,7 @@ const Dashboard: React.FC = () => {
           <div className="card flex flex-col justify-center text-center">
             <span className="text-xs text-[#8a8a8a] block mb-1">Rendement</span>
             <span
-              className={`text-2xl font-bold ${
+              className={`text-lg font-bold sm:text-2xl ${
                 totalGainLossPercent >= 0 ? "text-[#22c55e]" : "text-[#ef4444]"
               }`}
             >
@@ -1777,7 +1777,7 @@ const Dashboard: React.FC = () => {
             <span className="text-xs text-[#8a8a8a] block mb-1">
               Portefeuilles Actifs
             </span>
-            <span className="text-2xl font-bold text-[#c8a55e]">
+            <span className="text-lg font-bold text-[#c8a55e] sm:text-2xl">
               {envelopes.length}
             </span>
             <span className="text-[11px] text-[#555555] block mt-0.5">
@@ -1792,7 +1792,7 @@ const Dashboard: React.FC = () => {
             <span className="text-xs text-[#8a8a8a] block mb-1">
               Taux d'Investissement
             </span>
-            <span className="text-2xl font-bold text-[#f5f5f5]">
+            <span className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
               {totalWealthAll > 0
                 ? formatPercent(
                     (investedAssetsForOwner / totalWealthAll) * 100,
@@ -1832,7 +1832,7 @@ const Dashboard: React.FC = () => {
       cryptoTotalValue === 0 ? (
         <EmptyState />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4 sm:space-y-6">
           {/* ======================================================== */}
           {/* 1. VUE GLOBALE (PATRIMOINE CONSOLIDÉ) — toujours affichée */}
           {/* ======================================================== */}
@@ -2069,7 +2069,7 @@ const Dashboard: React.FC = () => {
                   dashboardVisibility.portfolioPnl && dashboardVisibility.performancePodium
                     ? "lg:grid-cols-2"
                     : ""
-                } gap-6`}
+                } gap-4 sm:gap-6`}
               >
                 {/* BarChart Comparatif PnL */}
                 {dashboardVisibility.portfolioPnl && (
@@ -2260,8 +2260,8 @@ const Dashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
+                <div className="overflow-x-auto table-cards-wrap">
+                  <table className="min-w-full text-left text-sm table-cards">
                     <thead>
                       <tr className="border-b border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a]">
                         <th className="py-3 px-3 font-medium">Portefeuille</th>
@@ -2303,7 +2303,7 @@ const Dashboard: React.FC = () => {
                               }
                             }}
                           >
-                            <td className="py-3 px-3 whitespace-nowrap">
+                            <td data-card-primary="" data-label="Portefeuille" className="py-3 px-3 whitespace-nowrap">
                               <div className="flex items-center gap-2">
                                 <span
                                   className="w-2.5 h-2.5 rounded-full"
@@ -2314,7 +2314,7 @@ const Dashboard: React.FC = () => {
                                 </span>
                               </div>
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
+                            <td data-label="Capital Investi" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                               {env.investedValue > 0 ? (
                                 <div>
                                   <span className="text-[#f5f5f5]">
@@ -2330,7 +2330,7 @@ const Dashboard: React.FC = () => {
                                 "—"
                               )}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
+                            <td data-label="Valeur Actuelle" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
                               <div>
                                 <span>{formatCurrency(env.totalValue)}</span>
                                 {env.kind === "investment" && env.cashBalance > 0 && env.holdingsValue > 0 && (
@@ -2340,7 +2340,7 @@ const Dashboard: React.FC = () => {
                                 )}
                               </div>
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <td data-label="Plus/Moins-Value" className="py-3 px-3 text-right whitespace-nowrap">
                               {env.kind === "investment" &&
                               env.investedValue > 0 ? (
                                 <span
@@ -2361,7 +2361,7 @@ const Dashboard: React.FC = () => {
                                 <span className="text-[#555555]">—</span>
                               )}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <td data-label="Rendement (%)" className="py-3 px-3 text-right whitespace-nowrap">
                               {env.kind === "investment" &&
                               env.investedValue > 0 ? (
                                 <span
@@ -2382,7 +2382,7 @@ const Dashboard: React.FC = () => {
                                 <span className="text-[#555555]">—</span>
                               )}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a] font-medium">
+                            <td data-label="Part Patrimoine" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a] font-medium">
                               {formatPercent(share, 1)}
                             </td>
                           </tr>
@@ -2431,7 +2431,7 @@ const Dashboard: React.FC = () => {
                           key={f.id}
                           type="button"
                           onClick={() => setSelectedAssetTypeFilter(f.id)}
-                          className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                          className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-md px-3 py-1 text-xs transition-colors sm:min-h-0 sm:min-w-0 sm:px-2.5 ${
                             selectedAssetTypeFilter === f.id
                               ? "bg-[#c8a55e] text-black font-semibold"
                               : "bg-[rgba(255,255,255,0.03)] text-[#8a8a8a] hover:text-[#f5f5f5]"
@@ -2444,8 +2444,8 @@ const Dashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
+                <div className="overflow-x-auto table-cards-wrap">
+                  <table className="min-w-full text-left text-sm table-cards">
                     <thead>
                       <tr className="border-b border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a]">
                         <th className="py-3 px-3 font-medium">Actif</th>
@@ -2480,7 +2480,7 @@ const Dashboard: React.FC = () => {
                             key={h.id}
                             className="hover:bg-[rgba(255,255,255,0.02)] transition-colors"
                           >
-                            <td className="py-3 px-3 whitespace-nowrap">
+                            <td data-card-primary="" data-label="Actif" className="py-3 px-3 whitespace-nowrap">
                               <div className="font-semibold text-[#f5f5f5]">
                                 {h.name}
                               </div>
@@ -2488,25 +2488,25 @@ const Dashboard: React.FC = () => {
                                 {h.symbol}
                               </div>
                             </td>
-                            <td className="py-3 px-3 whitespace-nowrap">
+                            <td data-label="Portefeuille" className="py-3 px-3 whitespace-nowrap">
                               <span className="text-xs px-2 py-0.5 rounded-full bg-[rgba(255,255,255,0.04)] text-[#8a8a8a] border border-[rgba(255,255,255,0.06)]">
                                 {h.envelopeLabel}
                               </span>
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5]">
+                            <td data-label="Quantité" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5]">
                               {formatNumber(h.quantity)}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
+                            <td data-label="PRU" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                               {h.buyingPrice > 0
                                 ? formatCurrency(h.buyingPrice)
                                 : "—"}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-medium">
+                            <td data-label="Cours" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-medium">
                               {h.lastPrice > 0
                                 ? formatCurrency(h.lastPrice)
                                 : "—"}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
+                            <td data-label="Valeur" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
                               {formatCurrency(h.totalValue)}
                               {h.ownerShare < 1 && (
                                 <div className="text-[11px] font-normal text-[#8a8a8a]">
@@ -2514,10 +2514,10 @@ const Dashboard: React.FC = () => {
                                 </div>
                               )}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
+                            <td data-label="Poids" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                               {formatPercent(weight, 1)}
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <td data-label="Plus/Moins-value" className="py-3 px-3 text-right whitespace-nowrap">
                               {h.investedValue > 0 && h.pnl !== 0 ? (
                                 <div
                                   className={`font-semibold ${
@@ -2619,7 +2619,7 @@ const Dashboard: React.FC = () => {
                   </ScrollableTabs>
                 </div>
 
-                <div className="space-y-6 mt-6">
+                <div className="space-y-4 sm:space-y-6 mt-6">
                   {selectedEnvelope &&
                     selectedEnvelope.kind === "investment" &&
                     (() => {
@@ -2632,7 +2632,7 @@ const Dashboard: React.FC = () => {
                       return (
                         <div
                           id={`envelope-${envelope.id}`}
-                          className="space-y-6 scroll-mt-24"
+                          className="space-y-4 sm:space-y-6 scroll-mt-24"
                         >
               {/* Hero Enveloppe */}
               <div className="card">
@@ -2793,7 +2793,7 @@ const Dashboard: React.FC = () => {
               </div>
 
               {/* Bento Charts Grid : Donut + BarChart Performance + Top 5 */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
                 {/* Donut des positions de cette enveloppe */}
                 <div className="card">
                   <h4 className="text-base font-semibold text-[#f5f5f5] mb-2">
@@ -3024,8 +3024,8 @@ const Dashboard: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
+                <div className="overflow-x-auto table-cards-wrap">
+                  <table className="min-w-full text-left text-sm table-cards">
                     <thead>
                       <tr className="border-b border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a]">
                         <th className="py-3 px-3 font-medium">Position</th>
@@ -3082,28 +3082,28 @@ const Dashboard: React.FC = () => {
                               key={h.id}
                               className="hover:bg-[rgba(255,255,255,0.02)] transition-colors"
                             >
-                              <td className="py-3 px-3 whitespace-nowrap">
+                              <td data-card-primary="" data-label="Position" className="py-3 px-3 whitespace-nowrap">
                                 <div className="font-semibold text-[#f5f5f5]">
                                   {h.name}
                                 </div>
                               </td>
-                              <td className="py-3 px-3 whitespace-nowrap text-xs text-[#8a8a8a]">
+                              <td data-label="Code ISIN" className="py-3 px-3 whitespace-nowrap text-xs text-[#8a8a8a]">
                                 {h.symbol}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5]">
+                              <td data-label="Quantité" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5]">
                                 {formatNumber(h.quantity)}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
+                              <td data-label="PRU" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                                 {h.buyingPrice > 0
                                   ? formatCurrency(h.buyingPrice)
                                   : "—"}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-semibold">
+                              <td data-label="Cours Actuel" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-semibold">
                                 {h.lastPrice > 0
                                   ? formatCurrency(h.lastPrice)
                                   : "—"}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
+                              <td data-label="Valeur Totale" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
                                 {formatCurrency(h.totalValue)}
                                 {h.ownerShare < 1 && (
                                   <div className="text-[11px] font-normal text-[#8a8a8a]">
@@ -3111,10 +3111,10 @@ const Dashboard: React.FC = () => {
                                   </div>
                                 )}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
+                              <td data-label="Poids" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                                 {formatPercent(weight, 1)}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap">
+                              <td data-label="Plus/Moins-value" className="py-3 px-3 text-right whitespace-nowrap">
                                 {h.investedValue > 0 && h.pnl !== 0 ? (
                                   <div
                                     className={`font-semibold ${
@@ -3165,7 +3165,7 @@ const Dashboard: React.FC = () => {
                     return (
                       <div
                         id={`envelope-${envelope.id}`}
-                        className="space-y-6 scroll-mt-24"
+                        className="space-y-4 sm:space-y-6 scroll-mt-24"
                       >
                         {/* Hero Enveloppe Épargne */}
                         <div className="card">
@@ -3319,7 +3319,7 @@ const Dashboard: React.FC = () => {
                   })()}
 
                 {(selectedEnvelopeId === "bank" || (selectedEnvelope && selectedEnvelope.kind === "bank")) && (
-                  <div id={`envelope-${selectedEnvelope?.id || "bank"}`} className="space-y-6 scroll-mt-24">
+                  <div id={`envelope-${selectedEnvelope?.id || "bank"}`} className="space-y-4 sm:space-y-6 scroll-mt-24">
               {/* Header Hero Banque */}
               <div className="card">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
@@ -3442,7 +3442,7 @@ const Dashboard: React.FC = () => {
               </div>
 
               {/* Bento Row: Cashflow Spaghetti & Dépenses par Catégorie */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
                 {/* Cashflow Spaghetti */}
                 <div className="card">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
@@ -3605,7 +3605,7 @@ const Dashboard: React.FC = () => {
                   (selectedEnvelope && selectedEnvelope.kind === "crypto")) && (
                   <div
                     id={`envelope-${selectedEnvelope?.id || "crypto"}`}
-                    className="space-y-6 scroll-mt-24"
+                    className="space-y-4 sm:space-y-6 scroll-mt-24"
                   >
               {/* Header Hero Crypto */}
               <div className="card">
@@ -3668,7 +3668,7 @@ const Dashboard: React.FC = () => {
               </div>
 
               {/* Bento Grid Charts Crypto */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
                 {/* Donut Répartition Crypto */}
                 <div className="card">
                   <h4 className="text-base font-semibold text-[#f5f5f5] mb-2">
@@ -3838,8 +3838,8 @@ const Dashboard: React.FC = () => {
                     <ArrowRight className="h-3 w-3" />
                   </Link>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
+                <div className="overflow-x-auto table-cards-wrap">
+                  <table className="min-w-full text-left text-sm table-cards">
                     <thead>
                       <tr className="border-b border-[rgba(255,255,255,0.06)] text-xs text-[#8a8a8a]">
                         <th className="py-3 px-3 font-medium">Token</th>
@@ -3883,7 +3883,7 @@ const Dashboard: React.FC = () => {
                               key={h.id}
                               className="hover:bg-[rgba(255,255,255,0.02)] transition-colors"
                             >
-                              <td className="py-3 px-3 whitespace-nowrap">
+                              <td data-card-primary="" data-label="Token" className="py-3 px-3 whitespace-nowrap">
                                 <div className="font-semibold text-[#f5f5f5]">
                                   {h.name}
                                 </div>
@@ -3891,16 +3891,16 @@ const Dashboard: React.FC = () => {
                                   {h.symbol}
                                 </div>
                               </td>
-                              <td className="py-3 px-3 whitespace-nowrap text-xs text-[#8a8a8a]">
+                              <td data-label="Plateforme" className="py-3 px-3 whitespace-nowrap text-xs text-[#8a8a8a]">
                                 {h.source}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5]">
+                              <td data-label="Solde" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5]">
                                 {formatNumber(h.quantity)}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
+                              <td data-label="Prix" className="py-3 px-3 text-right whitespace-nowrap text-[#8a8a8a]">
                                 {formatCurrency(h.lastPrice)}
                               </td>
-                              <td className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
+                              <td data-label="Valeur" className="py-3 px-3 text-right whitespace-nowrap text-[#f5f5f5] font-bold">
                                 {formatCurrency(h.totalValue)}
                               </td>
                             </tr>

@@ -176,7 +176,7 @@ const ContextCard: React.FC<ContextCardProps> = ({
     type="button"
     onClick={onToggle}
     aria-pressed={active}
-    className={`rounded-xl border p-3.5 text-left transition-all duration-200 flex flex-col justify-between ${
+    className={`flex min-h-[44px] flex-col justify-between rounded-xl border p-3 text-left transition-all duration-200 sm:p-3.5 ${
       active
         ? "border-[#c8a55e]/50 bg-[#c8a55e]/10 shadow-[0_0_15px_rgba(200,165,94,0.06)]"
         : "border-[rgba(255,255,255,0.06)] bg-[#0d0d0d] hover:border-[rgba(255,255,255,0.12)]"
@@ -193,8 +193,8 @@ const ContextCard: React.FC<ContextCardProps> = ({
           {active && <Check size={11} className="text-[#0a0a0a] stroke-[3]" />}
         </span>
       </div>
-      <p className="mt-2.5 text-xs font-semibold text-[#f5f5f5] tracking-tight">{title}</p>
-      <p className="mt-1 text-[11px] leading-relaxed text-[#8a8a8a] line-clamp-2">
+      <p className="mt-2 text-[11px] font-semibold tracking-tight text-[#f5f5f5] sm:mt-2.5 sm:text-xs">{title}</p>
+      <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-[#8a8a8a] sm:text-[11px]">
         {description}
       </p>
     </div>
@@ -567,11 +567,11 @@ const AIAnalysis: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-4 animate-fade-in sm:space-y-6">
       {/* En-tête */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
               Conseiller IA
             </h1>
@@ -579,11 +579,11 @@ const AIAnalysis: React.FC = () => {
               <User className="w-3.5 h-3.5 text-[#c8a55e]" /> Profil de {currentUser}
             </span>
           </div>
-          <p className="text-sm text-[#8a8a8a] mt-1">
+          <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
             Vision complète à 360° sur votre patrimoine, votre budget et votre stratégie. Posez n'importe quelle question financière : l'IA dispose d'outils en direct pour consulter les cours de marché, décomposer vos ETF et simuler vos investissements.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-center">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
             <Wrench size={12} /> Tools intégrés
           </span>
@@ -595,7 +595,7 @@ const AIAnalysis: React.FC = () => {
 
       {/* Clé API manquante */}
       {!hasApiKey && (
-        <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 sm:rounded-lg sm:p-4">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
           <div className="text-sm text-amber-200">
             <p className="font-medium">Clé API Gemini non configurée</p>
@@ -630,7 +630,7 @@ const AIAnalysis: React.FC = () => {
             <button
               type="button"
               onClick={selectAll}
-              className="text-xs text-[#8a8a8a] hover:text-[#f5f5f5] px-2.5 py-1 rounded-md hover:bg-white/5 transition-colors"
+              className="min-h-[40px] rounded-md px-2.5 py-1 text-xs text-[#8a8a8a] transition-colors hover:bg-white/5 hover:text-[#f5f5f5]"
             >
               Tout cocher
             </button>
@@ -638,7 +638,7 @@ const AIAnalysis: React.FC = () => {
             <button
               type="button"
               onClick={deselectAll}
-              className="text-xs text-[#8a8a8a] hover:text-[#f5f5f5] px-2.5 py-1 rounded-md hover:bg-white/5 transition-colors"
+              className="min-h-[40px] rounded-md px-2.5 py-1 text-xs text-[#8a8a8a] transition-colors hover:bg-white/5 hover:text-[#f5f5f5]"
             >
               Tout décocher
             </button>
@@ -649,7 +649,7 @@ const AIAnalysis: React.FC = () => {
           Le conseiller n'analyse que les volets cochés. Vous gardez un contrôle total sur les informations partagées.
         </p>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           {contextCards.map((card, index) => (
             <ContextCard key={index} {...card} />
           ))}
@@ -706,7 +706,7 @@ const AIAnalysis: React.FC = () => {
               sendQuestion(question, true);
             }
           }}
-          rows={3}
+          rows={4}
           placeholder="Ex. : analyse mon portefeuille, vers quoi investir mes 500 € d'épargne résiduelle ce mois-ci ? Vérifie les cours des ETF monde et simule la projection."
           className="input resize-y"
         />
@@ -724,12 +724,12 @@ const AIAnalysis: React.FC = () => {
           ))}
         </div>
 
-        <div className="mt-4 flex items-center gap-3 flex-wrap">
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <button
             type="button"
             onClick={() => sendQuestion(question, true)}
             disabled={loading || !question.trim() || !hasApiKey}
-            className="btn-primary inline-flex items-center gap-2 disabled:pointer-events-none disabled:opacity-50"
+            className="btn-primary inline-flex w-full items-center justify-center gap-2 disabled:pointer-events-none disabled:opacity-50 sm:w-auto"
           >
             {loading ? (
               <>

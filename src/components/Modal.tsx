@@ -40,9 +40,9 @@ export interface ModalProps {
 }
 
 /**
- * Modale commune à toute l'application : titre sans logo, largeur adaptée au
- * contenu, hauteur limitée à l'écran avec corps défilant, fermeture par la
- * croix, Échap ou clic à l'extérieur, focus piégé dans le dialogue.
+ * Modale commune à toute l'application.
+ * Sur mobile, elle devient une feuille basse compacte plein écran avec zones
+ * sûres iOS ; sur ordinateur, une boîte centrée classique.
  */
 const Modal: React.FC<ModalProps> = ({
   open = true,
@@ -138,7 +138,7 @@ const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="modal-overlay-sheet fixed inset-0 z-[60] flex items-end justify-center bg-black/70 backdrop-blur-sm md:items-center md:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !closeDisabled) onClose();
       }}
@@ -150,13 +150,17 @@ const Modal: React.FC<ModalProps> = ({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : titleId}
         tabIndex={-1}
-        className={`relative flex max-h-[90vh] w-full ${maxWidth} flex-col overflow-hidden rounded-xl border border-[rgba(255,255,255,0.1)] bg-[#141414] shadow-2xl`}
+        className={`modal-panel relative flex max-h-[calc(100dvh-0.75rem)] w-full ${maxWidth} flex-col overflow-hidden rounded-t-2xl border border-[rgba(255,255,255,0.1)] bg-[#141414] shadow-2xl md:max-h-[90vh] md:rounded-xl`}
       >
-        <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6 sm:pt-6">
-          <div className="min-w-0">
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/15 md:hidden"
+        />
+        <div className="flex items-start justify-between gap-3 px-4 pb-2 pt-2 md:px-6 md:pb-0 md:pt-6">
+          <div className="min-w-0 pt-1 md:pt-0">
             <h2
               id={titleId}
-              className="break-words text-lg font-semibold text-[#f5f5f5]"
+              className="break-words text-base font-semibold text-[#f5f5f5] md:text-lg"
             >
               {title}
             </h2>
@@ -169,16 +173,16 @@ const Modal: React.FC<ModalProps> = ({
             onClick={onClose}
             disabled={closeDisabled}
             aria-label="Fermer"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#8a8a8a] transition-colors hover:bg-[rgba(255,255,255,0.06)] hover:text-[#f5f5f5] disabled:cursor-not-allowed disabled:opacity-40"
+            className="modal-close inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#8a8a8a] transition-colors hover:bg-[rgba(255,255,255,0.06)] hover:text-[#f5f5f5] disabled:cursor-not-allowed disabled:opacity-40 md:h-8 md:w-8 md:rounded-lg"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 md:h-4 md:w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
+        <div className="modal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3 md:px-6 md:pb-6 md:pt-4">
           {children}
         </div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[rgba(255,255,255,0.08)] px-5 py-3 sm:px-6">
+          <div className="modal-footer-safe flex flex-wrap items-center justify-end gap-2 border-t border-[rgba(255,255,255,0.08)] px-4 pt-3 md:px-6 md:py-3">
             {footer}
           </div>
         )}

@@ -99,7 +99,7 @@ const AppShell = () => {
         <Sidebar />
         <main className="main-content">
           <TopHeader />
-          <div className="max-w-[1400px] mx-auto px-6 py-8">
+          <div className="max-w-[1400px] mx-auto px-4 py-4 sm:px-6 sm:py-8">
             <ErrorBoundary fallbackTitle="Erreur de chargement de la page">
               <Routes>
                 <Route path="/" element={<Dashboard />} />

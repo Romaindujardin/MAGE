@@ -589,12 +589,12 @@ export const Savings: React.FC = () => {
   }, [latestStrategy, pocketsList, allPlacements]);
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-5 pb-6 sm:space-y-8 sm:pb-16">
       {/* 1. Header & Actions Rapides */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] pb-5">
+      <div className="flex flex-col justify-between gap-2 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:gap-4 sm:pb-5 md:flex-row md:items-center">
         <div>
           <div>
-            <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
                 Épargne & Placements Réels
               </h1>
@@ -602,7 +602,7 @@ export const Savings: React.FC = () => {
                 <Users className="w-3.5 h-3.5" /> Espace Foyer
               </span>
             </div>
-            <p className="text-sm text-[#555555] mt-0.5">
+            <p className="mt-0.5 hidden text-sm text-[#555555] sm:block">
               Suivi concret de vos capitaux placés, historique des poches et
               évolution mois par mois.
             </p>
@@ -611,16 +611,16 @@ export const Savings: React.FC = () => {
       </div>
 
       {/* 2. Cartes KPIs & Synthèse Globale */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {/* Total Placé Tout Temps */}
-        <div className="card flex flex-col items-center justify-center text-center">
-          <p className="text-sm font-medium text-[#8a8a8a]">
+        <div className="card flex flex-col items-start justify-center text-left sm:items-center sm:text-center">
+          <p className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
             Capital suivi
           </p>
-          <p className="text-2xl font-bold text-[#f5f5f5]">
+          <p className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
             {formatEur(totalTrackedCapital)}
           </p>
-          <p className="text-xs text-[#8a8a8a] mt-2">
+          <p className="mt-1.5 text-[10px] leading-tight text-[#8a8a8a] sm:mt-2 sm:text-xs">
             Dont {formatEur(totalInitialCapital)} au départ et {allPlacements.length} versement
             {allPlacements.length > 1 ? "s" : ""} enregistré
             {allPlacements.length > 1 ? "s" : ""}
@@ -628,44 +628,44 @@ export const Savings: React.FC = () => {
         </div>
 
         {/* Moyenne Mensuelle */}
-        <div className="card flex flex-col items-center justify-center text-center">
-          <p className="text-sm font-medium text-[#8a8a8a]">
+        <div className="card flex flex-col items-start justify-center text-left sm:items-center sm:text-center">
+          <p className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
             Moyenne Mensuelle
           </p>
-          <p className="text-2xl font-bold text-[#f5f5f5]">
+          <p className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
             {formatEur(monthlyAveragePlaced)}
             <span className="text-xs font-normal text-[#555555] ml-1">
               / mois
             </span>
           </p>
-          <p className="text-xs text-[#8a8a8a] mt-2">
+          <p className="mt-1.5 text-[10px] leading-tight text-[#8a8a8a] sm:mt-2 sm:text-xs">
             Sur {activeMonthsWithData} mois actif
             {activeMonthsWithData > 1 ? "s" : ""}
           </p>
         </div>
 
         {/* Taux d'épargne réel moyen */}
-        <div className="card flex flex-col items-center justify-center text-center">
-          <p className="text-sm font-medium text-[#8a8a8a]">
+        <div className="card flex flex-col items-start justify-center text-left sm:items-center sm:text-center">
+          <p className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
             Taux d'Épargne Moyen
           </p>
-          <p className="text-2xl font-bold text-[#f5f5f5]">
+          <p className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
             {averageRealSavingsRate}%
           </p>
-          <p className="text-xs text-[#8a8a8a] mt-2">
+          <p className="mt-1.5 text-[10px] leading-tight text-[#8a8a8a] sm:mt-2 sm:text-xs">
             Part réelle des revenus consacrée aux placements
           </p>
         </div>
 
         {/* Répartition Couple / Poches */}
-        <div className="card flex flex-col items-center justify-center text-center">
-          <p className="text-sm font-medium text-[#8a8a8a]">
+        <div className="card flex flex-col items-start justify-center text-left sm:items-center sm:text-center">
+          <p className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
             {isSoloMode ? "Poches Suivies" : "Répartition du Couple"}
           </p>
           <div className="mt-2 w-full">
             {isSoloMode ? (
               <>
-                <div className="text-2xl font-black text-[#f5f5f5]">
+                <div className="text-lg font-black text-[#f5f5f5] sm:text-2xl">
                   {activePockets.length} actives
                 </div>
                 <div className="text-xs text-[#555555] mt-1">
@@ -712,7 +712,7 @@ export const Savings: React.FC = () => {
       </div>
 
       {/* 3. Section Graphiques Interactifs */}
-      <div className="bg-[#111111] border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] rounded-2xl p-5 shadow-xs space-y-4">
+      <div className="space-y-4 rounded-2xl border border-[rgba(255,255,255,0.06)] bg-[#111111] p-4 shadow-xs sm:p-5">
         {/* En-tête des graphiques avec onglets */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] pb-3">
           <div>
@@ -1441,8 +1441,8 @@ export const Savings: React.FC = () => {
             Aucun versement ne correspond aux critères de recherche.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto table-cards-wrap">
+            <table className="w-full text-left text-xs table-cards">
               <thead>
                 <tr className="border-b border-[rgba(255,255,255,0.06)] text-[#555555] font-semibold uppercase tracking-wider text-[10px]">
                   <th className="py-2.5 px-3">Date</th>
@@ -1461,13 +1461,13 @@ export const Savings: React.FC = () => {
                       key={item.id}
                       className="hover:bg-[rgba(255,255,255,0.04)] transition"
                     >
-                      <td className="py-3 px-3 text-[#555555] whitespace-nowrap">
+                      <td data-card-primary="" data-label="Date" className="py-3 px-3 text-[#555555] whitespace-nowrap">
                         {item.date}
                       </td>
-                      <td className="py-3 px-3 font-bold text-[#f5f5f5]">
+                      <td data-label="Libellé" className="py-3 px-3 font-bold text-[#f5f5f5]">
                         {item.label}
                       </td>
-                      <td className="py-3 px-3">
+                      <td data-label="Poche" className="py-3 px-3">
                         <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold bg-[#1a1a1a] bg-[#161616]">
                           <span
                             className="w-2 h-2 rounded-full"
@@ -1477,7 +1477,7 @@ export const Savings: React.FC = () => {
                         </span>
                       </td>
                       {!isSoloMode && (
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td data-label="Bénéficiaire" className="py-3 px-3 whitespace-nowrap">
                           <span
                             className="px-2 py-0.5 rounded-full text-[11px] font-bold"
                             style={{
@@ -1491,10 +1491,10 @@ export const Savings: React.FC = () => {
                           </span>
                         </td>
                       )}
-                      <td className="py-3 px-3 text-[#555555] whitespace-nowrap">
+                      <td data-label="Mois" className="py-3 px-3 text-[#555555] whitespace-nowrap">
                         {formatMonthLabel(item.monthKey)}
                       </td>
-                      <td className="py-3 px-3 text-right font-black text-emerald-600 dark:text-emerald-400 text-sm whitespace-nowrap">
+                      <td data-label="Montant" className="py-3 px-3 text-right font-black text-emerald-600 dark:text-emerald-400 text-sm whitespace-nowrap">
                         +{formatEur(item.amount)}
                       </td>
                     </tr>
@@ -1503,10 +1503,11 @@ export const Savings: React.FC = () => {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] font-bold text-[#f5f5f5] text-xs">
-                  <td colSpan={isSoloMode ? 3 : 4} className="py-3 px-3">
+                  <td data-label="Total" colSpan={isSoloMode ? 3 : 4} className="py-3 px-3">
                     Total filtré ({filteredPlacementsLog.length} opérations)
                   </td>
                   <td
+                    data-label="Montant"
                     colSpan={2}
                     className="py-3 px-3 text-right text-emerald-600 dark:text-emerald-400 text-sm font-black"
                   >

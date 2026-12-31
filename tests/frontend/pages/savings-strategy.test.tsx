@@ -292,7 +292,13 @@ describe("page SavingsStrategy", () => {
       "Taux d'Épargne Global",
     ]) {
       const card = screen.getByText(label).closest(".card");
-      expect(card).toHaveClass("items-center", "justify-center", "text-center");
+      expect(card).toHaveClass(
+        "items-start",
+        "justify-center",
+        "text-left",
+        "sm:items-center",
+        "sm:text-center",
+      );
     }
     expect(screen.getByText("Sources de Revenus")).toBeInTheDocument();
     expect(screen.getByText("Salaire Romain")).toBeInTheDocument();

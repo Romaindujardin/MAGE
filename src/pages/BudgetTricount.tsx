@@ -878,7 +878,7 @@ const BudgetTricount: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Toast Feedback */}
       {toastMessage && (
         <div
@@ -895,9 +895,9 @@ const BudgetTricount: React.FC = () => {
       )}
 
       {/* En-tête Principal */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
         <div>
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
               Budget
             </h1>
@@ -910,7 +910,7 @@ const BudgetTricount: React.FC = () => {
               {isSoloMode ? "Espace Solo" : "Espace Foyer"}
             </span>
           </div>
-          <p className="text-sm text-[#8a8a8a] mt-1">
+          <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
             Confrontation entre vos revenus, vos dépenses réelles et les
             objectifs de votre stratégie d'épargne.
           </p>
@@ -918,7 +918,7 @@ const BudgetTricount: React.FC = () => {
       </div>
 
       {/* Volets des Mois */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)]">
+      <div className="flex flex-col justify-between gap-2 border-b border-[rgba(255,255,255,0.06)] sm:flex-row sm:items-center sm:gap-3">
         <ScrollableTabs
           ariaLabel="Onglets des mois"
           className="flex items-center space-x-2 sm:space-x-6 py-0.5"
@@ -930,7 +930,7 @@ const BudgetTricount: React.FC = () => {
                 key={m}
                 type="button"
                 onClick={() => setSelectedMonth(m)}
-                className={`pb-2.5 text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+                className={`flex min-h-[44px] items-center gap-2 whitespace-nowrap border-b-2 pb-2.5 text-sm font-bold transition-all ${
                   isActive
                     ? "border-[#c8a55e] text-[#c8a55e] text-[#c8a55e]"
                     : "border-transparent text-[#555555] hover:text-[#f5f5f5] hover:text-[#f5f5f5]"
@@ -947,7 +947,7 @@ const BudgetTricount: React.FC = () => {
         </ScrollableTabs>
 
         {/* Barre d'action : boutons (passent à la ligne sur très petit écran) */}
-        <div className="flex flex-wrap items-center justify-end gap-2 pb-2">
+        <div className="budget-actions flex flex-wrap items-center justify-end gap-2 pb-1 sm:pb-2">
           {/* Bouton Sauvegardes */}
           <button
             type="button"
@@ -1055,27 +1055,27 @@ const BudgetTricount: React.FC = () => {
       </div>
 
       {/* 4 Cartes Métriques Clés du Mois */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-2 lg:grid-cols-4">
         {/* 1. Revenus Réels */}
-        <div className="card flex flex-col items-center justify-center text-center relative group">
-          <div className="flex items-center justify-center">
-            <span className="text-sm font-medium text-[#8a8a8a]">
+        <div className="budget-kpi card relative flex flex-col items-start justify-center text-left group sm:items-center sm:text-center">
+          <div className="budget-income-head flex w-full flex-wrap items-center justify-between gap-1 sm:w-auto sm:justify-center sm:pr-0">
+            <span className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
               Revenus Réels ({formatMonthLabel(selectedMonth).split(" ")[0]})
             </span>
             <button
               type="button"
               onClick={handleOpenIncomeModal}
-              className="text-[#555555] hover:text-[#c8a55e] dark:hover:text-primary-400 transition p-1"
+              className="budget-income-edit text-[#555555] hover:text-[#c8a55e] dark:hover:text-primary-400 transition p-1"
               title="Ajuster les revenus réels"
             >
               <Edit2 size={13} />
             </button>
           </div>
           <div className="mt-1">
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400 sm:text-2xl">
               {formatEur(summary.totalIncome)}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#555555] mt-2">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 mt-1.5 text-[10px] leading-tight text-[#555555] sm:mt-2 sm:text-xs">
               {householdMembers.map((member, index) => {
                 const income =
                   summary.memberIncomes?.[member.id] ??
@@ -1100,9 +1100,9 @@ const BudgetTricount: React.FC = () => {
         </div>
 
         {/* 2. Dépenses Fixes & Courantes */}
-        <div className="card flex flex-col items-center justify-center text-center">
-          <div className="flex items-center justify-center gap-2">
-            <span className="text-sm font-medium text-[#8a8a8a]">
+        <div className="budget-kpi card flex flex-col items-start justify-center text-left sm:items-center sm:text-center">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <span className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
               Dépenses Fixes
             </span>
             <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
@@ -1110,10 +1110,10 @@ const BudgetTricount: React.FC = () => {
             </span>
           </div>
           <div className="mt-1">
-            <div className="text-2xl font-bold text-[#f5f5f5]">
+            <div className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
               {formatEur(summary.totalExpenses)}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#555555] mt-2">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 mt-1.5 text-[10px] leading-tight text-[#555555] sm:mt-2 sm:text-xs">
               {householdMembers.map((member, index) => {
                 const paid =
                   summary.memberBudgetPaid?.[member.id] ??
@@ -1138,9 +1138,9 @@ const BudgetTricount: React.FC = () => {
         </div>
 
         {/* 3. Capacité d'Épargne Réelle */}
-        <div className="card flex flex-col items-center justify-center text-center">
-          <div className="flex items-center justify-center gap-2">
-            <span className="text-sm font-medium text-[#8a8a8a]">
+        <div className="budget-kpi card flex flex-col items-start justify-center text-left sm:items-center sm:text-center">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <span className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
               Capacité d'Épargne
             </span>
             <span
@@ -1155,7 +1155,7 @@ const BudgetTricount: React.FC = () => {
           </div>
           <div className="mt-1">
             <div
-              className={`text-2xl font-bold ${
+              className={`text-lg font-bold sm:text-2xl ${
                 summary.realSavingsAmount >= 0
                   ? "text-indigo-600 dark:text-indigo-400"
                   : "text-rose-600 dark:text-rose-400"
@@ -1164,7 +1164,7 @@ const BudgetTricount: React.FC = () => {
               {formatEur(summary.realSavingsAmount)}
             </div>
             <div
-              className="flex items-center justify-center gap-2 text-xs text-[#555555] mt-2"
+              className="flex items-center justify-center gap-2 mt-1.5 text-[10px] leading-tight text-[#555555] sm:mt-2 sm:text-xs"
               title={`Total placé : ${formatEur(summary.totalPlacements)} • Libre : ${formatEur(summary.unplacedSavings)}`}
             >
               {householdMembers.map((member, index) => {
@@ -1192,7 +1192,7 @@ const BudgetTricount: React.FC = () => {
 
         {/* 4. Équilibrage Tricount */}
         <div
-          className={`card flex flex-col items-center justify-center text-center transition ${
+          className={`budget-kpi card flex flex-col items-start justify-center text-left transition sm:items-center sm:text-center ${
             canSettle ? "cursor-pointer hover:border-[#c8a55e]/40" : ""
           }`}
           onClick={canSettle ? () => handleOpenSettlement() : undefined}
@@ -1214,7 +1214,7 @@ const BudgetTricount: React.FC = () => {
               : undefined
           }
         >
-          <span className="text-sm font-medium text-[#8a8a8a]">
+          <span className="text-xs font-medium text-[#8a8a8a] sm:text-sm">
             Équilibre Tricount
           </span>
           <div className="mt-1">
@@ -1343,7 +1343,7 @@ const BudgetTricount: React.FC = () => {
             <button
               type="button"
               onClick={toggleAllPockets}
-              className="text-xs px-2.5 py-1 rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#141414] text-[#a0a0a0] hover:text-[#f5f5f5] hover:border-[rgba(255,255,255,0.15)] transition whitespace-nowrap"
+              className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#141414] px-2.5 py-2 text-xs text-[#a0a0a0] transition hover:border-[rgba(255,255,255,0.15)] hover:text-[#f5f5f5]"
             >
               {areAllExpanded ? "Tout replier" : "Tout déplier"}
             </button>
@@ -1519,8 +1519,8 @@ const BudgetTricount: React.FC = () => {
                           Aucun revenu enregistré pour ce mois.
                         </div>
                       ) : (
-                        <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#121212]">
-                          <table className="min-w-full text-xs">
+                        <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#121212] table-cards-wrap">
+                          <table className="min-w-full text-xs table-cards">
                             <thead className="bg-[#0a0a0a] dark:bg-[#181818] border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#555555]">
                               <tr>
                                 <th className="px-3 py-2 text-left font-semibold">
@@ -1553,10 +1553,10 @@ const BudgetTricount: React.FC = () => {
                                     key={inc.id}
                                     className="hover:bg-[#0a0a0a]/80 dark:hover:bg-[#1e1e1e] transition-colors"
                                   >
-                                    <td className="px-3 py-2 text-[#555555] whitespace-nowrap">
+                                    <td data-card-primary="" data-label="Date" className="px-3 py-2 text-[#555555] whitespace-nowrap">
                                       {inc.date}
                                     </td>
-                                    <td className="px-3 py-2 font-medium text-[#f5f5f5]">
+                                    <td data-label="Libellé" className="px-3 py-2 font-medium text-[#f5f5f5]">
                                       <div className="flex items-center gap-1.5">
                                         <span>{inc.label}</span>
                                         {inc.source === "bank_import" && (() => {
@@ -1574,7 +1574,7 @@ const BudgetTricount: React.FC = () => {
                                         </div>
                                       )}
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap">
+                                    <td data-label="Bénéficiaire" className="px-3 py-2 whitespace-nowrap">
                                       <span
                                         style={
                                           isShared
@@ -1590,10 +1590,10 @@ const BudgetTricount: React.FC = () => {
                                         {benName}
                                       </span>
                                     </td>
-                                    <td className="px-3 py-2 text-right whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
+                                    <td data-label="Montant" className="px-3 py-2 text-right whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
                                       +{formatEur(inc.amount)}
                                     </td>
-                                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                                    <td data-label="Actions" className="px-3 py-2 text-right whitespace-nowrap">
                                       <div className="flex items-center justify-end gap-1">
                                         <button
                                           type="button"
@@ -1890,8 +1890,8 @@ const BudgetTricount: React.FC = () => {
                           mois.
                         </div>
                       ) : (
-                        <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#121212]">
-                          <table className="min-w-full text-xs">
+                        <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#121212] table-cards-wrap">
+                          <table className="min-w-full text-xs table-cards">
                             <thead className="bg-[#0a0a0a] dark:bg-[#181818] border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#555555]">
                               <tr>
                                 <th className="px-3 py-2 text-left font-semibold">
@@ -1929,10 +1929,10 @@ const BudgetTricount: React.FC = () => {
                                     key={exp.id}
                                     className="hover:bg-[#0a0a0a]/80 dark:hover:bg-[#1e1e1e] transition-colors"
                                   >
-                                    <td className="px-3 py-2 text-[#555555] whitespace-nowrap">
+                                    <td data-card-primary="" data-label="Date" className="px-3 py-2 text-[#555555] whitespace-nowrap">
                                       {exp.date}
                                     </td>
-                                    <td className="px-3 py-2 font-medium text-[#f5f5f5]">
+                                    <td data-label="Libellé" className="px-3 py-2 font-medium text-[#f5f5f5]">
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         <span>{exp.label}</span>
                                         {exp.subPocketName && (
@@ -1960,7 +1960,7 @@ const BudgetTricount: React.FC = () => {
                                         </div>
                                       )}
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap">
+                                    <td data-label="Payé par" className="px-3 py-2 whitespace-nowrap">
                                       <span
                                         style={payerTheme.badgeStyle}
                                         className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
@@ -1968,7 +1968,7 @@ const BudgetTricount: React.FC = () => {
                                         {payerName}
                                       </span>
                                     </td>
-                                    <td className="px-3 py-2 whitespace-nowrap">
+                                    <td data-label="Répartition" className="px-3 py-2 whitespace-nowrap">
                                       <span
                                         style={splitBadge.style}
                                         className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
@@ -1976,10 +1976,10 @@ const BudgetTricount: React.FC = () => {
                                         {splitBadge.label}
                                       </span>
                                     </td>
-                                    <td className="px-3 py-2 text-right whitespace-nowrap font-bold text-[#f5f5f5]">
+                                    <td data-label="Montant" className="px-3 py-2 text-right whitespace-nowrap font-bold text-[#f5f5f5]">
                                       {formatEur(exp.amount)}
                                     </td>
-                                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                                    <td data-label="Actions" className="px-3 py-2 text-right whitespace-nowrap">
                                       <div className="flex items-center justify-end gap-1">
                                         <button
                                           type="button"
@@ -2373,8 +2373,8 @@ const BudgetTricount: React.FC = () => {
                             poche pour ce mois.
                           </div>
                         ) : (
-                          <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#121212]">
-                            <table className="min-w-full text-xs">
+                          <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] bg-[#111111] dark:bg-[#121212] table-cards-wrap">
+                            <table className="min-w-full text-xs table-cards">
                               <thead className="bg-[#0a0a0a] dark:bg-[#181818] border-b border-[rgba(255,255,255,0.06)] border-[rgba(255,255,255,0.06)] text-[#555555]">
                                 <tr>
                                   <th className="px-3 py-2 text-left font-semibold">
@@ -2412,10 +2412,10 @@ const BudgetTricount: React.FC = () => {
                                       key={exp.id}
                                       className="hover:bg-[#0a0a0a]/80 dark:hover:bg-[#1e1e1e] transition-colors"
                                     >
-                                      <td className="px-3 py-2 text-[#555555] whitespace-nowrap">
+                                      <td data-card-primary="" data-label="Date" className="px-3 py-2 text-[#555555] whitespace-nowrap">
                                         {exp.date}
                                       </td>
-                                      <td className="px-3 py-2 font-medium text-[#f5f5f5]">
+                                      <td data-label="Libellé" className="px-3 py-2 font-medium text-[#f5f5f5]">
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <span>{exp.label}</span>
                                           <span className="text-[9px] px-1.5 py-0.2 rounded font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
@@ -2450,7 +2450,7 @@ const BudgetTricount: React.FC = () => {
                                           </div>
                                         )}
                                       </td>
-                                      <td className="px-3 py-2 whitespace-nowrap">
+                                      <td data-label="Payé par" className="px-3 py-2 whitespace-nowrap">
                                         <span
                                           style={payerTheme.badgeStyle}
                                           className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
@@ -2458,7 +2458,7 @@ const BudgetTricount: React.FC = () => {
                                           {payerName}
                                         </span>
                                       </td>
-                                      <td className="px-3 py-2 whitespace-nowrap">
+                                      <td data-label="Répartition" className="px-3 py-2 whitespace-nowrap">
                                         <span
                                           style={splitBadge.style}
                                           className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
@@ -2466,10 +2466,10 @@ const BudgetTricount: React.FC = () => {
                                           {splitBadge.label}
                                         </span>
                                       </td>
-                                      <td className="px-3 py-2 text-right whitespace-nowrap font-bold text-indigo-600 dark:text-indigo-400">
+                                      <td data-label="Montant" className="px-3 py-2 text-right whitespace-nowrap font-bold text-indigo-600 dark:text-indigo-400">
                                         {formatEur(exp.amount)}
                                       </td>
-                                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                                      <td data-label="Actions" className="px-3 py-2 text-right whitespace-nowrap">
                                         <div className="flex items-center justify-end gap-1">
                                           <button
                                             type="button"

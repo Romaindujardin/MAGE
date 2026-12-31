@@ -2,14 +2,14 @@ import { test, expect } from "@playwright/test";
 import { openAuthenticatedApp } from "./helpers";
 
 test.describe("Responsive et résilience", () => {
-  test("sur mobile, le dock inférieur permet de changer de page", async ({ browser }) => {
+  test("sur mobile, la barre d'onglets et la feuille Plus permettent de changer de page", async ({ browser }) => {
     const { context, page } = await openAuthenticatedApp(browser, {
       prefix: "mobile",
       viewport: { width: 390, height: 844 },
     });
 
     await expect(page.getByRole("heading", { level: 1, name: "Patrimoine" })).toHaveCount(0);
-    // La sidebar est masquée sur mobile, seul le dock reste visible.
+    // La sidebar est masquée sur mobile, seule la barre d'onglets reste visible.
     await expect(page.locator("aside.sidebar")).toBeHidden();
     await expect(page.locator("button.md\\:hidden")).toHaveCount(0);
 
@@ -17,12 +17,14 @@ test.describe("Responsive et résilience", () => {
     await expect(dock).toBeVisible();
     const dockBox = await dock.boundingBox();
     expect(dockBox).not.toBeNull();
-    // Le dock est détaché du bas de l'écran par un petit espace.
-    const dockGap = 844 - (dockBox!.y + dockBox!.height);
-    expect(dockGap).toBeGreaterThanOrEqual(8);
-    expect(dockGap).toBeLessThanOrEqual(24);
-    // Le dock est légèrement transparent.
-    const dockBackground = await dock.evaluate(
+    expect(dockBox!.x).toBe(0);
+    expect(dockBox!.width).toBe(390);
+    expect(dockBox!.height).toBeGreaterThanOrEqual(56);
+    // La barre est ancrée en bas de l'écran, au-dessus de la zone sûre.
+    expect(844 - (dockBox!.y + dockBox!.height)).toBeLessThanOrEqual(1);
+
+    const tabbar = page.locator(".mobile-tabbar");
+    const dockBackground = await tabbar.evaluate(
       (el) => getComputedStyle(el).backgroundColor,
     );
     const dockAlpha = dockBackground.startsWith("rgba")
@@ -31,86 +33,65 @@ test.describe("Responsive et résilience", () => {
     expect(dockAlpha).toBeGreaterThan(0.5);
     expect(dockAlpha).toBeLessThan(1);
 
-    // Le dock n'affiche que des icônes, sans nom sous les icônes.
-    await expect(dock.getByText("Synthèse", { exact: true })).toHaveCount(0);
-    await expect(dock.getByText("Stratégie", { exact: true })).toHaveCount(0);
-    await expect(dock.getByText("Profil", { exact: true })).toHaveCount(0);
+    // Quatre destinations principales libellées et un bouton Plus.
+    for (const name of ["Synthèse", "Patrimoine", "Budget", "Épargne"]) {
+      await expect(dock.getByText(name, { exact: true })).toBeVisible();
+      await expect(dock.getByRole("link", { name, exact: true })).toBeVisible();
+    }
     const dockLinks = dock.getByRole("link");
-    await expect(dockLinks).toHaveCount(7);
+    await expect(dockLinks).toHaveCount(4);
+    const plusButton = dock.getByRole("button", { name: "Plus", exact: true });
+    await expect(plusButton).toBeVisible();
+    await expect(plusButton).toHaveText("Plus");
+    await expect(plusButton).toHaveAttribute("aria-expanded", "false");
+
     const syntheseLink = dock.getByRole("link", {
       name: "Synthèse",
       exact: true,
     });
-    const strategyLink = dock.getByRole("link", {
-      name: "Stratégie",
-      exact: true,
-    });
-    await expect(strategyLink).toBeVisible();
-    await expect(strategyLink).toHaveAttribute("href", "/strategy");
+    await expect(syntheseLink).toHaveAttribute("aria-current", "page");
+    await expect(syntheseLink).toHaveClass(/text-\[#c8a55e\]/);
     await expect(
-      syntheseLink.locator(".mobile-dock-indicator"),
-    ).toHaveCSS("background-color", "rgb(200, 165, 94)");
-    await expect(
-      strategyLink.locator(".mobile-dock-indicator"),
-    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    const dockEntryBoxes = await dockLinks.evaluateAll((els) =>
+      dock.getByRole("link", { name: "Patrimoine", exact: true }),
+    ).not.toHaveAttribute("aria-current");
+
+    const dockEntryBoxes = await dock.locator("a, button").evaluateAll((els) =>
       els.map((el) => {
         const rect = el.getBoundingClientRect();
-        return { width: rect.width, height: rect.height };
+        return { left: rect.left, right: rect.right, width: rect.width, height: rect.height };
       }),
     );
+    expect(dockEntryBoxes).toHaveLength(5);
     for (const entryBox of dockEntryBoxes) {
-      expect(entryBox.width).toBeGreaterThanOrEqual(40);
-      expect(entryBox.height).toBeGreaterThanOrEqual(40);
-    }
-    // L'icône est centrée dans le bouton, sans compter le trait doré.
-    const iconCenterOffsets = await dock
-      .locator("a, button")
-      .evaluateAll((els) =>
-        els.map((el) => {
-          const entry = el.getBoundingClientRect();
-          const icon = el.querySelector(
-            "svg, img, span:not(.mobile-dock-indicator)",
-          );
-          if (!icon) return null;
-          const iconBox = icon.getBoundingClientRect();
-          return Math.abs(
-            iconBox.top +
-              iconBox.height / 2 -
-              (entry.top + entry.height / 2),
-          );
-        }),
-      );
-    for (const offset of iconCenterOffsets) {
-      expect(offset).not.toBeNull();
-      expect(offset!).toBeLessThanOrEqual(1);
+      expect(entryBox.left).toBeGreaterThanOrEqual(0);
+      expect(entryBox.right).toBeLessThanOrEqual(390);
+      expect(entryBox.width).toBeGreaterThanOrEqual(44);
+      expect(entryBox.height).toBeGreaterThanOrEqual(44);
     }
 
-    // Le bouton Profil ouvre le menu du compte au-dessus du dock.
-    const profileButton = dock.getByRole("button", { name: /Profil de/ });
-    await profileButton.click();
+    // Le bouton Plus ouvre la feuille des destinations secondaires et du compte.
+    await plusButton.click();
+    await expect(plusButton).toHaveAttribute("aria-expanded", "true");
+    const sheet = page.getByRole("dialog", { name: "Plus" });
+    await expect(sheet).toBeVisible();
     await expect(page.getByText("Verrouiller la session")).toBeVisible();
-    const profileMenu = page.getByTestId("mobile-profile-menu");
-    const profileMenuBox = await profileMenu.boundingBox();
-    expect(profileMenuBox).not.toBeNull();
-    expect(profileMenuBox!.x).toBeGreaterThan(0);
-    // Le menu du profil prend seulement la largeur nécessaire, pas celle du dock.
-    expect(profileMenuBox!.width).toBeLessThan(dockBox!.width - 20);
-    expect(profileMenuBox!.x + profileMenuBox!.width).toBeLessThanOrEqual(390);
+    const sheetBox = await sheet.boundingBox();
+    expect(sheetBox).not.toBeNull();
+    expect(sheetBox!.x).toBe(0);
+    expect(sheetBox!.width).toBe(390);
+    expect(sheetBox!.y).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(sheetBox!.y + sheetBox!.height - 844)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Escape");
-    await expect(page.getByText("Verrouiller la session")).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
+    await expect(plusButton).toHaveAttribute("aria-expanded", "false");
 
     const patrimoineLink = dock.getByRole("link", { name: "Patrimoine", exact: true });
     await patrimoineLink.click();
     await expect(page).toHaveURL(/\/patrimoine$/);
     await expect(page.getByRole("heading", { level: 1, name: "Patrimoine", exact: true })).toBeVisible();
     await expect(patrimoineLink).toHaveAttribute("aria-current", "page");
-    await expect(
-      patrimoineLink.locator(".mobile-dock-indicator"),
-    ).toHaveCSS("background-color", "rgb(200, 165, 94)");
-    await expect(
-      syntheseLink.locator(".mobile-dock-indicator"),
-    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(patrimoineLink).toHaveClass(/text-\[#c8a55e\]/);
+    await expect(syntheseLink).not.toHaveAttribute("aria-current");
 
     // Le contenu reste lisible sans débordement horizontal du document.
     const overflow = await page.evaluate(
@@ -128,6 +109,11 @@ test.describe("Responsive et résilience", () => {
     await expect(
       expenseDialog.getByRole("heading", { name: "Nouvelle dépense" }),
     ).toBeVisible();
+    const expenseDialogBox = await expenseDialog.boundingBox();
+    expect(expenseDialogBox).not.toBeNull();
+    expect(expenseDialogBox!.x).toBeGreaterThanOrEqual(0);
+    expect(expenseDialogBox!.x + expenseDialogBox!.width).toBeLessThanOrEqual(390);
+    expect(expenseDialogBox!.y + expenseDialogBox!.height).toBeLessThanOrEqual(845);
     await expect(expenseDialog.getByPlaceholder("Ex: 45.50")).toHaveAttribute(
       "inputmode",
       "decimal",

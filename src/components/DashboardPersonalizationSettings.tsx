@@ -40,7 +40,7 @@ const DashboardPersonalizationSettings: React.FC<
           type="button"
           onClick={onShowAll}
           disabled={allVisible}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[rgba(255,255,255,0.1)] px-3 py-2 text-xs font-medium text-[#8a8a8a] transition-colors hover:border-[#c8a55e]/40 hover:text-[#f5f5f5] disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[rgba(255,255,255,0.1)] px-3 py-2 text-xs font-medium text-[#8a8a8a] transition-colors hover:border-[#c8a55e]/40 hover:text-[#f5f5f5] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Tout afficher

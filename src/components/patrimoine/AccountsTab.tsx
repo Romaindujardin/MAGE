@@ -788,7 +788,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                   type="button"
                   onClick={() => setFilter(key)}
                   className={cn(
-                    "rounded-md px-2.5 py-1 text-[11px] transition-colors",
+                    "min-h-[40px] rounded-md px-3 py-1 text-xs transition-colors sm:min-h-0 sm:px-2.5 sm:text-[11px]",
                     filter === key
                       ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e]"
                       : "text-[#8a8a8a] hover:text-[#f5f5f5]",
@@ -898,7 +898,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium text-[#f5f5f5]">
+                      <span className="break-words text-sm font-medium text-[#f5f5f5] sm:truncate">
                         {account.name}
                       </span>
                       {account.provider === "bourso-sidecar" && (
@@ -938,7 +938,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="hidden items-center gap-1 sm:flex">
                     <Button
                       size="sm"
                       variant="ghost"
@@ -976,7 +976,7 @@ const AccountsTab: React.FC<AccountsTabProps> = ({
                           </div>
                         )}
                       </div>
-                      <div className="flex flex-wrap content-start gap-2">
+                      <div className="account-actions grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:content-start">
                         {/* 1. Bouton Positions : pour comptes d'investissement (PEA, CTO, PEE, Crypto) ou tout compte détenant des positions (ex: Assurance-vie Gresham) */}
                         {isOwner && isInvestment && (
                           <Button
@@ -1966,7 +1966,7 @@ const HoldingsModal: React.FC<{
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs table-cards">
               <thead className="text-[#6a6a6a]">
                 <tr className="border-b border-[rgba(255,255,255,0.06)]">
                   <th className="py-2 pr-2 font-medium">Instrument</th>
@@ -1984,7 +1984,7 @@ const HoldingsModal: React.FC<{
                     holding.costBasis != null ? value - holding.costBasis : null;
                   return (
                     <tr key={holding.id} className="border-b border-[rgba(255,255,255,0.04)]">
-                      <td className="py-2 pr-2">
+                      <td data-card-primary="" data-label="Instrument" className="py-2 pr-2">
                         <p className="text-[#e5e5e5]">{holding.name || holding.ticker}</p>
                         <p className="text-[10px] text-[#6a6a6a]">
                           {holding.ticker || holding.isin ? (
@@ -1999,12 +1999,13 @@ const HoldingsModal: React.FC<{
                           )}
                         </p>
                       </td>
-                      <td className="py-2 pr-2 tabular-nums text-[#d4d4d4]">{holding.quantity}</td>
-                      <td className="py-2 pr-2 tabular-nums text-[#d4d4d4]">
+                      <td data-label="Quantité" className="py-2 pr-2 tabular-nums text-[#d4d4d4]">{holding.quantity}</td>
+                      <td data-label="Prix" className="py-2 pr-2 tabular-nums text-[#d4d4d4]">
                         {formatEur(holding.price)}
                       </td>
-                      <td className="py-2 pr-2 tabular-nums text-[#f5f5f5]">{formatEur(value)}</td>
+                      <td data-label="Valeur" className="py-2 pr-2 tabular-nums text-[#f5f5f5]">{formatEur(value)}</td>
                       <td
+                        data-label="P&L"
                         className={cn(
                           "py-2 pr-2 tabular-nums",
                           pnl == null ? "text-[#6a6a6a]" : pnl >= 0 ? "text-[#34d399]" : "text-[#f87171]",
@@ -2012,7 +2013,7 @@ const HoldingsModal: React.FC<{
                       >
                         {pnl == null ? "—" : formatEur(pnl, { signed: true })}
                       </td>
-                      <td className="py-2 text-right">
+                      <td data-label="Actions" className="py-2 text-right">
                         <Button size="sm" variant="ghost" onClick={() => remove(holding)}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>

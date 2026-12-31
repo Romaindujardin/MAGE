@@ -409,7 +409,7 @@ const LoansTab: React.FC<LoansTabProps> = ({
             </div>
 
             <div className="max-h-[45vh] overflow-y-auto rounded-lg border border-[rgba(255,255,255,0.06)]">
-              <table className="w-full text-left text-[11px]">
+              <table className="w-full text-left text-[11px] table-cards">
                 <thead className="sticky top-0 bg-[#141414] text-[#6a6a6a]">
                   <tr className="border-b border-[rgba(255,255,255,0.08)]">
                     <th className="px-2 py-2 font-medium">#</th>
@@ -431,13 +431,13 @@ const LoansTab: React.FC<LoansTabProps> = ({
                           paid ? "text-[#8a8a8a]" : "text-[#e5e5e5]"
                         }`}
                       >
-                        <td className="px-2 py-1.5">{installment.number}</td>
-                        <td className="px-2 py-1.5">{formatDate(installment.date)}</td>
-                        <td className="px-2 py-1.5 tabular-nums">{formatEur(installment.capital)}</td>
-                        <td className="px-2 py-1.5 tabular-nums">{formatEur(installment.interest)}</td>
-                        <td className="px-2 py-1.5 tabular-nums">{formatEur(installment.insurance)}</td>
-                        <td className="px-2 py-1.5 tabular-nums">{formatEur(installment.totalPayment)}</td>
-                        <td className="px-2 py-1.5 tabular-nums">
+                        <td data-card-primary="" data-label="#" className="px-2 py-1.5">{installment.number}</td>
+                        <td data-label="Date" className="px-2 py-1.5">{formatDate(installment.date)}</td>
+                        <td data-label="Capital" className="px-2 py-1.5 tabular-nums">{formatEur(installment.capital)}</td>
+                        <td data-label="Intérêts" className="px-2 py-1.5 tabular-nums">{formatEur(installment.interest)}</td>
+                        <td data-label="Assurance" className="px-2 py-1.5 tabular-nums">{formatEur(installment.insurance)}</td>
+                        <td data-label="Total" className="px-2 py-1.5 tabular-nums">{formatEur(installment.totalPayment)}</td>
+                        <td data-label="Restant" className="px-2 py-1.5 tabular-nums">
                           {formatEur(installment.remainingBalance)}
                         </td>
                       </tr>

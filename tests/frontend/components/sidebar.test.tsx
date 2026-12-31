@@ -104,71 +104,57 @@ describe("Sidebar", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("affiche le dock mobile en icônes seules avec l'entrée Stratégie active", () => {
-    const { container } = renderSidebar("/strategy");
+  it("affiche la barre d'onglets mobile à 4 entrées libellées et l'accès Plus", () => {
+    const { container } = renderSidebar("/budget");
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
-    for (const name of [
-      "Synthèse",
-      "Patrimoine",
-      "Marché",
-      "Budget",
-      "Stratégie",
-      "Épargne",
-      "Mage",
-    ]) {
+    for (const name of ["Synthèse", "Patrimoine", "Budget", "Épargne"]) {
       const link = within(dock).getByRole("link", { name });
       expect(link).toBeInTheDocument();
-      expect(link).toHaveAttribute("aria-label", name);
-      expect(link).not.toHaveClass("truncate");
-      expect(within(dock).queryByText(name)).toBeNull();
+      expect(within(dock).getByText(name)).toBeInTheDocument();
+      expect(link.querySelector("svg")).not.toBeNull();
     }
-    expect(within(dock).getAllByRole("link")).toHaveLength(7);
-    const strategyLink = within(dock).getByRole("link", {
-      name: "Stratégie",
-    });
-    expect(strategyLink).toHaveAttribute("href", "/strategy");
-    expect(strategyLink).toHaveAttribute("title", "Stratégie");
-    expect(strategyLink).toHaveAttribute("aria-current", "page");
-    expect(strategyLink).toHaveClass("text-[#c8a55e]");
-    expect(strategyLink.querySelectorAll("svg")).toHaveLength(1);
-    expect(
-      strategyLink.querySelector(".mobile-dock-indicator"),
-    ).toHaveClass("bg-[#c8a55e]");
+    expect(within(dock).getAllByRole("link")).toHaveLength(4);
     const budgetLink = within(dock).getByRole("link", { name: "Budget" });
-    expect(budgetLink).not.toHaveAttribute("aria-current");
-    expect(budgetLink).not.toHaveClass("text-[#c8a55e]");
-    expect(
-      budgetLink.querySelector(".mobile-dock-indicator"),
-    ).toHaveClass("bg-transparent");
+    expect(budgetLink).toHaveAttribute("aria-current", "page");
+    expect(budgetLink).toHaveClass("text-[#c8a55e]");
     expect(
       within(dock).getByRole("link", { name: "Synthèse" }),
     ).not.toHaveAttribute("aria-current");
-    expect(dock.querySelectorAll("svg").length).toBeGreaterThanOrEqual(5);
-    // L'ancien bouton hamburger et l'overlay ne sont plus rendus.
+    const plusButton = within(dock).getByRole("button", { name: "Plus" });
+    expect(plusButton).toHaveTextContent("Plus");
+    expect(plusButton).toHaveAttribute("aria-expanded", "false");
+    expect(within(dock).queryByRole("link", { name: "Marché" })).toBeNull();
     expect(container.querySelector("button.md\\:hidden")).toBeNull();
-    expect(container.querySelector("div.fixed.inset-0")).toBeNull();
   });
 
-  it("n'affiche l'icône Stratégie que dans le dock mobile", () => {
+  it("regroupe Marché, Stratégie et Conseiller IA dans la feuille Plus", () => {
     const { container } = renderSidebar("/strategy");
     const aside = container.querySelector("aside")!;
-    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
-    // Le sous-menu desktop reste un lien texte, sans l'icône Target du dock.
     const desktopStrategyLink = within(aside).getByRole("link", {
       name: "Stratégie",
     });
     expect(desktopStrategyLink.querySelector("svg")).toBeNull();
     expect(aside.querySelector(".lucide-target")).toBeNull();
-    const strategyLink = within(dock).getByRole("link", {
-      name: "Stratégie",
+    const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
+    expect(within(dock).queryByRole("link", { name: /Stratégie/ })).toBeNull();
+    const plusButton = within(dock).getByRole("button", { name: "Plus" });
+    expect(plusButton).toHaveClass("text-[#c8a55e]");
+    expect(plusButton).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(plusButton);
+    const sheet = screen.getByRole("dialog", { name: "Plus" });
+    for (const name of ["Marché", "Stratégie", "Conseiller IA"]) {
+      expect(
+        within(sheet).getByRole("link", { name: new RegExp(`^${name}`) }),
+      ).toBeInTheDocument();
+    }
+    const strategyLink = within(sheet).getByRole("link", {
+      name: /^Stratégie/,
     });
     expect(strategyLink).toHaveAttribute("href", "/strategy");
-    expect(strategyLink.querySelectorAll("svg")).toHaveLength(1);
-    expect(strategyLink.querySelector(".lucide-target")).not.toBeNull();
     expect(strategyLink).toHaveAttribute("aria-current", "page");
-    expect(
-      strategyLink.querySelector(".mobile-dock-indicator"),
-    ).toHaveClass("bg-[#c8a55e]");
+    expect(strategyLink.querySelector(".lucide-target")).not.toBeNull();
+    expect(within(sheet).getByText("Plan d'épargne mensuel")).toBeInTheDocument();
   });
 
   const invitationState = {
@@ -236,7 +222,7 @@ describe("Sidebar", () => {
     stubMobileViewport(false);
   });
 
-  it("en mode dock, affiche un badge rouge et les invitations dans le menu Profil", async () => {
+  it("en mode mobile, affiche un badge rouge et les invitations dans la feuille Plus", async () => {
     localStorage.setItem(
       "mage_budget_household_state_Romain",
       JSON.stringify(twoInvitationState),
@@ -246,9 +232,7 @@ describe("Sidebar", () => {
     renderSidebar("/");
 
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
-    const profileButton = within(dock).getByRole("button", {
-      name: /Profil de Romain/,
-    });
+    const plusButton = within(dock).getByRole("button", { name: /^Plus/ });
     await waitFor(() =>
       expect(within(dock).getByTestId("mobile-profile-badge")).toHaveTextContent(
         "2",
@@ -259,20 +243,22 @@ describe("Sidebar", () => {
       "rounded-full",
       "bg-red-500",
       "text-white",
-      "h-[11px]",
-      "min-w-[11px]",
+      "h-[15px]",
+      "min-w-[15px]",
     );
-    expect(profileButton).toHaveAccessibleName(
-      "Profil de Romain (2 notifications)",
-    );
-    // Aucune bulle persistante dans le dock ou sur la page avant ouverture.
+    expect(plusButton).toHaveAccessibleName("Plus, 2 notifications");
+    // Aucune bulle persistante dans la barre ou sur la page avant ouverture.
     expect(
       screen.queryByTestId("budget-household-invitations"),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(profileButton);
-    const profileMenu = screen.getByTestId("mobile-profile-menu");
-    const invitation = within(profileMenu).getByTestId(
+    fireEvent.click(plusButton);
+    const sheet = screen.getByTestId("mobile-profile-menu");
+    expect(sheet).toHaveAttribute("role", "dialog");
+    expect(sheet).toHaveAttribute("aria-label", "Plus");
+    expect(sheet).toHaveAttribute("aria-modal", "true");
+    expect(sheet).toHaveClass("mobile-sheet-panel", "w-full");
+    const invitation = within(sheet).getByTestId(
       "budget-household-invitations",
     );
     expect(invitation).toHaveTextContent(/Sophie/);
@@ -289,11 +275,6 @@ describe("Sidebar", () => {
     );
     expect(invitation).toHaveTextContent(/Camille/);
     expect(invitation).toHaveTextContent("2/2");
-    expect(profileMenu).toHaveClass(
-      "w-[min(21rem,calc(100vw-1.5rem))]",
-      "max-h-[calc(100dvh-5.5rem)]",
-      "overflow-y-auto",
-    );
   });
 
   it("en mode sidebar, la notification d'invitation reste persistante dans la sidebar", async () => {
@@ -314,33 +295,26 @@ describe("Sidebar", () => {
     expect(screen.queryByTestId("mobile-profile-badge")).toBeNull();
   });
 
-  it("ouvre le menu du profil depuis le dock et le ferme avec Échap", () => {
+  it("ouvre la feuille Plus et la ferme avec Échap", () => {
     renderSidebar("/");
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
-    const profileButton = within(dock).getByRole("button", {
-      name: "Profil de Romain",
-    });
-    expect(profileButton).toHaveAttribute("aria-expanded", "false");
-    expect(profileButton).not.toHaveTextContent("Profil");
-    expect(
-      profileButton.querySelector(".mobile-dock-indicator"),
-    ).toHaveClass("bg-transparent");
+    const plusButton = within(dock).getByRole("button", { name: "Plus" });
+    expect(plusButton).toHaveAttribute("aria-expanded", "false");
+    expect(plusButton).toHaveTextContent("Plus");
+    expect(plusButton).toHaveClass("text-[#8a8a8a]");
 
-    fireEvent.click(profileButton);
-    expect(profileButton).toHaveAttribute("aria-expanded", "true");
-    expect(profileButton).toHaveClass("text-[#c8a55e]");
-    expect(
-      profileButton.querySelector(".mobile-dock-indicator"),
-    ).toHaveClass("bg-[#c8a55e]");
+    fireEvent.click(plusButton);
+    expect(plusButton).toHaveAttribute("aria-expanded", "true");
+    expect(plusButton).toHaveClass("text-[#c8a55e]");
     expect(screen.getByText("Sophie")).toBeInTheDocument();
     expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
-    const mobileProfileMenu = screen.getByTestId("mobile-profile-menu");
-    expect(mobileProfileMenu.parentElement).toHaveClass("justify-end");
-    expect(mobileProfileMenu).toHaveClass("w-fit", "max-w-full");
+    const sheet = screen.getByTestId("mobile-profile-menu");
+    expect(sheet.parentElement).toHaveClass("mobile-sheet-backdrop");
+    expect(sheet).toHaveClass("mobile-sheet-panel", "w-full");
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByText("Verrouiller la session")).toBeNull();
-    expect(profileButton).toHaveAttribute("aria-expanded", "false");
+    expect(plusButton).toHaveAttribute("aria-expanded", "false");
   });
 
   it("ouvre le menu utilisateur et affiche les profils disponibles", () => {
@@ -393,12 +367,10 @@ describe("Sidebar", () => {
     expect(deleteButton.querySelector("svg")).toHaveClass("h-3.5", "w-3.5");
   });
 
-  it("ferme le menu du profil du dock quand on ouvre les paramètres", () => {
+  it("ferme la feuille Plus quand on ouvre les paramètres", () => {
     renderSidebar("/");
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
-    fireEvent.click(
-      within(dock).getByRole("button", { name: "Profil de Romain" }),
-    );
+    fireEvent.click(within(dock).getByRole("button", { name: "Plus" }));
     expect(screen.getByText("Verrouiller la session")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Paramètres de mon profil (Romain)"));
     expect(screen.queryByText("Verrouiller la session")).toBeNull();
@@ -439,7 +411,11 @@ describe("Sidebar", () => {
       within(container.querySelector("aside")!).getByText("JP"),
     ).toBeInTheDocument();
     const dock = screen.getByRole("navigation", { name: "Navigation mobile" });
-    expect(within(dock).getByText("JP")).toBeInTheDocument();
+    expect(within(dock).queryByText("JP")).toBeNull();
+    fireEvent.click(within(dock).getByRole("button", { name: "Plus" }));
+    const sheet = screen.getByRole("dialog", { name: "Plus" });
+    expect(within(sheet).getByText("Mon espace")).toBeInTheDocument();
+    expect(within(sheet).getAllByText("Jean Pierre").length).toBeGreaterThan(0);
   });
 
   it("supprime le profil courant après confirmation et saisie du mot de passe", async () => {

@@ -249,7 +249,7 @@ const Market: React.FC = () => {
   }, [breakdown]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {notice && (
         notice.kind === "success" ? (
           <SuccessBanner message={notice.message} onClose={() => setNotice(null)} />
@@ -259,9 +259,9 @@ const Market: React.FC = () => {
       )}
 
       {/* ─── En-tête principal de la page ───────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[rgba(255,255,255,0.06)] pb-5">
-        <div>
-          <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex items-start justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:pb-5">
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
             <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
               Marché
             </h1>
@@ -269,26 +269,26 @@ const Market: React.FC = () => {
               <User className="w-3.5 h-3.5 text-[#c8a55e]" /> Profil de {currentUser}
             </span>
           </div>
-          <p className="text-sm text-[#8a8a8a] mt-1">
+          <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
             Décomposition sectorielle & géographique des ETF (analyse look-through), transparence des sous-jacents et cotations mondiales.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 self-start sm:self-center">
-          <Button onClick={handleRefreshAll} loading={refreshing}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Actualiser les cours
+        <div className="flex shrink-0 items-center gap-3 self-start sm:self-center">
+          <Button onClick={handleRefreshAll} loading={refreshing} aria-label="Actualiser les cours" title="Actualiser les cours">
+            <RefreshCw className="h-4 w-4" />
+            <span className="hidden sm:inline">Actualiser les cours</span>
           </Button>
         </div>
       </div>
 
       {/* ─── Onglets de navigation principale ───────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/5 pb-2">
+      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto scrollbar-none border-b border-white/5 px-4 pb-2 sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0">
         <button
           type="button"
           onClick={() => setActiveTab("etf-lookthrough")}
           className={cn(
-            "flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
+            "flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-[11px] font-medium transition-all sm:min-h-0 sm:gap-2 sm:px-3.5 sm:text-xs",
             activeTab === "etf-lookthrough"
               ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e] border border-[#c8a55e]/30 shadow-sm"
               : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-white/5",
@@ -302,7 +302,7 @@ const Market: React.FC = () => {
           type="button"
           onClick={() => setActiveTab("indices")}
           className={cn(
-            "flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
+            "flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-[11px] font-medium transition-all sm:min-h-0 sm:gap-2 sm:px-3.5 sm:text-xs",
             activeTab === "indices"
               ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e] border border-[#c8a55e]/30 shadow-sm"
               : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-white/5",
@@ -316,7 +316,7 @@ const Market: React.FC = () => {
           type="button"
           onClick={() => setActiveTab("search")}
           className={cn(
-            "flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium transition-all",
+            "flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-[11px] font-medium transition-all sm:min-h-0 sm:gap-2 sm:px-3.5 sm:text-xs",
             activeTab === "search"
               ? "bg-[rgba(200,165,94,0.15)] text-[#d4b56e] border border-[#c8a55e]/30 shadow-sm"
               : "text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-white/5",
@@ -331,15 +331,15 @@ const Market: React.FC = () => {
       {/* ONGLET 1 : RÉPARTITION ET LOOK-THROUGH ETF                              */}
       {/* ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "etf-lookthrough" && (
-        <div className="space-y-6">
+        <div className="space-y-4 sm:space-y-6">
           {/* Bannière explicative */}
-          <div className="p-4 rounded-xl border border-[#c8a55e]/20 bg-[rgba(200,165,94,0.05)] flex items-start gap-3">
+          <div className="flex items-start gap-3 rounded-xl border border-[#c8a55e]/20 bg-[rgba(200,165,94,0.05)] p-3.5 sm:p-4">
             <Sparkles className="h-5 w-5 text-[#c8a55e] flex-shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
               <span className="font-semibold text-[#f5f5f5] block">
                 Analyse par transparence (Look-Through) des ETF et Fonds
               </span>
-              <p className="text-[#8a8a8a] leading-relaxed">
+              <p className="hidden text-[#8a8a8a] leading-relaxed sm:block">
                 Plutôt que de considérer vos ETF (MSCI World, S&P 500, Talence PME...) comme une simple ligne d'actifs, le moteur d'analyse décompose chaque fonds en ses secteurs économiques et zones géographiques réels, et calcule votre exposition directe aux plus grandes entreprises mondiales.
               </p>
             </div>
@@ -351,7 +351,7 @@ const Market: React.FC = () => {
               <span className="text-xs text-[#8a8a8a] block mb-1">
                 Portefeuille Investi Analysé
               </span>
-              <div className="text-xl font-bold text-[#f5f5f5]">
+              <div className="text-lg font-bold text-[#f5f5f5] sm:text-xl">
                 {breakdownLoading ? (
                   <span className="text-sm text-[#8a8a8a]">Calcul...</span>
                 ) : (
@@ -367,7 +367,7 @@ const Market: React.FC = () => {
               <span className="text-xs text-[#8a8a8a] block mb-1">
                 Exposition Technologie
               </span>
-              <div className="text-xl font-bold text-[#3b82f6]">
+              <div className="text-lg font-bold text-[#3b82f6] sm:text-xl">
                 {breakdownLoading ? (
                   <span className="text-sm text-[#8a8a8a]">Calcul...</span>
                 ) : (
@@ -383,7 +383,7 @@ const Market: React.FC = () => {
               <span className="text-xs text-[#8a8a8a] block mb-1">
                 Exposition États-Unis
               </span>
-              <div className="text-xl font-bold text-[#f5f5f5] flex items-center gap-1.5">
+              <div className="text-lg font-bold text-[#f5f5f5] sm:text-xl flex items-center gap-1.5">
                 <span>🇺🇸</span>
                 <span>
                   {breakdownLoading ? "..." : formatPercent(breakdown?.summary?.usWeight ?? 0)}
@@ -398,7 +398,7 @@ const Market: React.FC = () => {
               <span className="text-xs text-[#8a8a8a] block mb-1">
                 Concentration Top 10
               </span>
-              <div className="text-xl font-bold text-[#10b981]">
+              <div className="text-lg font-bold text-[#10b981] sm:text-xl">
                 {breakdownLoading ? (
                   <span className="text-sm text-[#8a8a8a]">Calcul...</span>
                 ) : (
@@ -412,9 +412,9 @@ const Market: React.FC = () => {
           </div>
 
           {/* Grille Bento : Répartition Sectorielle & Géographique */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
             {/* 1. Répartition Sectorielle */}
-            <Card className="p-5 flex flex-col justify-between">
+            <Card className="flex flex-col justify-between p-4 sm:p-5">
               <div>
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
@@ -427,11 +427,11 @@ const Market: React.FC = () => {
                 </div>
 
                 {breakdownLoading ? (
-                  <div className="h-64 flex items-center justify-center">
+                  <div className="flex h-52 items-center justify-center sm:h-64">
                     <Spinner label="Analyse de la répartition sectorielle..." />
                   </div>
                 ) : breakdown?.sectors.length === 0 ? (
-                  <div className="h-64 flex items-center justify-center text-xs text-[#8a8a8a]">
+                  <div className="flex h-52 items-center justify-center sm:h-64 text-xs text-[#8a8a8a]">
                     Aucune ligne d'investissement trouvée.
                   </div>
                 ) : (
@@ -499,7 +499,7 @@ const Market: React.FC = () => {
             </Card>
 
             {/* 2. Répartition Géographique */}
-            <Card className="p-5 flex flex-col justify-between">
+            <Card className="flex flex-col justify-between p-4 sm:p-5">
               <div>
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
@@ -512,11 +512,11 @@ const Market: React.FC = () => {
                 </div>
 
                 {breakdownLoading ? (
-                  <div className="h-64 flex items-center justify-center">
+                  <div className="flex h-52 items-center justify-center sm:h-64">
                     <Spinner label="Calcul de l'exposition pays..." />
                   </div>
                 ) : breakdown?.countries.length === 0 ? (
-                  <div className="h-64 flex items-center justify-center text-xs text-[#8a8a8a]">
+                  <div className="flex h-52 items-center justify-center sm:h-64 text-xs text-[#8a8a8a]">
                     Aucune ligne d'investissement trouvée.
                   </div>
                 ) : (
@@ -555,7 +555,7 @@ const Market: React.FC = () => {
           </div>
 
           {/* Grille Bento : Top Entreprises sous-jacentes (Look-Through) */}
-          <Card className="p-5">
+          <Card className="p-4 sm:p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-semibold text-[#f5f5f5] flex items-center gap-2">
@@ -578,8 +578,8 @@ const Market: React.FC = () => {
                 Aucune entreprise sous-jacente identifiée.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto table-cards-wrap">
+                <table className="w-full text-left text-xs table-cards">
                   <thead>
                     <tr className="border-b border-white/5 text-[#8a8a8a]">
                       <th className="py-2.5 px-3 font-medium">Société</th>
@@ -592,24 +592,24 @@ const Market: React.FC = () => {
                   <tbody className="divide-y divide-white/5">
                     {breakdown?.topHoldings.map((comp, idx) => (
                       <tr key={comp.name} className="hover:bg-white/[0.02] transition-colors">
-                        <td className="py-2.5 px-3 font-medium text-[#f5f5f5] flex items-center gap-2">
+                        <td data-card-primary="" data-label="Société" className="py-2.5 px-3 font-medium text-[#f5f5f5] flex items-center gap-2">
                           <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/5 text-[10px] text-[#8a8a8a]">
                             {idx + 1}
                           </span>
                           <span>{comp.name}</span>
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[#c8a55e]">
+                        <td data-label="Ticker" className="py-2.5 px-3 font-mono text-[#c8a55e]">
                           {comp.ticker || "-"}
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td data-label="Secteur" className="py-2.5 px-3">
                           <span className="inline-block px-2 py-0.5 rounded bg-white/5 text-[#8a8a8a] text-[11px]">
                             {comp.sector}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-semibold text-[#f5f5f5]">
+                        <td data-label="Montant Indirect Détenu" className="py-2.5 px-3 text-right font-semibold text-[#f5f5f5]">
                           {formatMoney(comp.value)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-[#10b981]">
+                        <td data-label="Part du Portefeuille" className="py-2.5 px-3 text-right font-mono text-[#10b981]">
                           {formatPercent(comp.weight, 2)}
                         </td>
                       </tr>
@@ -621,7 +621,7 @@ const Market: React.FC = () => {
           </Card>
 
           {/* Grille Bento : Inspecteur & Catalogue de référence des ETF mondiaux */}
-          <Card className="p-5">
+          <Card className="p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
                 <h3 className="text-sm font-semibold text-[#f5f5f5] flex items-center gap-2">
@@ -787,7 +787,7 @@ const Market: React.FC = () => {
                   type="button"
                   onClick={() => setIndicesFilter(key)}
                   className={cn(
-                    "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    "inline-flex min-h-11 items-center justify-center rounded-md px-3 py-2 text-[11px] font-medium transition-colors",
                     indicesFilter === key
                       ? "bg-[rgba(200,165,94,0.18)] text-[#d4b56e]"
                       : "text-[#8a8a8a] hover:text-[#f5f5f5]",
@@ -867,7 +867,7 @@ const Market: React.FC = () => {
       {/* ONGLET 3 : RECHERCHE UNIVERSELLE & FICHE DÉTAILLÉE                     */}
       {/* ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "search" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
           {/* Colonne gauche : Moteur de recherche et raccourcis */}
           <div className="lg:col-span-5 space-y-4">
             <Card className="p-4 space-y-3">
@@ -903,7 +903,7 @@ const Market: React.FC = () => {
                       type="button"
                       onClick={() => void inspectInstrument(t.ticker)}
                       className={cn(
-                        "px-2 py-0.5 rounded text-[11px] font-medium border transition-colors",
+                        "inline-flex min-h-11 min-w-11 items-center justify-center rounded border px-2.5 py-1 text-[11px] font-medium transition-colors",
                         inspectedTicker === t.ticker
                           ? "bg-[rgba(200,165,94,0.2)] text-[#d4b56e] border-[#c8a55e]/40"
                           : "bg-white/5 text-[#8a8a8a] border-white/5 hover:text-[#f5f5f5]",
@@ -958,7 +958,7 @@ const Market: React.FC = () => {
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/5 pb-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xl font-bold text-[#f5f5f5]">
+                      <span className="text-lg font-bold text-[#f5f5f5] sm:text-xl">
                         {inspectedQuote.name || inspectedQuote.ticker}
                       </span>
                       <Badge tone="gold">{inspectedQuote.ticker}</Badge>

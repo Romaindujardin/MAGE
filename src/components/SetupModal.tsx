@@ -85,25 +85,25 @@ export const SetupModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[60] overflow-y-auto bg-black/85 backdrop-blur-md p-4"
+      className="fixed inset-0 z-[60] overflow-y-auto bg-[#0a0a0a] md:bg-black/85 md:backdrop-blur-md md:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="setup-title"
     >
-      <div className="min-h-full flex items-center justify-center">
-        <div className="w-full max-w-lg bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 my-4">
-        <div className="text-center mb-6">
-          <div className="flex flex-col items-center gap-2 mb-3">
-            <MageLogo variant="hero" height={80} />
-            <MageWordmark className="text-xl font-bold tracking-tight" />
+      <div className="flex min-h-full items-start justify-center md:items-center">
+        <div className="setup-panel w-full max-w-lg border-0 border-[rgba(255,255,255,0.08)] bg-[#121212] p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] pt-[calc(1rem+env(safe-area-inset-top,0px))] shadow-2xl md:my-4 md:min-h-0 md:rounded-2xl md:border md:p-8">
+        <div className="text-center mb-5 md:mb-6">
+          <div className="flex flex-col items-center gap-1.5 mb-2.5 md:gap-2 md:mb-3">
+            <MageLogo variant="hero" height={64} />
+            <MageWordmark className="text-lg md:text-xl font-bold tracking-tight" />
           </div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#c8a55e]/10 border border-[#c8a55e]/20 text-[#c8a55e] text-xs font-medium mb-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#c8a55e]/10 border border-[#c8a55e]/20 text-[#c8a55e] text-xs font-medium mb-2.5 md:mb-3">
             <Shield className="w-3.5 h-3.5" />
             Première utilisation
           </div>
           <h2
             id="setup-title"
-            className="text-xl font-bold text-[#f5f5f5]"
+            className="text-lg md:text-xl font-bold text-[#f5f5f5]"
           >
             Configurer l'instance
           </h2>
@@ -235,7 +235,7 @@ export const SetupModal: React.FC = () => {
                       ? "Masquer le mot de passe"
                       : "Afficher le mot de passe"
                   }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#8a8a8a] hover:text-[#f5f5f5] transition-colors"
+                  className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[#8a8a8a] transition-colors hover:text-[#f5f5f5]"
                 >
                   {showPassword ? (
                     <EyeOff className="w-4 h-4" />
@@ -305,7 +305,7 @@ export const SetupModal: React.FC = () => {
           <button
             type="submit"
             disabled={!canSubmit}
-            className="w-full py-3 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50"
             style={{
               background: canSubmit
                 ? "linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)"

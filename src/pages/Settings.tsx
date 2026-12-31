@@ -498,21 +498,22 @@ const Settings: React.FC = () => {
   );
 
   return (
-    <div className="max-w-4xl mx-auto p-6">
+    <div className="settings-page mx-auto max-w-4xl sm:p-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-        <div className="flex min-w-0 items-center space-x-4">
+      <div className="mb-5 flex flex-col gap-3 sm:mb-8 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 items-start gap-2.5 sm:items-center sm:gap-4">
           <button
             onClick={() => navigate(-1)}
-            className="p-2 shrink-0 text-[#8a8a8a] hover:text-[#f5f5f5] transition-colors duration-200"
+            aria-label="Retour"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#8a8a8a] transition-colors hover:bg-white/5 hover:text-[#f5f5f5] sm:h-auto sm:w-auto sm:p-2"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-[#f5f5f5] break-words">
+          <div className="min-w-0 flex-1">
+            <h1 className="break-words text-xl font-bold text-[#f5f5f5] sm:text-2xl">
               Paramètres de {username}
             </h1>
-            <p className="text-[#8a8a8a]">
+            <p className="mt-0.5 hidden text-sm text-[#8a8a8a] sm:block">
               Configurez vos clés API et préférences d'application
             </p>
           </div>
@@ -520,7 +521,7 @@ const Settings: React.FC = () => {
         <button
           onClick={saveSettings}
           disabled={isLoading}
-          className="flex shrink-0 items-center space-x-2 self-start whitespace-nowrap px-4 py-2 bg-[#c8a55e] text-[#0a0a0a] rounded-md hover:bg-[#d4b06a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200 shadow-sm sm:self-auto"
+          className="flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 self-start whitespace-nowrap rounded-lg bg-[#c8a55e] px-4 py-2 text-sm font-medium text-[#0a0a0a] shadow-sm transition-colors duration-200 hover:bg-[#d4b06a] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:self-auto"
         >
           <Save className="h-4 w-4" />
           <span>{isLoading ? "Sauvegarde..." : "Sauvegarder"}</span>

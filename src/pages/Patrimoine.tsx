@@ -240,25 +240,25 @@ const Patrimoine: React.FC = () => {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* En-tête Principal */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[rgba(255,255,255,0.06)] pb-5">
-        <div>
-          <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex items-start justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:flex-row sm:items-center sm:gap-4 sm:pb-5">
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
             <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
               Patrimoine
             </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(255,255,255,0.05)] text-[#a3a3a3] border border-[rgba(255,255,255,0.08)]">
-              <User className="w-3.5 h-3.5 text-[#c8a55e]" /> Profil de {currentUser}
+            <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.05)] px-2.5 py-0.5 text-[11px] font-medium text-[#a3a3a3] sm:text-xs">
+              <User className="w-3.5 h-3.5 shrink-0 text-[#c8a55e]" /> <span className="truncate">Profil de {currentUser}</span>
             </span>
           </div>
-          <p className="text-sm text-[#8a8a8a] mt-1">
+          <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
             Vue consolidée de vos comptes bancaires, investissements, crypto, biens immobiliers et emprunts.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-center">
-          <Button onClick={() => void loadAll()} loading={loading}>
-            <RefreshCw className="h-3.5 w-3.5" /> Actualiser
+        <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+          <Button onClick={() => void loadAll()} loading={loading} aria-label="Actualiser" title="Actualiser">
+            <RefreshCw className="h-4 w-4" /> <span className="hidden sm:inline">Actualiser</span>
           </Button>
         </div>
       </div>
@@ -286,70 +286,70 @@ const Patrimoine: React.FC = () => {
       <FxWarning currencies={overview?.fx?.missing} />
 
       {/* Cartes de synthèse */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="p-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <Card className="flex flex-col justify-between p-3 sm:p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] uppercase tracking-wide text-[#6a6a6a]">Patrimoine net</p>
+            <p className="text-[10px] uppercase tracking-wide text-[#6a6a6a] sm:text-[11px]">Patrimoine net</p>
             <Wallet2 className="h-4 w-4 text-[#c8a55e]" />
           </div>
           <p
             className={cn(
-              "mt-1 text-xl font-semibold tabular-nums",
+              "mt-1 text-lg font-semibold tabular-nums sm:text-xl",
               totals.netWorth >= 0 ? "text-[#f5f5f5]" : "text-[#f87171]",
             )}
           >
             {formatEur(totals.netWorth)}
           </p>
-          <p className="mt-0.5 text-[10px] text-[#6a6a6a]">
+          <p className="mt-0.5 text-[9px] leading-tight text-[#6a6a6a] sm:text-[10px]">
             Actifs {formatEur(totals.assets, { compact: true })} · dettes{" "}
             {formatEur(totals.debts, { compact: true })}
           </p>
         </Card>
-        <Card className="p-4">
+        <Card className="flex flex-col justify-between p-3 sm:p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] uppercase tracking-wide text-[#6a6a6a]">Actifs</p>
+            <p className="text-[10px] uppercase tracking-wide text-[#6a6a6a] sm:text-[11px]">Actifs</p>
             <Landmark className="h-4 w-4 text-[#34d399]" />
           </div>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-[#f5f5f5]">
+          <p className="mt-1 text-lg font-semibold tabular-nums sm:text-xl text-[#f5f5f5]">
             {formatEur(totals.assets)}
           </p>
-          <p className="mt-0.5 text-[10px] text-[#6a6a6a]">
+          <p className="mt-0.5 text-[10px] leading-tight text-[#6a6a6a]">
             {overview?.counts.accounts ?? 0} compte(s) · {overview?.counts.properties ?? 0} bien(s)
           </p>
         </Card>
-        <Card className="p-4">
+        <Card className="flex flex-col justify-between p-3 sm:p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] uppercase tracking-wide text-[#6a6a6a]">Dettes</p>
+            <p className="text-[10px] uppercase tracking-wide text-[#6a6a6a] sm:text-[11px]">Dettes</p>
             <CreditCard className="h-4 w-4 text-[#f87171]" />
           </div>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-[#f87171]">
+          <p className="mt-1 text-lg font-semibold tabular-nums sm:text-xl text-[#f87171]">
             {formatEur(totals.debts)}
           </p>
-          <p className="mt-0.5 text-[10px] text-[#6a6a6a]">
+          <p className="mt-0.5 text-[10px] leading-tight text-[#6a6a6a]">
             {overview?.counts.loans ?? 0} prêt(s) suivi(s)
           </p>
         </Card>
-        <Card className="p-4">
+        <Card className="flex flex-col justify-between p-3 sm:p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] uppercase tracking-wide text-[#6a6a6a]">
+            <p className="text-[10px] uppercase tracking-wide text-[#6a6a6a] sm:text-[11px]">
               {hasOwnershipSplit ? `Ma part (${currentUser})` : "Ma situation"}
             </p>
             <ShieldCheck className="h-4 w-4 text-[#60a5fa]" />
           </div>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-[#d4b56e]">
+          <p className="mt-1 text-lg font-semibold tabular-nums sm:text-xl text-[#d4b56e]">
             {formatEur(maPart)}
           </p>
-          <p className="mt-0.5 text-[10px] text-[#6a6a6a]">
+          <p className="mt-0.5 text-[10px] leading-tight text-[#6a6a6a]">
             {hasOwnershipSplit
               ? "Après répartition des parts de propriété"
-              : "Aucune part configurée : 100 %"}
+              : "Aucune part configurée : 100\u00a0%"}
           </p>
         </Card>
       </div>
 
       {/* Répartition par type */}
       {overview && Object.keys(summary.byType).length > 0 && (
-        <Card className="p-4">
+        <Card className="flex flex-col justify-between p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-[#d4d4d4]">Répartition par enveloppe</p>
             <p className="text-[10px] text-[#6a6a6a]">
@@ -404,7 +404,7 @@ const Patrimoine: React.FC = () => {
       )}
 
       {/* Onglets */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-[rgba(255,255,255,0.07)] pb-0">
+      <div className="-mx-4 flex items-center gap-0 overflow-x-auto scrollbar-none border-b border-[rgba(255,255,255,0.07)] px-4 sm:mx-0 sm:flex-wrap sm:gap-1 sm:overflow-visible sm:px-0">
         {TABS.map((item) => {
           const count =
             item.key === "accounts"
@@ -424,7 +424,7 @@ const Patrimoine: React.FC = () => {
               type="button"
               onClick={() => setTab(item.key)}
               className={cn(
-                "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors",
+                "-mb-px flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors sm:min-h-0 sm:px-3 sm:py-2",
                 tab === item.key
                   ? "border-[#c8a55e] text-[#d4b56e]"
                   : "border-transparent text-[#8a8a8a] hover:text-[#f5f5f5]",

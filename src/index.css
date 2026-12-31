@@ -32,14 +32,27 @@
 }
 
 :root {
-  /* Géométrie du dock mobile. */
-  --mobile-dock-offset: 12px;
-  --mobile-dock-height: 50px;
+  /* Géométrie de la barre d'onglets mobile. */
+  --mobile-tabbar-height: 60px;
 }
 
-/* Dock de navigation mobile : détaché du bas, légèrement transparent */
-.mobile-dock {
-  bottom: calc(var(--mobile-dock-offset) + env(safe-area-inset-bottom, 0px));
+/* Barre d'onglets mobile : pleine largeur, fixée sous la zone sûre iOS. */
+.mobile-tabbar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background-color: rgba(10, 10, 10, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mobile-tabbar-nav {
+  height: var(--mobile-tabbar-height);
+}
+
+.mobile-sheet-backdrop {
+  background-color: rgba(0, 0, 0, 0.66);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 /* Notifications éphémères : en haut, au centre de l'écran. */
@@ -52,16 +65,6 @@
   z-index: 50;
   width: fit-content;
   max-width: min(28rem, calc(100vw - 2rem));
-}
-
-.mobile-dock-nav {
-  height: var(--mobile-dock-height);
-  background-color: rgba(14, 14, 14, 0.82);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
 /* Barres d'onglets débordables : la barre de défilement est remplacée par des flèches. */
@@ -475,7 +478,7 @@
     color: #f5f5f5;
   }
 
-  /* ---- Responsive : la sidebar laisse place au dock mobile ---- */
+  /* ---- Responsive : la sidebar laisse place à la barre d'onglets mobile ---- */
   @media (max-width: 767px) {
     .sidebar {
       display: none;
@@ -483,7 +486,9 @@
 
     .main-content {
       margin-left: 0;
-      padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(
+        var(--mobile-tabbar-height) + env(safe-area-inset-bottom, 0px) + 20px
+      );
     }
   }
 }
@@ -590,10 +595,10 @@ html:not(.dark) .sidebar {
   border-right-color: rgba(0, 0, 0, 0.08) !important;
 }
 
-html:not(.dark) .mobile-dock-nav {
-  background-color: rgba(255, 255, 255, 0.84) !important;
-  border-color: rgba(0, 0, 0, 0.1) !important;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+html:not(.dark) .mobile-tabbar {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-top-color: rgba(0, 0, 0, 0.08) !important;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.06);
 }
 
 html:not(.dark) .sidebar-link {
@@ -804,3 +809,360 @@ html:not(.dark) .table-row:hover {
   background-color: rgba(0, 0, 0, 0.02) !important;
 }
 
+/* ============================================================
+   REFONTE MOBILE — ergonomie iPhone / PWA
+   ============================================================ */
+
+.app-header {
+  padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 768px) {
+  .app-header {
+    padding-top: 1rem;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Titres et cartes plus compacts pour limiter le défilement. */
+  main h1 {
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+  }
+
+  .card {
+    padding: 1rem;
+    border-radius: 1rem;
+  }
+
+  .section-title {
+    font-size: 1rem;
+    line-height: 1.35rem;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    min-height: 44px;
+  }
+
+  .input-field,
+  .input {
+    min-height: 44px;
+  }
+
+  /* Sélecteurs de période lisibles et faciles à toucher. */
+  .pill-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .pill-tab {
+    flex: 1 1 0%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding-inline: 0.5rem;
+  }
+
+  /* Feuilles modales : zones sûres et boutons pleine largeur. */
+  .modal-panel {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .modal-footer-safe {
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-footer-safe > button,
+  .modal-footer-safe > a {
+    flex: 1 1 auto;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  /* Feuille « Plus » : pleine largeur, en colonne, avec zones sûres haut/bas. */
+  .mobile-sheet-panel {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(
+      100dvh - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 1.5rem
+    );
+    border-top-left-radius: 1.25rem;
+    border-top-right-radius: 1.25rem;
+  }
+
+  .mobile-sheet-body {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 767px) {
+  .budget-actions button {
+    min-height: 44px;
+    padding-inline: 0.75rem;
+  }
+
+  .account-actions > button {
+    width: 100%;
+  }
+
+  .account-actions > p {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .strategy-header-actions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .settings-page .p-6,
+  .settings-page .p-5 {
+    padding: 1rem;
+  }
+
+  .settings-page .mb-8,
+  .settings-page .mb-6 {
+    margin-bottom: 1rem;
+  }
+
+  .settings-page .gap-6 {
+    gap: 1rem;
+  }
+
+  .settings-page .rounded-lg,
+  .settings-page .rounded-xl {
+    border-radius: 0.875rem;
+  }
+}
+
+
+/* ============================================================
+   TABLEAUX RESPONSIVES — cartes empilées sur mobile
+   ============================================================ */
+@media (max-width: 767px) {
+  main button[title] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .mobile-sheet-panel button[title] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .table-cards-wrap {
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  table.table-cards {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  table.table-cards thead {
+    display: none;
+  }
+
+  table.table-cards tbody,
+  table.table-cards tfoot {
+    display: block;
+  }
+
+  table.table-cards tbody tr {
+    display: block;
+    padding: 0.7rem 0.8rem;
+    margin-bottom: 0.5rem;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 0.85rem;
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  table.table-cards tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  table.table-cards tbody td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  table.table-cards tbody td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 48%;
+    padding-top: 1px;
+    text-align: left;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #6f6f6f;
+  }
+
+  table.table-cards tbody td[data-card-primary] {
+    display: block;
+    margin-bottom: 0.35rem;
+    text-align: left;
+    font-size: 13px;
+  }
+
+  table.table-cards tbody td[data-card-primary]::before,
+  table.table-cards tbody td:not([data-label])::before {
+    display: none;
+  }
+
+  table.table-cards tbody td[colspan] {
+    display: block;
+    text-align: center;
+  }
+
+  table.table-cards tbody td[colspan]::before {
+    display: none;
+  }
+
+  table.table-cards tbody td > div {
+    margin-left: auto;
+  }
+
+  table.table-cards tbody td[data-card-primary] > div {
+    margin-left: 0;
+  }
+
+  table.table-cards tbody td button[title] {
+    min-width: 36px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  table.table-cards tfoot tr {
+    display: block;
+    margin-top: 0.5rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0.85rem;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  table.table-cards tfoot td {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.2rem 0;
+    text-align: right;
+  }
+
+  table.table-cards tfoot td::before {
+    content: attr(data-label);
+    color: #8a8a8a;
+    font-size: 11px;
+    text-align: left;
+  }
+
+  table.table-cards tfoot td:empty {
+    display: none;
+  }
+
+  /* Cartes KPI Budget : alignement homogène à gauche sur mobile. */
+  .budget-kpi {
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+
+  .budget-kpi > div {
+    width: 100%;
+  }
+
+  .budget-kpi .justify-center {
+    justify-content: flex-start !important;
+  }
+
+  .budget-kpi .justify-between {
+    justify-content: space-between !important;
+  }
+
+  .budget-kpi .budget-income-edit {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.55rem;
+  }
+
+  .budget-kpi .budget-income-head {
+    padding-right: 1.9rem;
+  }
+}
+
+
+/* ============================================================
+   FEUILLES MODALES MOBILES — zones sûres iPhone / PWA
+   ============================================================ */
+@media (max-width: 767px) {
+  .modal-overlay-sheet .modal-panel {
+    max-width: 100% !important;
+  }
+
+  .modal-panel {
+    max-height: calc(100dvh - 0.75rem - env(safe-area-inset-top, 0px));
+  }
+
+  .modal-scroll {
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-panel:has(.modal-footer-safe) .modal-scroll {
+    padding-bottom: 1rem;
+  }
+
+  .auth-panel {
+    max-height: calc(100dvh - 0.5rem - env(safe-area-inset-top, 0px));
+  }
+
+  .setup-panel {
+    min-height: 100dvh;
+  }
+}
+
+/* ============================================================
+   THÈME CLAIR — barre d'onglets, tableaux en cartes, feuilles
+   ============================================================ */
+html:not(.dark) table.table-cards tbody tr {
+  background-color: rgba(0, 0, 0, 0.02);
+  border-color: rgba(0, 0, 0, 0.07);
+}
+
+html:not(.dark) table.table-cards tbody td::before {
+  color: #64748b;
+}
+
+html:not(.dark) table.table-cards tfoot tr {
+  background-color: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+html:not(.dark) .auth-panel,
+html:not(.dark) .setup-panel,
+html:not(.dark) .mobile-sheet-panel {
+  background-color: #ffffff !important;
+  border-color: rgba(0, 0, 0, 0.1) !important;
+}

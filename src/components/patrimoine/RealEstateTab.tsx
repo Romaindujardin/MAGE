@@ -583,7 +583,7 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
                 })()}
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[11px]">
+                  <table className="w-full text-left text-[11px] table-cards">
                     <thead className="text-[#6a6a6a]">
                       <tr className="border-b border-[rgba(255,255,255,0.06)]">
                         <th className="py-2 pr-2 font-medium">Date</th>
@@ -598,14 +598,14 @@ const RealEstateTab: React.FC<RealEstateTabProps> = ({
                           key={valuation.id}
                           className="border-b border-[rgba(255,255,255,0.04)]"
                         >
-                          <td className="py-2 pr-2 text-[#b0b0b0]">
+                          <td data-card-primary="" data-label="Date" className="py-2 pr-2 text-[#b0b0b0]">
                             {formatDate(valuation.valuedAt)}
                           </td>
-                          <td className="py-2 pr-2 tabular-nums text-[#f5f5f5]">
+                          <td data-label="Valeur" className="py-2 pr-2 tabular-nums text-[#f5f5f5]">
                             {formatEur(valuation.estimatedValue)}
                           </td>
-                          <td className="py-2 pr-2 text-[#8a8a8a]">{valuation.provider}</td>
-                          <td className="py-2 text-[#8a8a8a]">
+                          <td data-label="Source" className="py-2 pr-2 text-[#8a8a8a]">{valuation.provider}</td>
+                          <td data-label="Confiance" className="py-2 text-[#8a8a8a]">
                             {confidenceLabel[valuation.confidence || ""] || "—"}
                           </td>
                         </tr>

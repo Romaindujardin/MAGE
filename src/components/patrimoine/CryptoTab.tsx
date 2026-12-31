@@ -506,7 +506,7 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="min-w-full text-left text-xs">
+                    <table className="min-w-full text-left text-xs table-cards">
                       <thead>
                         <tr className="border-b border-[rgba(255,255,255,0.04)] text-[#8a8a8a] uppercase tracking-wider text-[10px]">
                           <th className="py-2.5 px-4 font-medium">Actif</th>
@@ -522,7 +522,7 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
                           const share = account.balance > 0 ? (val / account.balance) * 100 : 0;
                           return (
                             <tr key={h.id || h.ticker} className="hover:bg-[rgba(255,255,255,0.02)]">
-                              <td className="py-2.5 px-4">
+                              <td data-card-primary="" data-label="Actif" className="py-2.5 px-4">
                                 <div className="flex items-center gap-2">
                                   <span className="w-6 h-6 rounded-full bg-[rgba(255,255,255,0.06)] flex items-center justify-center font-bold text-[10px] text-[#c8a55e]">
                                     {(h.ticker || "?").slice(0, 3)}
@@ -539,16 +539,16 @@ export const CryptoTab: React.FC<CryptoTabProps> = ({
                                   </div>
                                 </div>
                               </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-[#d4d4d4]">
+                              <td data-label="Quantité" className="py-2.5 px-4 text-right font-mono text-[#d4d4d4]">
                                 {h.quantity.toLocaleString("fr-FR", { maximumFractionDigits: 6 })}
                               </td>
-                              <td className="py-2.5 px-4 text-right font-mono text-[#8a8a8a]">
+                              <td data-label="Cours" className="py-2.5 px-4 text-right font-mono text-[#8a8a8a]">
                                 {formatEur(h.price)}
                               </td>
-                              <td className="py-2.5 px-4 text-right font-semibold text-[#f5f5f5]">
+                              <td data-label="Valeur" className="py-2.5 px-4 text-right font-semibold text-[#f5f5f5]">
                                 {formatEur(val)}
                               </td>
-                              <td className="py-2.5 px-4 text-right text-[11px] text-[#8a8a8a]">
+                              <td data-label="Part" className="py-2.5 px-4 text-right text-[11px] text-[#8a8a8a]">
                                 {formatPercent(share, 1)}
                               </td>
                             </tr>

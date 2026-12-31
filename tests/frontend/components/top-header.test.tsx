@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TopHeader from "../../../src/components/TopHeader";
@@ -53,6 +53,8 @@ const renderHeader = (
 const openActions = () =>
   fireEvent.click(screen.getByRole("button", { name: "Afficher les icônes" }));
 
+const desktopPanel = () => document.getElementById("top-header-actions")!;
+
 describe("TopHeader", () => {
   beforeEach(() => {
     useUserMock.mockReset();
@@ -82,38 +84,49 @@ describe("TopHeader", () => {
       expect(
         screen.queryByRole("button", { name: /Ajouter des actifs/ }),
       ).toBeNull();
+      const panel = desktopPanel();
+      expect(panel).not.toBeNull();
+      // Panneau bureau replié : les actions n'y sont pas accessibles.
+      expect(panel).toHaveAttribute("aria-hidden", "true");
       expect(
-        screen.queryByRole("button", { name: "Passer en mode sombre" }),
+        within(panel).queryByRole("button", { name: "Passer en mode sombre" }),
       ).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Masquer les chiffres" }),
+        within(panel).queryByRole("button", { name: "Masquer les chiffres" }),
       ).toBeNull();
+      // Les actions compactes mobiles restent disponibles hors du panneau.
+      expect(
+        screen.getAllByRole("button", { name: "Passer en mode sombre" }),
+      ).toHaveLength(1);
 
       const toggle = screen.getByRole("button", { name: "Afficher les icônes" });
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(toggle).toHaveAttribute("aria-controls", "top-header-actions");
-      const panel = document.getElementById("top-header-actions");
-      expect(panel).not.toBeNull();
       // Le bouton flèche précède le panneau dans le DOM pour l'ordre clavier.
       expect(
-        toggle.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING,
+        toggle.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
 
       openActions();
+      expect(panel).toHaveAttribute("aria-hidden", "false");
       expect(
         screen.getByRole("button", { name: "Masquer les icônes" }),
       ).toHaveAttribute("aria-expanded", "true");
       expect(
-        screen.getByRole("button", { name: "Passer en mode sombre" }),
+        within(panel).getByRole("button", { name: "Passer en mode sombre" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Masquer les chiffres" }),
+        within(panel).getByRole("button", { name: "Masquer les chiffres" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Basculer entre Euro et Dollar" }),
+        within(panel).getByRole("button", {
+          name: "Basculer entre Euro et Dollar",
+        }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Verrouiller la session de Romain" }),
+        within(panel).getByRole("button", {
+          name: "Verrouiller la session de Romain",
+        }),
       ).toBeInTheDocument();
 
       act(() => {
@@ -129,17 +142,22 @@ describe("TopHeader", () => {
   it("replie les actions au second clic sur la flèche", () => {
     renderHeader();
     openActions();
+    const panel = desktopPanel();
     expect(
-      screen.getByRole("button", { name: "Passer en mode sombre" }),
+      within(panel).getByRole("button", { name: "Passer en mode sombre" }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Masquer les icônes" }));
     expect(
       screen.getByRole("button", { name: "Afficher les icônes" }),
     ).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
     expect(
-      screen.queryByRole("button", { name: "Passer en mode sombre" }),
+      within(panel).queryByRole("button", { name: "Passer en mode sombre" }),
     ).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: "Passer en mode sombre" }),
+    ).toHaveLength(1);
   });
 
   it("affiche le libellé de thème sombre quand la classe dark est présente", () => {
@@ -147,7 +165,7 @@ describe("TopHeader", () => {
     renderHeader();
     openActions();
     expect(
-      screen.getByRole("button", { name: "Passer en mode clair" }),
+      within(desktopPanel()).getByRole("button", { name: "Passer en mode clair" }),
     ).toBeInTheDocument();
   });
 
@@ -158,10 +176,12 @@ describe("TopHeader", () => {
     );
     renderHeader();
     openActions();
-    fireEvent.click(screen.getByRole("button", { name: "Passer en mode clair" }));
+    fireEvent.click(
+      within(desktopPanel()).getByRole("button", { name: "Passer en mode clair" }),
+    );
     expect(toggleThemeMock).toHaveBeenCalledTimes(1);
     expect(
-      screen.getByRole("button", { name: "Passer en mode sombre" }),
+      within(desktopPanel()).getByRole("button", { name: "Passer en mode sombre" }),
     ).toBeInTheDocument();
   });
 
@@ -174,30 +194,33 @@ describe("TopHeader", () => {
       );
     });
     expect(
-      screen.getByRole("button", { name: "Passer en mode clair" }),
+      within(desktopPanel()).getByRole("button", { name: "Passer en mode clair" }),
     ).toBeInTheDocument();
 
     act(() => {
       window.dispatchEvent(new CustomEvent("themeChanged"));
     });
     expect(
-      screen.getByRole("button", { name: "Passer en mode sombre" }),
+      within(desktopPanel()).getByRole("button", { name: "Passer en mode sombre" }),
     ).toBeInTheDocument();
   });
 
   it("appelle le masquage, la devise et le verrouillage", () => {
     const { currency, user } = renderHeader();
     openActions();
-    fireEvent.click(screen.getByRole("button", { name: "Masquer les chiffres" }));
+    const panel = desktopPanel();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Masquer les chiffres" }),
+    );
     expect(currency.toggleMasked).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Basculer entre Euro et Dollar" }),
+      within(panel).getByRole("button", { name: "Basculer entre Euro et Dollar" }),
     );
     expect(currency.toggleCurrency).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Verrouiller la session de Romain" }),
+      within(panel).getByRole("button", { name: "Verrouiller la session de Romain" }),
     );
     expect(user.lockUser).toHaveBeenCalledWith("Romain");
   });
@@ -210,10 +233,11 @@ describe("TopHeader", () => {
     };
     const { container } = renderHeader(currency);
     openActions();
+    const panel = desktopPanel();
     expect(
-      screen.getByRole("button", { name: "Afficher les chiffres" }),
+      within(panel).getByRole("button", { name: "Afficher les chiffres" }),
     ).toBeInTheDocument();
-    const currencyButton = screen.getByRole("button", {
+    const currencyButton = within(panel).getByRole("button", {
       name: "Basculer entre Euro et Dollar",
     });
     expect(currencyButton).toHaveAttribute(
@@ -227,7 +251,9 @@ describe("TopHeader", () => {
     renderHeader();
     openActions();
     expect(
-      screen.getByRole("button", { name: "Basculer entre Euro et Dollar" }),
+      within(desktopPanel()).getByRole("button", {
+        name: "Basculer entre Euro et Dollar",
+      }),
     ).toHaveAttribute(
       "title",
       expect.stringContaining("1 € = 1.0800 $"),

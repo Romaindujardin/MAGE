@@ -107,14 +107,14 @@ const MarketClock: React.FC = () => {
 
   return (
     <div
-      className="card w-56 h-32 flex flex-col justify-center overflow-hidden cursor-pointer hover: transition-shadow"
+      className="card flex w-full cursor-pointer flex-row items-center justify-between gap-3 overflow-hidden !px-4 !py-2.5 transition-shadow sm:h-32 sm:w-56 sm:flex-col sm:justify-center sm:!p-6"
       onClick={handleClick}
       title="Cliquer pour changer de bourse"
     >
-      <div className="text-center">
-        <div className="mb-2">
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-3 sm:block sm:text-center">
+        <div className="min-w-0 sm:mb-2">
           <h4
-            className={`text-lg font-bold text-[#f5f5f5] transition-all duration-300 ${
+            className={`truncate text-sm font-bold text-[#f5f5f5] transition-all duration-300 sm:text-lg ${
               isAnimating
                 ? "transform -translate-y-4 opacity-0"
                 : "transform translate-y-0 opacity-100"
@@ -123,7 +123,7 @@ const MarketClock: React.FC = () => {
             {currentMarket.name}
           </h4>
           <p
-            className={`text-xs text-[#8a8a8a] transition-all duration-300 ${
+            className={`truncate text-[11px] text-[#8a8a8a] transition-all duration-300 sm:text-xs ${
               isAnimating
                 ? "transform -translate-y-4 opacity-0"
                 : "transform translate-y-0 opacity-100"
@@ -134,7 +134,7 @@ const MarketClock: React.FC = () => {
         </div>
 
         <div
-          className={`text-2xl font-mono font-bold text-[#c8a55e] mb-2 transition-all duration-300 ${
+          className={`shrink-0 font-mono text-base font-bold text-[#c8a55e] transition-all duration-300 sm:mb-2 sm:text-2xl ${
             isAnimating
               ? "transform -translate-y-4 opacity-0"
               : "transform translate-y-0 opacity-100"

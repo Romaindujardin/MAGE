@@ -767,8 +767,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                   {mappedItems.length > 1 ? "s" : ""}
                 </span>
               </div>
-              <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#0d0d0d]">
-                <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#0d0d0d] table-cards-wrap">
+                <table className="w-full text-left text-xs table-cards">
                   <thead className="border-b border-[rgba(255,255,255,0.08)] bg-[#161616] text-[#8a8a8a]">
                     {mode === "HOLDINGS" ? (
                       <tr>
@@ -793,15 +793,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                         const h = item as HoldingImportItem;
                         return (
                           <tr key={idx} className="hover:bg-white/[0.02]">
-                            <td className="px-3 py-2 font-medium">{h.name}</td>
-                            <td className="px-3 py-2 text-[#8a8a8a]">{h.isin || "—"}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">
+                            <td data-card-primary="" data-label="Fonds / Titre" className="px-3 py-2 font-medium">{h.name}</td>
+                            <td data-label="ISIN / Ticker" className="px-3 py-2 text-[#8a8a8a]">{h.isin || "—"}</td>
+                            <td data-label="Parts" className="px-3 py-2 text-right tabular-nums">
                               {h.quantity.toLocaleString("fr-FR", { maximumFractionDigits: 4 })}
                             </td>
-                            <td className="px-3 py-2 text-right tabular-nums">
+                            <td data-label="Cours (VL)" className="px-3 py-2 text-right tabular-nums">
                               {formatEur(h.price)}
                             </td>
-                            <td className="px-3 py-2 text-right font-semibold text-[#d4b56e] tabular-nums">
+                            <td data-label="Valorisation" className="px-3 py-2 text-right font-semibold text-[#d4b56e] tabular-nums">
                               {formatEur(h.value || h.quantity * h.price)}
                             </td>
                           </tr>
@@ -810,9 +810,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                       const t = item as TransactionImportItem;
                       return (
                         <tr key={idx} className="hover:bg-white/[0.02]">
-                          <td className="px-3 py-2 tabular-nums text-[#8a8a8a]">{t.date}</td>
-                          <td className="px-3 py-2 font-medium">{t.label}</td>
+                          <td data-card-primary="" data-label="Date" className="px-3 py-2 tabular-nums text-[#8a8a8a]">{t.date}</td>
+                          <td data-label="Libellé" className="px-3 py-2 font-medium">{t.label}</td>
                           <td
+                            data-label="Montant"
                             className={cn(
                               "px-3 py-2 text-right font-semibold tabular-nums",
                               t.amount < 0 ? "text-[#ef4444]" : "text-[#10b981]",
@@ -820,7 +821,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                           >
                             {formatEur(t.amount, { signed: true })}
                           </td>
-                          <td className="px-3 py-2 text-[#8a8a8a]">{t.category || "—"}</td>
+                          <td data-label="Catégorie" className="px-3 py-2 text-[#8a8a8a]">{t.category || "—"}</td>
                         </tr>
                       );
                     })}

@@ -143,20 +143,21 @@ export const AuthModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md transition-all duration-300 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/80 backdrop-blur-md transition-all duration-300 md:items-center md:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto bg-[#121212] border border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200">
+      <div className="auth-panel w-full max-w-md max-h-[calc(100dvh-0.5rem)] overflow-y-auto overscroll-contain rounded-t-2xl border border-[rgba(255,255,255,0.08)] bg-[#121212] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl animate-in fade-in zoom-in-95 duration-200 md:max-h-[calc(100vh-2rem)] md:rounded-2xl md:p-8">
+        <div aria-hidden="true" className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 md:hidden" />
         {/* Header avec Avatar */}
-        <div className="text-center mb-6">
-          <div className="flex flex-col items-center gap-2 mb-4">
-            <MageLogo variant="hero" height={88} />
-            <MageWordmark className="text-xl font-bold tracking-tight" />
+        <div className="text-center mb-5 md:mb-6">
+          <div className="flex flex-col items-center gap-1.5 mb-3 md:gap-2 md:mb-4">
+            <MageLogo variant="hero" height={64} />
+            <MageWordmark className="text-lg md:text-xl font-bold tracking-tight" />
           </div>
-          <div className="relative inline-block mb-3">
+          <div className="relative inline-block mb-2.5 md:mb-3">
             <div
-              className="w-16 h-16 rounded-full flex items-center justify-center text-xl font-bold mx-auto shadow-lg"
+              className="w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center text-lg md:text-xl font-bold mx-auto shadow-lg"
               style={{
                 background:
                   "linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)",
@@ -170,7 +171,7 @@ export const AuthModal: React.FC = () => {
             </div>
           </div>
 
-          <h2 className="text-xl font-bold text-[#f5f5f5]">
+          <h2 className="text-lg md:text-xl font-bold text-[#f5f5f5]">
             {!targetUser
               ? "Aucun compte actif"
               : authTargetUser && authTargetUser !== currentUser
@@ -217,7 +218,7 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#8a8a8a] hover:text-[#f5f5f5] transition-colors"
+                    className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[#8a8a8a] transition-colors hover:text-[#f5f5f5]"
                     aria-label={
                       showPassword
                         ? "Masquer le mot de passe"
@@ -235,12 +236,12 @@ export const AuthModal: React.FC = () => {
             )}
 
             {!mfaRequired && (
-              <label className="flex items-center gap-2 text-xs text-[#8a8a8a] cursor-pointer">
+              <label className="flex min-h-[44px] items-center gap-2 text-xs text-[#8a8a8a] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="accent-[#c8a55e]"
+                  className="h-4 w-4 accent-[#c8a55e]"
                 />
                 Se souvenir de moi pendant 30 jours
               </label>
@@ -278,7 +279,7 @@ export const AuthModal: React.FC = () => {
             <button
               type="submit"
               disabled={!canSubmit}
-              className="w-full py-3 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all duration-200 disabled:cursor-not-allowed"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all duration-200 disabled:cursor-not-allowed"
               style={{
                 background: canSubmit
                   ? "linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)"
@@ -310,7 +311,7 @@ export const AuthModal: React.FC = () => {
               <button
                 type="button"
                 onClick={cancelAuthModal}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-medium text-[#8a8a8a] hover:text-[#f5f5f5] hover:bg-[rgba(255,255,255,0.04)] transition-all duration-200"
+                className="flex min-h-[44px] w-full items-center justify-center rounded-xl px-4 py-2.5 text-xs font-medium text-[#8a8a8a] transition-all duration-200 hover:bg-[rgba(255,255,255,0.04)] hover:text-[#f5f5f5]"
               >
                 Annuler et rester sur {currentUser}
               </button>
@@ -322,7 +323,7 @@ export const AuthModal: React.FC = () => {
           <div className="mt-4">
             <a
               href={`${API_BASE}/oidc/login`}
-              className="block w-full py-2.5 px-4 rounded-xl text-center text-xs font-medium text-[#c8a55e] hover:text-[#e0bc72] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] border border-[rgba(255,255,255,0.06)] transition-colors"
+              className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.04)] px-4 py-2.5 text-center text-xs font-medium text-[#c8a55e] transition-colors hover:bg-[rgba(255,255,255,0.08)] hover:text-[#e0bc72]"
             >
               Se connecter avec le SSO de l'organisation
             </a>
@@ -331,7 +332,7 @@ export const AuthModal: React.FC = () => {
 
         {/* Changer d'utilisateur si profil bloqué */}
         {otherUsers.length > 0 && (
-          <div className="mt-6 pt-5 border-t border-[rgba(255,255,255,0.06)] text-center">
+          <div className="mt-5 border-t border-[rgba(255,255,255,0.06)] pt-4 text-center md:mt-6 md:pt-5">
             <p className="text-xs text-[#8a8a8a] mb-2.5">
               Ce n'est pas vous ?
             </p>
@@ -341,7 +342,7 @@ export const AuthModal: React.FC = () => {
                   key={u}
                   type="button"
                   onClick={() => requestUserSwitch(u)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] border border-[rgba(255,255,255,0.06)] text-xs font-medium text-[#c8a55e] transition-colors"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.04)] px-3 py-1.5 text-xs font-medium text-[#c8a55e] transition-colors hover:bg-[rgba(255,255,255,0.08)]"
                 >
                   <ArrowLeftRight className="w-3 h-3" />
                   <span>Accéder à {u}</span>

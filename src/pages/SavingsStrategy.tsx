@@ -1449,11 +1449,11 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
   );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[rgba(255,255,255,0.06)] pb-5">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
+      <div className="flex flex-col justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:gap-4 sm:pb-5 md:flex-row md:items-center">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
               Stratégie d'Épargne
             </h1>
@@ -1475,14 +1475,14 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               </span>
             )}
           </div>
-          <p className="text-sm text-[#555555] mt-1">
+          <p className="mt-1 hidden text-sm text-[#555555] sm:block">
             Ajustez les revenus, charges incompressibles et poches
             d'investissement de ce mois. Chaque mois se reconduit
             automatiquement depuis le mois précédent.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="strategy-header-actions flex flex-wrap items-center gap-2">
           {showSavedToast && (
             <span
               role="status"
@@ -1754,8 +1754,8 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       )}
 
       {/* KPI Cards adaptées au membre sélectionné */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="card p-5 flex flex-col items-center justify-center text-center">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <div className="card flex flex-col items-start justify-center p-4 text-left sm:items-center sm:p-5 sm:text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1764,7 +1764,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               : "Revenus Mensuels"}
           </p>
           <div className="mt-3 w-full">
-            <p className="text-2xl font-bold text-[#f5f5f5]">
+            <p className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
               {formatEur(kpiIncome)}
             </p>
             <p className="text-xs text-[#555555] mt-1">
@@ -1775,7 +1775,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
         </div>
 
-        <div className="card p-5 flex flex-col items-center justify-center text-center">
+        <div className="card flex flex-col items-start justify-center p-4 text-left sm:items-center sm:p-5 sm:text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1784,7 +1784,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               : "Total Alloué"}
           </p>
           <div className="mt-3 w-full">
-            <p className="text-2xl font-bold text-[#f5f5f5]">
+            <p className="text-lg font-bold text-[#f5f5f5] sm:text-2xl">
               {formatEur(kpiAllocated)}
             </p>
             <div className="flex items-center gap-2 mt-1">
@@ -1812,7 +1812,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
         </div>
 
-        <div className="card p-5 flex flex-col items-center justify-center text-center">
+        <div className="card flex flex-col items-start justify-center p-4 text-left sm:items-center sm:p-5 sm:text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1822,7 +1822,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </p>
           <div className="mt-3 w-full">
             <p
-              className={`text-2xl font-bold ${
+              className={`text-lg font-bold sm:text-2xl ${
                 kpiRemaining >= -0.005
                   ? "text-emerald-600 dark:text-emerald-400"
                   : "text-rose-600 dark:text-rose-400"
@@ -1838,7 +1838,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
         </div>
 
-        <div className="card p-5 flex flex-col items-center justify-center text-center">
+        <div className="card flex flex-col items-start justify-center p-4 text-left sm:items-center sm:p-5 sm:text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#555555]">
             {household.enabled
               ? isAllView
@@ -1847,7 +1847,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
               : "Taux d'Épargne Personnel"}
           </p>
           <div className="mt-3 w-full">
-            <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">
+            <p className="text-lg font-bold text-amber-600 dark:text-amber-400 sm:text-2xl">
               {kpiSavingsRate.toFixed(1)}%
             </p>
             <p className="text-xs text-[#555555] mt-1">
@@ -1868,7 +1868,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
           </div>
 
           <div
-            className="grid gap-6"
+            className="grid gap-4 sm:gap-6"
             style={{
               gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
             }}
@@ -1960,7 +1960,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
       {/* Main Grid : Incomes & Poches */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Colonne gauche : Sources de revenus & Donut (4 cols) */}
-        <div className="lg:col-span-4 space-y-6">
+        <div className="lg:col-span-4 space-y-4 sm:space-y-6">
           <div className="card p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -2217,7 +2217,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
         </div>
 
         {/* Colonne droite : Poches d'épargne avec sous-sections & attribution (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
+        <div className="lg:col-span-8 space-y-4 sm:space-y-6">
           <div className="card p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
@@ -3963,7 +3963,7 @@ const SavingsStrategyPage: React.FC<SavingsStrategyPageProps> = ({
 
       {/* Section Simulateur & Projections dans le temps (masquée : projections non nécessaires ici) */}
       {showProjections && (
-        <div className="card p-6 space-y-6">
+        <div className="card p-6 space-y-4 sm:space-y-6">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-[#f5f5f5]">

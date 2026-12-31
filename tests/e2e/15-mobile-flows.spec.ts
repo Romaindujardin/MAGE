@@ -259,7 +259,7 @@ test.describe("Parcours mobile", () => {
       const dock = member.page.getByRole("navigation", {
         name: "Navigation mobile",
       });
-      const profileButton = dock.getByRole("button", { name: /^Profil de/ });
+      const profileButton = dock.getByRole("button", { name: /^Plus/ });
       const badge = profileButton.getByTestId("mobile-profile-badge");
       await expect(badge).toBeVisible();
       await expect(badge).toHaveText("1");
@@ -268,10 +268,10 @@ test.describe("Parcours mobile", () => {
       await expect(badge).toHaveCSS("background-color", "rgb(239, 68, 68)");
       const badgeBox = await badge.boundingBox();
       expect(badgeBox).not.toBeNull();
-      expect(badgeBox!.width).toBeLessThanOrEqual(12);
-      expect(badgeBox!.width).toBeGreaterThanOrEqual(10);
-      expect(badgeBox!.height).toBeLessThanOrEqual(12);
-      expect(badgeBox!.height).toBeGreaterThanOrEqual(10);
+      expect(badgeBox!.width).toBeLessThanOrEqual(16);
+      expect(badgeBox!.width).toBeGreaterThanOrEqual(14);
+      expect(badgeBox!.height).toBeLessThanOrEqual(16);
+      expect(badgeBox!.height).toBeGreaterThanOrEqual(14);
       // L'invitation n'apparaît plus en bas de page.
       await expect(member.page.getByTestId("budget-household-invitations")).toHaveCount(0);
 
@@ -280,9 +280,9 @@ test.describe("Parcours mobile", () => {
       await expectBudgetToastAtTopCenter(member.page, MOBILE_VIEWPORT.width);
       await expect(badge).toBeVisible();
 
-      // L'invitation s'affiche dans le menu Profil, au-dessus des comptes.
+      // L'invitation s'affiche dans la feuille Plus, au-dessus des comptes.
       await profileButton.click();
-      const profileMenu = member.page.getByTestId("mobile-profile-menu");
+      const profileMenu = member.page.getByRole("dialog", { name: "Plus" });
       await expect(profileMenu).toBeVisible();
       const invitation = profileMenu.getByTestId("budget-household-invitations");
       await expect(invitation).toBeVisible();
@@ -302,18 +302,20 @@ test.describe("Parcours mobile", () => {
         MOBILE_VIEWPORT.width,
       );
       expect(menuBox!.y).toBeGreaterThanOrEqual(0);
-      expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(dockBox!.y);
+      expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(
+        MOBILE_VIEWPORT.height,
+      );
+      expect(Math.abs(menuBox!.y + menuBox!.height - MOBILE_VIEWPORT.height)).toBeLessThanOrEqual(1);
+      expect(dockBox!.y + dockBox!.height).toBeLessThanOrEqual(MOBILE_VIEWPORT.height + 1);
 
-      // À 320 px, le menu et l'invitation restent lisibles et dans l'écran.
+      // À 320 px, la feuille et l'invitation restent lisibles et dans l'écran.
       await member.page.setViewportSize(NARROW_VIEWPORT);
       await expect(profileMenu).toBeVisible();
       await expect(invitation).toBeVisible();
       const narrowMenuBox = await profileMenu.boundingBox();
       const narrowInvitationBox = await invitation.boundingBox();
-      const narrowDockBox = await dock.boundingBox();
       expect(narrowMenuBox).not.toBeNull();
       expect(narrowInvitationBox).not.toBeNull();
-      expect(narrowDockBox).not.toBeNull();
       expect(narrowMenuBox!.x).toBeGreaterThanOrEqual(0);
       expect(narrowMenuBox!.x + narrowMenuBox!.width).toBeLessThanOrEqual(
         NARROW_VIEWPORT.width,
@@ -321,7 +323,7 @@ test.describe("Parcours mobile", () => {
       expect(narrowMenuBox!.y).toBeGreaterThanOrEqual(0);
       expect(
         narrowMenuBox!.y + narrowMenuBox!.height,
-      ).toBeLessThanOrEqual(narrowDockBox!.y);
+      ).toBeLessThanOrEqual(NARROW_VIEWPORT.height);
       expect(narrowInvitationBox!.x).toBeGreaterThanOrEqual(0);
       expect(
         narrowInvitationBox!.x + narrowInvitationBox!.width,
@@ -440,17 +442,20 @@ test.describe("Parcours mobile", () => {
       page.getByRole("button", { name: "Voir la stratégie", exact: true }),
     ).toHaveCount(0);
     const dock = page.getByRole("navigation", { name: "Navigation mobile" });
-    const strategyLink = dock.getByRole("link", {
-      name: "Stratégie",
-      exact: true,
-    });
+    const plusButton = dock.getByRole("button", { name: "Plus", exact: true });
+    await expect(plusButton).toBeVisible();
+    await plusButton.click();
+    const sheet = page.getByTestId("mobile-profile-menu");
+    await expect(sheet).toBeVisible();
+    const strategyLink = sheet.getByRole("link", { name: /^Stratégie/ });
     await expect(strategyLink).toBeVisible();
     await strategyLink.click();
     await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
-    await expect(strategyLink).toHaveAttribute("aria-current", "page");
+    await expect(sheet).toHaveCount(0);
+    await expect(plusButton).toHaveClass(/text-\[#c8a55e\]/);
 
     const tabs = page.getByRole("group", { name: "Onglets des mois" });
     await expect(tabs).toBeVisible();
@@ -596,21 +601,18 @@ test.describe("Parcours mobile", () => {
       .poll(() => horizontalOverflow(page))
       .toBeLessThanOrEqual(1);
     const dock = page.getByRole("navigation", { name: "Navigation mobile" });
-    // Icônes seules : aucun texte sous les icônes dans le dock.
-    await expect(dock.getByText("Synthèse", { exact: true })).toHaveCount(0);
-    await expect(dock.getByText("Stratégie", { exact: true })).toHaveCount(0);
-    const strategyIcon = dock.getByRole("link", {
-      name: "Stratégie",
-      exact: true,
-    });
-    await expect(strategyIcon).toBeVisible();
-    const strategyIconBox = await strategyIcon.boundingBox();
-    expect(strategyIconBox).not.toBeNull();
-    expect(strategyIconBox!.x).toBeGreaterThanOrEqual(0);
-    expect(strategyIconBox!.x + strategyIconBox!.width).toBeLessThanOrEqual(
+    // Quatre onglets libellés et le bouton Plus dans la barre.
+    await expect(dock.getByText("Synthèse", { exact: true })).toBeVisible();
+    await expect(dock.getByText("Plus", { exact: true })).toBeVisible();
+    const plusButton = dock.getByRole("button", { name: "Plus", exact: true });
+    await expect(plusButton).toBeVisible();
+    const plusButtonBox = await plusButton.boundingBox();
+    expect(plusButtonBox).not.toBeNull();
+    expect(plusButtonBox!.x).toBeGreaterThanOrEqual(0);
+    expect(plusButtonBox!.x + plusButtonBox!.width).toBeLessThanOrEqual(
       NARROW_VIEWPORT.width,
     );
-    // Les 8 entrées du dock tiennent dans l'écran à 320 px.
+    // Les 5 entrées de la barre tiennent dans l'écran à 320 px.
     const dockEntries = await dock.locator("a, button").evaluateAll((els) =>
       els.map((el) => {
         const rect = el.getBoundingClientRect();
@@ -622,46 +624,43 @@ test.describe("Parcours mobile", () => {
         };
       }),
     );
-    expect(dockEntries).toHaveLength(8);
+    expect(dockEntries).toHaveLength(5);
     for (const entry of dockEntries) {
       expect(entry.left).toBeGreaterThanOrEqual(0);
       expect(entry.right).toBeLessThanOrEqual(NARROW_VIEWPORT.width);
-      expect(entry.width).toBeGreaterThanOrEqual(34);
-      expect(entry.height).toBeGreaterThanOrEqual(40);
-    }
-    // L'icône est centrée dans le bouton, sans compter le trait doré.
-    const iconCenterOffsets = await dock
-      .locator("a, button")
-      .evaluateAll((els) =>
-        els.map((el) => {
-          const entry = el.getBoundingClientRect();
-          const icon = el.querySelector(
-            "svg, img, span:not(.mobile-dock-indicator)",
-          );
-          if (!icon) return null;
-          const iconBox = icon.getBoundingClientRect();
-          return Math.abs(
-            iconBox.top +
-              iconBox.height / 2 -
-              (entry.top + entry.height / 2),
-          );
-        }),
-      );
-    for (const offset of iconCenterOffsets) {
-      expect(offset).not.toBeNull();
-      expect(offset!).toBeLessThanOrEqual(1);
+      expect(entry.width).toBeGreaterThanOrEqual(44);
+      expect(entry.height).toBeGreaterThanOrEqual(44);
     }
 
-    // L'icône du dock ouvre la Stratégie, dont les onglets et le sélecteur sont chargés.
+    // Plus ouvre la feuille avec Stratégie, dont les onglets et le sélecteur sont chargés.
+    await plusButton.click();
+    const sheet = page.getByTestId("mobile-profile-menu");
+    await expect(sheet).toBeVisible();
+    const sheetBox = await sheet.boundingBox();
+    expect(sheetBox).not.toBeNull();
+    expect(sheetBox!.x).toBeGreaterThanOrEqual(0);
+    expect(sheetBox!.x + sheetBox!.width).toBeLessThanOrEqual(
+      NARROW_VIEWPORT.width,
+    );
+    expect(sheetBox!.y).toBeGreaterThanOrEqual(0);
+    expect(sheetBox!.y + sheetBox!.height).toBeLessThanOrEqual(
+      NARROW_VIEWPORT.height,
+    );
+    const strategyIcon = sheet.getByRole("link", { name: /^Stratégie/ });
+    await expect(strategyIcon).toBeVisible();
+    const strategyIconBox = await strategyIcon.boundingBox();
+    expect(strategyIconBox).not.toBeNull();
+    expect(strategyIconBox!.x).toBeGreaterThanOrEqual(0);
+    expect(strategyIconBox!.x + strategyIconBox!.width).toBeLessThanOrEqual(
+      NARROW_VIEWPORT.width,
+    );
     await strategyIcon.click();
     await expect(page).toHaveURL(/\/strategy(\?.*)?$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
-    await expect(strategyIcon).toHaveAttribute("aria-current", "page");
-    await expect(
-      strategyIcon.locator(".mobile-dock-indicator"),
-    ).toHaveCSS("background-color", "rgb(200, 165, 94)");
+    await expect(sheet).toHaveCount(0);
+    await expect(plusButton).toHaveClass(/text-\[#c8a55e\]/);
     const tabs = page.getByRole("group", { name: "Onglets des mois" });
     await expect(tabs).toBeVisible();
     await expect(tabs.getByRole("button")).toHaveCount(6);

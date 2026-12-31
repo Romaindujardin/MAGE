@@ -4,6 +4,8 @@ import {
   LayoutGrid,
   PiggyBank,
   ChevronDown,
+  ChevronRight,
+  Menu,
   X,
   Settings,
   Building2,
@@ -68,21 +70,37 @@ const navItems: NavItem[] = [
   },
 ];
 
-// Le dock mobile affiche directement la sous-page Stratégie avec sa propre icône.
-const dockNavItems: NavItem[] = navItems.flatMap((item) => {
-  const child = item.children?.[0];
-  if (!child) return [item];
-  return [item, { name: child.name, path: child.path, icon: Target }];
-});
-
-const DockIndicator: React.FC<{ active: boolean }> = ({ active }) => (
-  <span
-    aria-hidden="true"
-    className={`mobile-dock-indicator absolute bottom-1 left-1/2 h-0.5 w-4 -translate-x-1/2 rounded-full transition-colors ${
-      active ? "bg-[#c8a55e]" : "bg-transparent"
-    }`}
-  />
+// Barre d'onglets mobile : 4 destinations principales + « Plus ».
+const mobileTabItems: NavItem[] = navItems.filter((item) =>
+  ["/", "/patrimoine", "/budget", "/savings"].includes(item.path),
 );
+
+// Destinations secondaires et compte, regroupés dans la feuille « Plus ».
+const mobileMoreItems: Array<
+  NavItem & { description: string }
+> = [
+  {
+    name: "Marché",
+    path: "/market",
+    icon: TrendingUp,
+    description: "Indices, ETF et recherche",
+  },
+  {
+    name: "Stratégie",
+    path: "/strategy",
+    icon: Target,
+    description: "Plan d'épargne mensuel",
+  },
+  {
+    name: "Conseiller IA",
+    path: "/ai-analysis",
+    logoSrc: "/mage-chapeau-outline.svg",
+    logoActiveSrc: "/mage-chapeau.svg",
+    description: "Analyse et questions",
+  },
+];
+
+const mobileMorePaths = mobileMoreItems.map((item) => item.path);
 
 const Sidebar: React.FC = () => {
   const location = useLocation();
@@ -104,7 +122,8 @@ const Sidebar: React.FC = () => {
       : username;
   const activeDisplayName = currentDisplayName || displayNameFor(currentUser);
   const userMenuRef = useRef<HTMLDivElement>(null);
-  const mobileUserMenuRef = useRef<HTMLDivElement>(null);
+  const mobileSheetRef = useRef<HTMLDivElement>(null);
+  const mobilePlusButtonRef = useRef<HTMLButtonElement>(null);
   const householdInvitations = useBudgetHouseholdInvitations();
   const mobileInvitationCount = isMobileViewport
     ? householdInvitations.invitations.length
@@ -125,40 +144,75 @@ const Sidebar: React.FC = () => {
     return () => mediaQuery.removeEventListener?.("change", update);
   }, []);
 
-  // Fermer les menus utilisateur lors d'un clic extérieur, changement d'URL ou touche Échap
+  // Fermer le menu bureau lors d'un clic extérieur ou de la touche Échap
   useEffect(() => {
-    if (!isUserMenuOpen && !isMobileUserMenuOpen) return;
+    if (!isUserMenuOpen) return;
 
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       const target = event.target as Node;
       if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setIsUserMenuOpen(false);
       }
-      if (
-        mobileUserMenuRef.current &&
-        !mobileUserMenuRef.current.contains(target)
-      ) {
-        setIsMobileUserMenuOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsUserMenuOpen(false);
-        setIsMobileUserMenuOpen(false);
-      }
     };
 
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("touchstart", handleClickOutside);
-    document.addEventListener("keydown", handleKeyDown);
-
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("touchstart", handleClickOutside);
-      document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isUserMenuOpen, isMobileUserMenuOpen]);
+  }, [isUserMenuOpen]);
+
+  // Fermer le menu utilisateur bureau avec Échap.
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsUserMenuOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isUserMenuOpen]);
+
+  // Feuille mobile « Plus » : Échap, piège de focus, verrouillage du fond et fermeture au changement de page.
+  useEffect(() => {
+    if (!isMobileUserMenuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const sheet = mobileSheetRef.current;
+    const focusableSelector =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const closeButton = sheet?.querySelector<HTMLElement>(
+      'button[aria-label="Fermer le menu"]',
+    );
+    closeButton?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsMobileUserMenuOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !sheet) return;
+      const items = Array.from(
+        sheet.querySelectorAll<HTMLElement>(focusableSelector),
+      );
+      if (items.length === 0) return;
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      const activeInside = sheet.contains(document.activeElement);
+      if (event.shiftKey && (!activeInside || document.activeElement === firstItem)) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && (!activeInside || document.activeElement === lastItem)) {
+        event.preventDefault();
+        firstItem.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      mobilePlusButtonRef.current?.focus();
+    };
+  }, [isMobileUserMenuOpen]);
 
   useEffect(() => {
     setIsUserMenuOpen(false);
@@ -460,112 +514,196 @@ const Sidebar: React.FC = () => {
       {/* Sidebar (ordinateur) */}
       <aside className="sidebar">{sidebarContent}</aside>
 
-      {/* Dock de navigation (mobile) */}
-      <div
-        ref={mobileUserMenuRef}
-        className="mobile-dock md:hidden fixed inset-x-0 z-40"
-      >
-        {isMobileUserMenuOpen && (
-          <div className="mb-2 flex justify-end px-3">
-            <div
-              data-testid="mobile-profile-menu"
-              className={`${
-                mobileInvitationCount > 0
-                  ? "w-[min(21rem,calc(100vw-1.5rem))]"
-                  : "w-fit"
-              } max-h-[calc(100dvh-5.5rem)] max-w-full overflow-x-hidden overflow-y-auto rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#161616] shadow-2xl`}
-            >
-              {mobileInvitationCount > 0 && (
-                <BudgetHouseholdInvitations
-                  controller={householdInvitations}
-                  embedded
-                />
-              )}
-              {userMenuList}
-            </div>
-          </div>
-        )}
+      {/* Barre d'onglets (mobile) */}
+      <div className="mobile-tabbar md:hidden fixed inset-x-0 bottom-0 z-40">
         <nav
           aria-label="Navigation mobile"
-          className="mobile-dock-nav mx-3 flex items-stretch"
+          className="mobile-tabbar-nav grid grid-cols-5 items-stretch"
         >
-          {dockNavItems.map((item) => {
+          {mobileTabItems.map((item) => {
             const isActive = location.pathname === item.path;
             const Icon = item.icon;
-            const hasLogo = Boolean(item.logoSrc);
             return (
               <Link
                 key={item.name}
                 to={item.path}
                 onClick={closeUserMenus}
-                aria-label={item.name}
-                title={item.name}
                 aria-current={isActive ? "page" : undefined}
-                className={`relative flex h-12 flex-1 basis-0 min-w-0 items-center justify-center px-1 font-medium transition-colors ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium leading-none transition-colors ${
                   isActive
                     ? "text-[#c8a55e]"
                     : "text-[#8a8a8a] active:text-[#f5f5f5]"
                 }`}
               >
-                {hasLogo ? (
-                  <img
-                    src={isActive ? item.logoActiveSrc : item.logoSrc}
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    className="h-5 w-5 flex-shrink-0 select-none object-contain"
-                  />
-                ) : Icon ? (
-                  <Icon className="h-5 w-5 flex-shrink-0" />
-                ) : null}
-                <DockIndicator active={isActive} />
+                <span
+                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                    isActive ? "bg-[rgba(200,165,94,0.16)]" : "bg-transparent"
+                  }`}
+                >
+                  {Icon ? <Icon className="h-[21px] w-[21px]" /> : null}
+                </span>
+                <span className="max-w-full truncate">{item.name}</span>
               </Link>
             );
           })}
           <button
             type="button"
+            ref={mobilePlusButtonRef}
             onClick={() => {
               setIsUserMenuOpen(false);
               setIsMobileUserMenuOpen((open) => !open);
             }}
-            aria-label={`Profil de ${activeDisplayName || currentUser}${
+            aria-label={`Plus${
               mobileInvitationCount > 0
-                ? ` (${mobileInvitationCount} notification${
+                ? `, ${mobileInvitationCount} notification${
                     mobileInvitationCount > 1 ? "s" : ""
-                  })`
+                  }`
                 : ""
             }`}
-            title="Profil"
             aria-expanded={isMobileUserMenuOpen}
-            className={`relative flex h-12 flex-1 basis-0 min-w-0 items-center justify-center px-1 font-medium transition-colors ${
-              isMobileUserMenuOpen
+            className={`flex min-w-0 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium leading-none transition-colors ${
+              isMobileUserMenuOpen ||
+              mobileMorePaths.includes(location.pathname) ||
+              location.pathname.startsWith("/settings/")
                 ? "text-[#c8a55e]"
                 : "text-[#8a8a8a] active:text-[#f5f5f5]"
             }`}
           >
-            <span className="relative flex h-5 w-5 items-center justify-center">
-              <span
-                className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold"
-                style={{ background: 'linear-gradient(135deg, #c8a55e 0%, #b8944e 100%)', color: '#0a0a0a' }}
-              >
-                {getInitials(activeDisplayName || currentUser)}
-              </span>
+            <span
+              className={`relative flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                isMobileUserMenuOpen ||
+                mobileMorePaths.includes(location.pathname) ||
+                location.pathname.startsWith("/settings/")
+                  ? "bg-[rgba(200,165,94,0.16)]"
+                  : "bg-transparent"
+              }`}
+            >
+              <Menu className="h-[21px] w-[21px]" />
               {mobileInvitationCount > 0 && (
                 <span
                   data-testid="mobile-profile-badge"
                   aria-hidden="true"
-                  className="absolute -right-1 -top-1 flex h-[11px] min-w-[11px] items-center justify-center rounded-full bg-red-500 px-0.5 text-[8px] font-bold leading-none text-white ring-2 ring-[#0e0e0e]"
+                  className="absolute right-2 top-0 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold leading-none text-white ring-2 ring-[#0e0e0e]"
                 >
-                  {mobileInvitationCount > 9
-                    ? "9+"
-                    : mobileInvitationCount}
+                  {mobileInvitationCount > 9 ? "9+" : mobileInvitationCount}
                 </span>
               )}
             </span>
-            <DockIndicator active={isMobileUserMenuOpen} />
+            <span className="max-w-full truncate">Plus</span>
           </button>
         </nav>
       </div>
+
+      {/* Feuille « Plus » (mobile) : destinations secondaires et compte */}
+      {isMobileUserMenuOpen && (
+        <div
+          className="mobile-sheet-backdrop fixed inset-0 z-50 flex items-end md:hidden"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsMobileUserMenuOpen(false);
+            }
+          }}
+        >
+          <div
+            ref={mobileSheetRef}
+            data-testid="mobile-profile-menu"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Plus"
+            className="mobile-sheet-panel flex w-full flex-col overflow-hidden border-t border-[rgba(255,255,255,0.1)] bg-[#141414] shadow-2xl"
+          >
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-2 h-1 w-10 rounded-full bg-white/15"
+            />
+            <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-1">
+              <div className="min-w-0">
+                <p className="text-[11px] uppercase tracking-wider text-[#8a8a8a]">
+                  Mon espace
+                </p>
+                <p className="truncate text-base font-semibold text-[#f5f5f5]">
+                  {activeDisplayName || currentUser}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileUserMenuOpen(false)}
+                aria-label="Fermer le menu"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#8a8a8a] active:bg-white/10 active:text-[#f5f5f5]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mobile-sheet-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+              {mobileInvitationCount > 0 && (
+                <div className="mb-3 overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.08)] bg-[#161616]">
+                  <BudgetHouseholdInvitations
+                    controller={householdInvitations}
+                    embedded
+                  />
+                </div>
+              )}
+
+              <div className="overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.08)] bg-[#161616]">
+                {mobileMoreItems.map((item, index) => {
+                  const Icon = item.icon;
+                  const isActive = location.pathname === item.path;
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onClick={closeUserMenus}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex min-h-[56px] items-center gap-3 px-4 py-2.5 transition-colors active:bg-white/5 ${
+                        index > 0
+                          ? "border-t border-[rgba(255,255,255,0.06)]"
+                          : ""
+                      }`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgba(200,165,94,0.12)]">
+                        {item.logoSrc ? (
+                          <img
+                            src={
+                              isActive ? item.logoActiveSrc : item.logoSrc
+                            }
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="h-5 w-5 select-none object-contain"
+                          />
+                        ) : Icon ? (
+                          <Icon className="h-[18px] w-[18px] text-[#c8a55e]" />
+                        ) : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={`block text-sm font-medium ${
+                            isActive ? "text-[#c8a55e]" : "text-[#f5f5f5]"
+                          }`}
+                        >
+                          {item.name}
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-[#8a8a8a]">
+                          {item.description}
+                        </span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#555555]" />
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.08)] bg-[#161616]">
+                <p className="px-4 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wider text-[#8a8a8a]">
+                  Comptes et profil
+                </p>
+                {userMenuList}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };
