@@ -20,8 +20,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git tini \
   && pip install --no-cache-dir pipx \
-  && pipx install "git+https://github.com/Romaindujardin/bnp-cli.git@v0.2.0" \
-  && pipx inject bnp-sidecar curl-cffi \
+  && pipx install "git+https://github.com/Romaindujardin/bnp-cli.git@7917206a6ffcb35725fede9f74aafee596cb4d86" \
+  && pipx inject bnp-cli curl-cffi \
   && apt-get purge -y git \
   && apt-get autoremove -y \
   && rm -rf /var/lib/apt/lists/* /root/.cache

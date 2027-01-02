@@ -196,8 +196,8 @@ Chaque banque a son propre service Compose, sous un profil optionnel :
 | Fortuneo | `sidecar-fortuneo` | `sidecar-fortuneo` | `ghcr.io/romaindujardin/mage-sidecar-fortuneo` |
 | BoursoBank | `sidecar-bourso` | `sidecar-bourso` | `ghcr.io/romaindujardin/mage-sidecar-bourso` |
 
-Les images embarquent les CLI épinglés (`bnp-cli v0.2.0`, `fortuneo-cli v0.2.0`,
-fork `bourso-api` 0.5.3 au commit `80c3dfc7`) et une API HTTP privée (port 8080
+Les images embarquent les CLI épinglés (`bnp-cli` au commit `7917206`, `fortuneo-cli`
+au commit `60180b7`, fork `bourso-api` 0.5.3 au commit `80c3dfc7`) et une API HTTP privée (port 8080
 interne) protégée par une clé API distincte par sidecar. Aucun port n'est publié
 sur l'hôte : l'application est la seule autre participante du réseau Docker dédié
 à la banque (`sidecar_bnp`, `sidecar_fortuneo`, `sidecar_bourso`). Les sidecars ne
@@ -266,11 +266,11 @@ Pour utiliser les CLI installés directement sur la machine (hors Docker) :
 
 ```bash
 # BNP Paribas
-pipx install "git+https://github.com/Romaindujardin/bnp-cli.git@v0.2.0"
-pipx inject bnp-sidecar curl-cffi
+pipx install "git+https://github.com/Romaindujardin/bnp-cli.git@7917206a6ffcb35725fede9f74aafee596cb4d86"
+pipx inject bnp-cli curl-cffi
 
 # Fortuneo
-pipx install "git+https://github.com/Romaindujardin/fortuneo-cli.git@v0.2.0"
+pipx install "git+https://github.com/Romaindujardin/fortuneo-cli.git@60180b7f5a6a3f9245228aed1400a3a28d3af086"
 ```
 
 Puis dans `.env.production` (sans les variables `*_SIDECAR_URL`) :

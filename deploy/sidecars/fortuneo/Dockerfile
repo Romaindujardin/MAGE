@@ -20,7 +20,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git tini \
   && pip install --no-cache-dir pipx \
-  && pipx install "git+https://github.com/Romaindujardin/fortuneo-cli.git@v0.2.0" \
+  && pipx install "git+https://github.com/Romaindujardin/fortuneo-cli.git@60180b7f5a6a3f9245228aed1400a3a28d3af086" \
   && apt-get purge -y git \
   && apt-get autoremove -y \
   && rm -rf /var/lib/apt/lists/* /root/.cache

@@ -68,10 +68,13 @@ describe("configuration de déploiement des sidecars", () => {
 
   it("épingle les bases et les CLI dans des images non-root avec healthcheck", () => {
     const expected = {
-      bnp: ["bnp-sidecar", "git+https://github.com/Romaindujardin/bnp-cli.git@v0.2.0"],
+      bnp: [
+        "git+https://github.com/Romaindujardin/bnp-cli.git@7917206a6ffcb35725fede9f74aafee596cb4d86",
+        "pipx inject bnp-cli curl-cffi",
+      ],
       fortuneo: [
         "fortuneo-sidecar",
-        "git+https://github.com/Romaindujardin/fortuneo-cli.git@v0.2.0",
+        "git+https://github.com/Romaindujardin/fortuneo-cli.git@60180b7f5a6a3f9245228aed1400a3a28d3af086",
       ],
       bourso: ["80c3dfc7a1b1688b32fc526d939fd2413f92072a", "bourso-api.git"],
     } as const;
@@ -122,7 +125,7 @@ describe("configuration de déploiement des sidecars", () => {
       expect(deployment).toContain(`sidecar-${bank}`);
       expect(security).toContain(`sidecar_${bank}`);
     }
-    expect(deployment).toContain("pipx inject bnp-sidecar curl-cffi");
+    expect(deployment).toContain("pipx inject bnp-cli curl-cffi");
     expect(security).toContain("no-new-privileges");
     expect(configuration).toContain("Une URL définie sans clé");
   });
