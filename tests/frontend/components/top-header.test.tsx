@@ -94,10 +94,15 @@ describe("TopHeader", () => {
       expect(
         within(panel).queryByRole("button", { name: "Masquer les chiffres" }),
       ).toBeNull();
-      // Les actions compactes mobiles restent disponibles hors du panneau.
+      // Toutes les icônes, verrouillage compris, sont repliées par défaut.
       expect(
-        screen.getAllByRole("button", { name: "Passer en mode sombre" }),
-      ).toHaveLength(1);
+        screen.queryByRole("button", { name: "Passer en mode sombre" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", {
+          name: "Verrouiller la session de Romain",
+        }),
+      ).toBeNull();
 
       const toggle = screen.getByRole("button", { name: "Afficher les icônes" });
       expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -156,8 +161,13 @@ describe("TopHeader", () => {
       within(panel).queryByRole("button", { name: "Passer en mode sombre" }),
     ).toBeNull();
     expect(
-      screen.getAllByRole("button", { name: "Passer en mode sombre" }),
-    ).toHaveLength(1);
+      screen.queryByRole("button", { name: "Passer en mode sombre" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Verrouiller la session de Romain",
+      }),
+    ).toBeNull();
   });
 
   it("affiche le libellé de thème sombre quand la classe dark est présente", () => {
@@ -220,7 +230,9 @@ describe("TopHeader", () => {
     expect(currency.toggleCurrency).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
-      within(panel).getByRole("button", { name: "Verrouiller la session de Romain" }),
+      within(panel).getByRole("button", {
+        name: "Verrouiller la session de Romain",
+      }),
     );
     expect(user.lockUser).toHaveBeenCalledWith("Romain");
   });

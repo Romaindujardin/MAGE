@@ -23,11 +23,11 @@ test.describe("Marché", () => {
 
 test.describe("Conseiller IA", () => {
   test("la page Mage affiche l'avertissement de clé et le formulaire de question", async ({ browser }) => {
-    const { context, page, profile } = await openAuthenticatedApp(browser, { prefix: "mage" });
+    const { context, page } = await openAuthenticatedApp(browser, { prefix: "mage" });
     await page.goto("/ai-analysis");
     await expect(page.getByRole("heading", { level: 1, name: "Conseiller IA" })).toBeVisible();
     await expect(page.getByText("Clé API Gemini non configurée")).toBeVisible();
-    await expect(page.getByText(`Profil de ${profile.username}`)).toBeVisible();
+    await expect(page.getByText(/Profil de /)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Votre question", exact: true })).toBeVisible();
 
     const textarea = page.locator("textarea");

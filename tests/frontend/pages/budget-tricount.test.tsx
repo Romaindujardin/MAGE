@@ -310,7 +310,7 @@ describe("page BudgetTricount", () => {
   it("affiche les métriques du mois, les sections et synchronise les données", async () => {
     await renderPage();
     expect(screen.getByRole("heading", { name: "Budget" })).toBeInTheDocument();
-    expect(screen.getByText("Espace Foyer")).toBeInTheDocument();
+    expect(screen.queryByText("Espace Foyer")).not.toBeInTheDocument();
     expect(screen.getByText("Revenus Réels (Décembre)")).toBeInTheDocument();
     expect(screen.getByText("Dépenses Fixes")).toBeInTheDocument();
     expect(screen.getByText("Capacité d'Épargne")).toBeInTheDocument();

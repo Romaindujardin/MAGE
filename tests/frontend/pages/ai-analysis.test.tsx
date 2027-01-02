@@ -113,7 +113,9 @@ describe("page AIAnalysis", () => {
     expect(
       screen.getByRole("heading", { name: "Conseiller IA" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Profil de Romain/)).toBeInTheDocument();
+    expect(screen.queryByText(/Profil de/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Tools intégrés")).not.toBeInTheDocument();
+    expect(screen.queryByText("Gemini", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText("8 / 8 actifs")).toBeInTheDocument();
     expect(
       await screen.findByText("Clé API Gemini non configurée"),

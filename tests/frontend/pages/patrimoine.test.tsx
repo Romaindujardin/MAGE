@@ -150,7 +150,7 @@ describe("page Patrimoine", () => {
         screen.getByRole("heading", { name: "Patrimoine" }),
       ).toBeInTheDocument(),
     );
-    expect(screen.getByText(/Profil de Romain/)).toBeInTheDocument();
+    expect(screen.queryByText(/Profil de/)).not.toBeInTheDocument();
     expect(apiMocks.getOverview).toHaveBeenCalledWith("Romain");
     expect(apiMocks.getConnections).toHaveBeenCalledWith("Romain");
     expect(apiMocks.getAllHoldings).toHaveBeenCalledWith("Romain");

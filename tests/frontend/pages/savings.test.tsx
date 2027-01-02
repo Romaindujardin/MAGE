@@ -211,7 +211,7 @@ describe("page Savings", () => {
     expect(
       screen.getByRole("heading", { name: "Épargne & Placements Réels" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Espace Foyer")).toBeInTheDocument();
+    expect(screen.queryByText("Espace Foyer")).not.toBeInTheDocument();
     expect(screen.getAllByText("Capital suivi").length).toBeGreaterThan(0);
     expect(screen.getByText(/7\s?800,00\s?€/)).toBeInTheDocument();
     expect(screen.getByText("Moyenne Mensuelle")).toBeInTheDocument();

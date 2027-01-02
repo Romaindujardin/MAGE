@@ -7,7 +7,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Wallet2,
-  User,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { useCurrency } from "../contexts/CurrencyContext";
@@ -244,14 +243,9 @@ const Patrimoine: React.FC = () => {
       {/* En-tête Principal */}
       <div className="flex items-start justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:flex-row sm:items-center sm:gap-4 sm:pb-5">
         <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-            <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
-              Patrimoine
-            </h1>
-            <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.05)] px-2.5 py-0.5 text-[11px] font-medium text-[#a3a3a3] sm:text-xs">
-              <User className="w-3.5 h-3.5 shrink-0 text-[#c8a55e]" /> <span className="truncate">Profil de {currentUser}</span>
-            </span>
-          </div>
+          <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
+            Patrimoine
+          </h1>
           <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
             Vue consolidée de vos comptes bancaires, investissements, crypto, biens immobiliers et emprunts.
           </p>

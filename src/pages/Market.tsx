@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Search,
   Sparkles,
-  User,
 } from "lucide-react";
 import {
   Cell,
@@ -261,14 +260,9 @@ const Market: React.FC = () => {
       {/* ─── En-tête principal de la page ───────────────────────────────────── */}
       <div className="flex items-start justify-between gap-3 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:pb-5">
         <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-            <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
-              Marché
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(255,255,255,0.05)] text-[#a3a3a3] border border-[rgba(255,255,255,0.08)]">
-              <User className="w-3.5 h-3.5 text-[#c8a55e]" /> Profil de {currentUser}
-            </span>
-          </div>
+          <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
+            Marché
+          </h1>
           <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
             Décomposition sectorielle & géographique des ETF (analyse look-through), transparence des sous-jacents et cotations mondiales.
           </p>

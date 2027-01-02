@@ -65,7 +65,7 @@ test.describe("Épargne et stratégie", () => {
       page.getByRole("heading", { level: 1, name: "Stratégie d'Épargne" }),
     ).toBeVisible();
     await expect(page.locator("main").getByRole("button", { name: "Mode Solo" })).toBeVisible();
-    await expect(page.getByText("Espace Solo")).toBeVisible();
+    await expect(page.getByText("Espace Solo")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Sauvegarder le plan" }).click();
     const savedToast = page

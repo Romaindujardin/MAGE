@@ -696,6 +696,10 @@ html:not(.dark) .bg-\[\#1a1a1a\] {
   background-color: #f1f5f9 !important;
 }
 
+html:not(.dark) .ring-\[\#161616\] {
+  --tw-ring-color: #f1f5f9 !important;
+}
+
 html:not(.dark) .bg-\[\#0f0f0f\] {
   background-color: #ffffff !important;
 }
@@ -815,6 +819,23 @@ html:not(.dark) .table-row:hover {
 
 .app-header {
   padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+}
+
+/* Panneau d'icônes de l'en-tête : flottant sous l'en-tête sur mobile. */
+@media (max-width: 767px) {
+  .header-actions-panel[aria-hidden="false"] {
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background-color: #141414;
+    padding-inline: 0.375rem;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.45);
+  }
+
+  html:not(.dark) .header-actions-panel[aria-hidden="false"] {
+    background-color: #ffffff;
+    border-color: rgba(0, 0, 0, 0.12);
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.18);
+  }
 }
 
 @media (min-width: 768px) {

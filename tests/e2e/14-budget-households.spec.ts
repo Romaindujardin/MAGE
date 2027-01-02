@@ -45,7 +45,7 @@ test.describe("Foyers Budget & Stratégie", () => {
     await expect(
       host.page.locator("main").getByRole("button", { name: "Mode Solo" }),
     ).toBeVisible();
-    await expect(host.page.getByText("Espace Solo")).toBeVisible();
+    await expect(host.page.getByText("Espace Solo")).toHaveCount(0);
     await openModeMenu(host.page);
     await expect(
       host.page.getByRole("button", { name: /^Mode Couple/ }),
@@ -172,7 +172,7 @@ test.describe("Foyers Budget & Stratégie", () => {
 
     // Budget : dépense partagée et deux règlements multi-virements.
     await host.page.goto("/budget");
-    await expect(host.page.getByText("Espace Foyer")).toBeVisible();
+    await expect(host.page.getByText("Espace Foyer")).toHaveCount(0);
     await host.page.getByRole("button", { name: "Ajouter", exact: true }).click();
     await host.page.getByRole("button", { name: /Nouvelle dépense fixe/ }).click();
     await expect(

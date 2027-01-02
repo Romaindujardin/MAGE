@@ -21,8 +21,6 @@ import {
   Send,
   Sparkles,
   TrendingUp,
-  User,
-  Wrench,
 } from "lucide-react";
 import { useUser } from "../contexts/UserContext";
 import { useCurrency, formatMoney } from "../contexts/CurrencyContext";
@@ -569,28 +567,13 @@ const AIAnalysis: React.FC = () => {
   return (
     <div className="space-y-4 animate-fade-in sm:space-y-6">
       {/* En-tête */}
-      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
-              Conseiller IA
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(255,255,255,0.05)] text-[#a3a3a3] border border-[rgba(255,255,255,0.08)]">
-              <User className="w-3.5 h-3.5 text-[#c8a55e]" /> Profil de {currentUser}
-            </span>
-          </div>
-          <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
-            Vision complète à 360° sur votre patrimoine, votre budget et votre stratégie. Posez n'importe quelle question financière : l'IA dispose d'outils en direct pour consulter les cours de marché, décomposer vos ETF et simuler vos investissements.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
-            <Wrench size={12} /> Tools intégrés
-          </span>
-          <span className="badge badge-gold inline-flex items-center gap-1.5">
-            <Sparkles size={12} /> Gemini
-          </span>
-        </div>
+      <div className="min-w-0">
+        <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
+          Conseiller IA
+        </h1>
+        <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
+          Vision complète à 360° sur votre patrimoine, votre budget et votre stratégie. Posez n'importe quelle question financière : l'IA dispose d'outils en direct pour consulter les cours de marché, décomposer vos ETF et simuler vos investissements.
+        </p>
       </div>
 
       {/* Clé API manquante */}

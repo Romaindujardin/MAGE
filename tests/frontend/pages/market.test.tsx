@@ -166,7 +166,7 @@ describe("page Market", () => {
   it("charge les données du profil et affiche l'onglet ETF par défaut", async () => {
     renderMarket();
     expect(screen.getByRole("heading", { name: "Marché" })).toBeInTheDocument();
-    expect(screen.getByText(/Profil de Romain/)).toBeInTheDocument();
+    expect(screen.queryByText(/Profil de/)).not.toBeInTheDocument();
     await waitFor(() =>
       expect(apiMocks.getEtfBreakdown).toHaveBeenCalledWith("Romain"),
     );

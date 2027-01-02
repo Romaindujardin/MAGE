@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Search, ChevronRight, Clock, Users } from "lucide-react";
+import { Search, ChevronRight, Clock } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -593,20 +593,13 @@ export const Savings: React.FC = () => {
       {/* 1. Header & Actions Rapides */}
       <div className="flex flex-col justify-between gap-2 border-b border-[rgba(255,255,255,0.06)] pb-4 sm:gap-4 sm:pb-5 md:flex-row md:items-center">
         <div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
-                Épargne & Placements Réels
-              </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
-                <Users className="w-3.5 h-3.5" /> Espace Foyer
-              </span>
-            </div>
-            <p className="mt-0.5 hidden text-sm text-[#555555] sm:block">
-              Suivi concret de vos capitaux placés, historique des poches et
-              évolution mois par mois.
-            </p>
-          </div>
+          <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
+            Épargne & Placements Réels
+          </h1>
+          <p className="mt-0.5 hidden text-sm text-[#555555] sm:block">
+            Suivi concret de vos capitaux placés, historique des poches et
+            évolution mois par mois.
+          </p>
         </div>
       </div>
 

@@ -10,8 +10,6 @@ import {
   ChevronDown,
   ChevronUp,
   Sliders,
-  User,
-  Users,
   Archive,
 } from "lucide-react";
 import {
@@ -895,26 +893,14 @@ const BudgetTricount: React.FC = () => {
       )}
 
       {/* En-tête Principal */}
-      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
-              Budget
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[rgba(200,165,94,0.12)] text-[#c8a55e] border border-[rgba(200,165,94,0.25)]">
-              {isSoloMode ? (
-                <User className="w-3.5 h-3.5" />
-              ) : (
-                <Users className="w-3.5 h-3.5" />
-              )}{" "}
-              {isSoloMode ? "Espace Solo" : "Espace Foyer"}
-            </span>
-          </div>
-          <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
-            Confrontation entre vos revenus, vos dépenses réelles et les
-            objectifs de votre stratégie d'épargne.
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl md:text-3xl font-bold text-[#f5f5f5]">
+          Budget
+        </h1>
+        <p className="mt-1 hidden text-sm text-[#8a8a8a] sm:block">
+          Confrontation entre vos revenus, vos dépenses réelles et les
+          objectifs de votre stratégie d'épargne.
+        </p>
       </div>
 
       {/* Volets des Mois */}
